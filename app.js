@@ -269,7 +269,7 @@
   /* ── theme ─────────────────────────────────────────────────────────────── */
   function applyTheme(t) {
     document.documentElement.setAttribute("data-theme", t);
-    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute("content", t === "light" ? "#fdebd2" : "#17100b"); });
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute("content", t === "light" ? "#fdebd2" : "#221812"); });
     var b = document.getElementById("themeToggle");
     if (b) b.textContent = t === "light" ? "Theme: Light" : "Theme: Dark";
   }

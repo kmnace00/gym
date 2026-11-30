@@ -1,20 +1,25 @@
-/* ── design tokens — dark-first, light is an explicit opt-in ───────────── */
+/* ── design tokens — dark-first, light is an explicit opt-in ─────────────
+   Palette matched to the productivity-timer desktop app (web/styles.css):
+   warm cream surfaces and deep caramel accent by day, deep coffee surfaces
+   and brighter caramel after dark. ptd's ink-2/ink-3 ramp maps to gym's
+   muted/faint; ptd's selected-bg is gym's accent-soft wash; badge-* carries
+   the warn pair; shadow-card's two layers map to shadow-sm/md.             */
 :root{
-  --bg:#17100b; --surface:#241811; --surface-2:#2e1f14; --line:#513d24;
-  --ink:#f7ebd9; --muted:#d2a97c; --muted-strong:#e6c491; --faint:#b28c60;
-  --accent:#e3a857; --accent-ink:#2e2a26; --accent-soft:rgba(227,168,87,.16);
-  --good:#7fb069; --warn-bg:#3a2c0c; --warn:#fbbf24;
-  --danger:#f87171;
+  --bg:#221812; --surface:#2f2117; --surface-2:#3a291b; --line:#63492e;
+  --ink:#f8ead6; --muted:#dec7a8; --muted-strong:#f3cd8f; --faint:#bda07c;
+  --accent:#e39a57; --accent-ink:#2a1808; --accent-soft:rgba(227,154,87,.14);
+  --good:#a3c14a; --warn-bg:#4a341e; --warn:#f3cd8f;
+  --danger:#e88a70;
   --radius:16px; --radius-sm:12px;
-  --shadow-sm:0 1px 3px rgba(0,0,0,.5); --shadow-md:0 4px 14px rgba(0,0,0,.45);
+  --shadow-sm:0 1px 2px rgba(0,0,0,.35); --shadow-md:0 4px 14px rgba(0,0,0,.30);
 }
 html[data-theme="light"]{
-  --bg:#fdebd2; --surface:#fff9ef; --surface-2:#f7e3c2; --line:#dfc28f;
-  --ink:#2e2a26; --muted:#7a5c3e; --muted-strong:#644627; --faint:#7d6138;
-  --accent:#855126; --accent-ink:#ffffff; --accent-soft:rgba(133,81,38,.14);
-  --good:#3e7531; --warn-bg:#fef3c7; --warn:#92400e;
-  --danger:#b91c1c;
-  --shadow-sm:0 1px 3px rgba(120,72,20,.12); --shadow-md:0 4px 14px rgba(120,72,20,.14);
+  --bg:#fdebd2; --surface:#fffbf2; --surface-2:#fae7cb; --line:#e3c9a2;
+  --ink:#2e2a26; --muted:#5c4a38; --muted-strong:#8a5a18; --faint:#7a6350;
+  --accent:#9c4a10; --accent-ink:#fff7ec; --accent-soft:rgba(156,74,16,.10);
+  --good:#4c7024; --warn-bg:#fce3b8; --warn:#8a5a18;
+  --danger:#b3402a;
+  --shadow-sm:0 1px 2px rgba(101,58,18,.06); --shadow-md:0 4px 14px rgba(101,58,18,.07);
 }
 html[data-theme="light"] .modal,html[data-theme="light"] .summary{background:rgba(74,48,16,.45)}
 html[data-theme="light"] .modal-card{box-shadow:0 10px 40px rgba(120,72,20,.22)}

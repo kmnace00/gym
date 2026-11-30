@@ -5,8 +5,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#17100b",
-  "theme_color": "#17100b",
+  "background_color": "#221812",
+  "theme_color": "#221812",
   "description": "Personal one-screen 3-day hypertrophy tool.",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },

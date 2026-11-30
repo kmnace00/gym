@@ -35,7 +35,7 @@ test("the theme-color metas carry the app's own background in both themes (v199)
   await page.goto(url);
   await page.evaluate(() => localStorage.setItem("gym-theme", "dark"));
   await page.reload();
-  expect(await contents()).toEqual(["#17100b", "#17100b"]);
+  expect(await contents()).toEqual(["#221812", "#221812"]);
   await page.locator("#menuBtn").click();
   await page.locator("#themeToggle").click();
   expect(await contents()).toEqual(["#fdebd2", "#fdebd2"]);
