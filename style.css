@@ -1,29 +1,34 @@
 /* ── design tokens — dark-first, light is an explicit opt-in ─────────────
-   Palette matched to the productivity-timer desktop app (web/styles.css):
-   warm cream surfaces and deep caramel accent by day, deep coffee surfaces
-   and brighter caramel after dark. ptd's ink-2/ink-3 ramp maps to gym's
-   muted/faint; ptd's selected-bg is gym's accent-soft wash; badge-* carries
-   the warn pair; shadow-card's two layers map to shadow-sm/md.             */
+   Palette matched to the productivity-timer desktop app's neutral theme
+   (backend/static/styles.css): night is Material-style #121417 (dark grey,
+   not black) with off-white text; daylight is a soft neutral gray canvas
+   with white cards. The accent IS the ink color — off-white on dark,
+   near-black on light; danger red and go green are the only hues, and the
+   dark-theme ones are desaturated so they don't vibrate. ptd's ink-2/ink-3
+   ramp maps to gym's muted/faint, its selected-bg is the accent-soft wash,
+   badge-* carries the warn pair. Faint sits a hair off ptd's ink-3 because
+   gym puts it on surface-2 chips, where the literal value drops under the
+   4.5:1 gate.                                                             */
 :root{
-  --bg:#221812; --surface:#2f2117; --surface-2:#3a291b; --line:#63492e;
-  --ink:#f8ead6; --muted:#dec7a8; --muted-strong:#f3cd8f; --faint:#bda07c;
-  --accent:#e39a57; --accent-ink:#2a1808; --accent-soft:rgba(227,154,87,.14);
-  --good:#a3c14a; --warn-bg:#4a341e; --warn:#f3cd8f;
-  --danger:#e88a70;
+  --bg:#121417; --surface:#1b1e23; --surface-2:#252930; --line:#33383f;
+  --ink:#e9eaec; --muted:#9ba1a9; --muted-strong:#e9eaec; --faint:#8d939c;
+  --accent:#e9eaec; --accent-ink:#121417; --accent-soft:rgba(233,234,236,.07);
+  --good:#5fd68a; --warn-bg:#252930; --warn:#9ba1a9;
+  --danger:#f28b82;
   --radius:16px; --radius-sm:12px;
   --shadow-sm:0 1px 2px rgba(0,0,0,.35); --shadow-md:0 4px 14px rgba(0,0,0,.30);
 }
 html[data-theme="light"]{
-  --bg:#fdebd2; --surface:#fffbf2; --surface-2:#fae7cb; --line:#e3c9a2;
-  --ink:#2e2a26; --muted:#5c4a38; --muted-strong:#8a5a18; --faint:#7a6350;
-  --accent:#9c4a10; --accent-ink:#fff7ec; --accent-soft:rgba(156,74,16,.10);
-  --good:#4c7024; --warn-bg:#fce3b8; --warn:#8a5a18;
-  --danger:#b3402a;
-  --shadow-sm:0 1px 2px rgba(101,58,18,.06); --shadow-md:0 4px 14px rgba(101,58,18,.07);
+  --bg:#f7f7f8; --surface:#ffffff; --surface-2:#ecedef; --line:#dfe1e4;
+  --ink:#1b1d21; --muted:#4a4e55; --muted-strong:#1b1d21; --faint:#63686f;
+  --accent:#1b1d21; --accent-ink:#ffffff; --accent-soft:rgba(27,29,33,.08);
+  --good:#1b7a3d; --warn-bg:#ecedef; --warn:#4a4e55;
+  --danger:#b3261e;
+  --shadow-sm:0 1px 2px rgba(16,18,22,.06); --shadow-md:0 4px 14px rgba(16,18,22,.07);
 }
-html[data-theme="light"] .modal,html[data-theme="light"] .summary{background:rgba(74,48,16,.45)}
-html[data-theme="light"] .modal-card{box-shadow:0 10px 40px rgba(120,72,20,.22)}
-html[data-theme="light"] .summary-card{box-shadow:0 12px 44px rgba(120,72,20,.25)}
+html[data-theme="light"] .modal,html[data-theme="light"] .summary{background:rgba(18,20,24,.45)}
+html[data-theme="light"] .modal-card{box-shadow:0 10px 40px rgba(16,18,22,.22)}
+html[data-theme="light"] .summary-card{box-shadow:0 12px 44px rgba(16,18,22,.25)}
 html{color-scheme:dark}
 html[data-theme="light"]{color-scheme:light}
 

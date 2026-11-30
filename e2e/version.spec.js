@@ -35,10 +35,10 @@ test("the theme-color metas carry the app's own background in both themes (v199)
   await page.goto(url);
   await page.evaluate(() => localStorage.setItem("gym-theme", "dark"));
   await page.reload();
-  expect(await contents()).toEqual(["#221812", "#221812"]);
+  expect(await contents()).toEqual(["#121417", "#121417"]);
   await page.locator("#menuBtn").click();
   await page.locator("#themeToggle").click();
-  expect(await contents()).toEqual(["#fdebd2", "#fdebd2"]);
+  expect(await contents()).toEqual(["#f7f7f8", "#f7f7f8"]);
 });
 
 test("the service worker takes its cache name from version.js, not a second literal", () => {
