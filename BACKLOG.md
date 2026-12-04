@@ -113,6 +113,42 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 4 — P2a: away rest banners ride Web Push + a Cloudflare Worker (Khang's P2, Web Push half)
+
+Khang's P2 spec queued two halves; this builds the **Web Push half only** (a locked phone
+suspends the page, so the in-app tick loop can't fire the rest banner). The data-safety
+half — `navigator.storage.persist()` + rotating DO snapshots + Export/Import demotion —
+is unchanged and still queued. Built: `worker/` (one `Scheduler` Durable Object;
+`setAlarm`, never cron; hand-rolled RFC 8291 aes128gcm + RFC 8292 VAPID in WebCrypto —
+the `web-push` npm lib can't run on Workers, issue #718; Declarative Web Push body with
+the classic SW fallback for iOS 16.4–18.3), the client push block in `app.js`
+(keepalive POSTs, monotonic seq, boot cancel, visibilitychange arm/cancel, `PUSH_API`
+empty = fully dormant), restctl emission points, and the `sw.js` push handler.
+Critic: Tier 2 plan review + batch diff review, both NO-GO → every finding verified
+against primary evidence and fixed. The two deploy-fatal ones: the hkdf info strings
+were missing RFC 8188's trailing NUL (derived CEK/nonce would differ from every
+browser — payloads silently dropped; now pinned to RFC §3.1's published CEK/NONCE
+vector in `test/worker-push.test.js`), and `importKey("pkcs8")` rejects the raw
+32-byte scalar `web-push generate-vapid-keys` emits (DataError → zero banners ever;
+lib now wraps the scalar into minimal PKCS8, verified end-to-end by signing a JWT the
+published public key verifies). Adopted notes: retry rows re-put 5 s out (no
+back-to-back attempt burn), re-subscribe keeps/returns the monotonic seq (client
+adopts it), multi-page seq max, 404 clears the stored record + says so (toggle no
+longer lies; silent when the user just switched off), one 5xx retry, localhost-only
+localStorage overrides, SW titleless-notification guard (a no-show is an iOS
+revocation), dead `PRE_NOTIFY_SEC` export removed, worker files in `node --check`
+gate, RESEARCH.md web-push claims corrected. **NOT deployed, NOT pushed** — deploy
+steps live in `worker/README.md` (wrangler login → VAPID keys → two secrets → deploy
+→ fill `PUSH_API`/`PUSH_VAPID` in app.js); until then the client is dormant and the
+app behaves exactly as before. Privacy: the DO stores the next-lift text + timestamps
+only; Cloudflare encrypts at rest; the lift line is capped by the Worker (24 chars,
+word-boundary), never client-controlled strings. The 10 s heads-up prep push carries
+`silent: true` — flag for veto on-device. `gym-v357`, CACHE-HASH `dbd349ff8d8e387a`.
+Gate green: 323 unit (16 worker, 31 restctl, 16 sw incl. the titleless shape),
+typecheck clean, 401 e2e (9 push-path: subscribe/schedule/cancel lifecycle, pause/
+resume, hide/return, reload cancel, dormant, 404-clear, 5xx-retry), size gate under
+the 320 KB precache ceiling with ~2 KB left — last comfortable feature (#16).
+
 ## Nov 26 — v349: the rest bar drains smoothly (UI/UX loop, Khang-named)
 
 The rest progress bar was fed whole-percent widths (`Math.round(progress × 100)`), so on a 3:00 rest it visibly jumped ~1% every couple of seconds despite the .25s CSS transition — the transition can only smooth what it is given. `app.js` now writes the fractional width (`toFixed(2)`) on the existing 200 ms tick, and the bar creeps continuously. New e2e in `rest.spec.js` pins the fractional width mid-rest (fails on the old rounding). Gate: unit 295/295, typecheck clean, e2e 393 passed with only the known pre-existing U110 environment failure (same as the v347/v348 baselines; this VM has no system Chrome, so the suite ran on the bundled Chromium via a scratch config outside the repo). `GYM_VERSION` `gym-v349`, CACHE-HASH `b11824529c5fc84a`.
@@ -513,7 +549,7 @@ Khang named the N21 follow-up and N24, and specified N25 + P2 for queueing (not 
 | N21-fu | Assisted-lift warm-up: a heavier help (more assistance) at lower reps — `snapStep(load×1.5)` at `max(3, round(r/2))` reps (the N-v133 "skip assisted" note was flagged to Khang, who wants them warmed up) | T1 (specified) |
 | N24 | Move Fri/Sat/Sun control into the top header (left where the brand would sit), real ≥44px buttons wired through `switchDay` (same mid-edit-reset semantics), keep status dots, remove the N16 `.dayweek` under-title row, exactly one `~N min` readout (`#daySummary`) | T1 (specified) |
 | N25 | Month calendar in Progress beside the heat card (`‹ ›` stepping; FINISHED if a sessionLog entry, PARTIAL if `t` set-timestamps but no session entry, else blank; tap → read-only summary; phone-only, Bear style, 44px, internal scroll acceptable) | **QUEUED** — build next web release |
-| P2 | Web Push rest notifications + automatic data safety: Cloudflare Worker + ONE Durable Object, `setAlarm` (not cron), Declarative Web Push JSON (web-push library, RFC 8291 + VAPID RFC 8292), classic push fallback for iOS, `navigator.storage.persist()` + rotating snapshots, Export/Import demoted to advanced | **QUEUED** — build after N25; deploys independently |
+| P2 | Web Push rest notifications + automatic data safety: Cloudflare Worker + ONE Durable Object, `setAlarm` (not cron), Declarative Web Push JSON (web-push library, RFC 8291 + VAPID RFC 8292), classic push fallback for iOS, `navigator.storage.persist()` + rotating snapshots, Export/Import demoted to advanced | **P2a (Web Push) BUILT Dec 4** — see the Dec 4 section; not deployed (worker/README.md has the steps). Data-safety half (storage.persist + snapshots + Export/Import) still **QUEUED** |
 
 Status lines (one per item, per house rules):
 

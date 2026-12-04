@@ -434,3 +434,49 @@ Decision: build `DAYS4` in `program.js` from the same lift objects
 against the newly active set, so every record and history entry
 follows its lift id to its new day and back — no data migration, no
 loss in either direction.
+
+## Platform pass Dec 4, 2026 — Web Push rest notifications (P2, engineering facts)
+
+Not training science — platform facts needed to build the queued P2
+(Web Push rest notifications, Khang-specified in the v134 batch).
+Verified by web search Dec 4, 2026 before building.
+
+- **A suspended web page cannot fire anything later.** The rest
+  notification rides the page's 200 ms tick chain (`app.js`), so when
+  iOS suspends the page (locked or backgrounded) the code that would
+  show the notification never runs. Documented in BACKLOG v204.
+  Confidence: high. This is the reason P2 exists.
+- **Web Push is the only client-side mechanism that wakes a web app
+  on a locked phone.** A server-sent push wakes the service worker,
+  which may then `showNotification`. No local scheduling API
+  (Notification Triggers / `showTrigger`) exists in Safari.
+  Confidence: high.
+- **iOS Web Push requirements (Apple developer docs,
+  developer.apple.com/documentation/usernotifications/
+  sending-web-push-notifications-in-web-apps-and-browsers):**
+  iOS/iPadOS 16.4+, app **installed to the Home Screen** (standalone),
+  HTTPS origin, permission requested from a **user gesture** inside
+  the installed app. Khang's install qualifies (v142 reads
+  `standalone`); the notify toggle tap is the user gesture.
+  Confidence: high.
+- **Durable Objects are on the Workers Free plan** (SQLite-backed
+  classes only): ~100k requests/day, alarms included (each
+  `setAlarm` counts as a row write), alarms self-wake the DO without
+  traffic. A personal rest scheduler uses a handful per day.
+  Confidence: high (Cloudflare docs + pricing pages).
+- **Worker-side send: hand-rolled RFC 8291/8292 in WebCrypto** (built
+  Nov 2026): the `web-push` npm library cannot run unmodified on
+  Workers (issue #718), so the Worker implements payload encryption
+  and the VAPID ES256 JWT itself. VAPID keys from
+  `npx web-push generate-vapid-keys` (the private key is a raw 32-byte
+  scalar — the Worker wraps it to PKCS8 on import), private key lives
+  only in a wrangler secret. Confidence: high — the derivation is
+  pinned to RFC 8188 §3.1's published CEK/NONCE vector in
+  `test/worker-push.test.js`.
+- **Payload shape serving both paths:** send one JSON body with a
+  `notification` property. Chrome and Safari ≥18.4 honor the
+  declarative `web_push:8030` behavior and show the banner without
+  waking the SW; older iOS hands the raw JSON to the SW, whose `push`
+  handler parses and shows it (the "classic push fallback" in the P2
+  spec). Confidence: high for Chrome; medium-high for the Safari
+  split — verify the declarative path on-device at deploy.

@@ -1,0 +1,13 @@
+{
+  "name": "gym-push-worker",
+  "private": true,
+  "type": "module",
+  "description": "Rest-timer Web Push scheduler for the gym app (P2). Tests run from the repo root with `npm run check` — no install needed; wrangler is only required to deploy.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

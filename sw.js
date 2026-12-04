@@ -7,7 +7,7 @@
    the ASSETS contents and fails when the recorded hash no longer matches, so a
    changed asset can't ship without a version bump.                         */
 importScripts("./version.js");          // single source for the deploy tag (B3-33)
-const CACHE = GYM_VERSION; // CACHE-HASH: f136ae986e5ff19f
+const CACHE = GYM_VERSION; // CACHE-HASH: dbd349ff8d8e387a
 const ASSETS = [
   "./", "./index.html", "./version.js", "./style.css",
   "./program.js", "./store.js", "./timer.js", "./machine.js", "./stats.js", "./rest.js", "./restctl.js", "./app.js",
@@ -23,6 +23,41 @@ self.addEventListener("activate", (e) => {
     caches.keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
+  );
+});
+
+/* P2: rest banners when the phone is locked. The Worker (worker/README.md)
+   sends one JSON body shaped for both delivery paths: Safari 18.4+ reads the
+   declarative {"web_push":8030, notification} form and shows it without
+   waking this worker at all; iOS 16.4–18.3 and the other browsers fall back
+   to this handler. The handler must always end in exactly one
+   showNotification — a push that shows nothing gets the subscription
+   revoked on iOS. (On Safari 18.4+ this handler never runs: the
+   declarative body is shown by the browser itself.) Same tag as the
+   in-app banners, so the paths replace each other instead of stacking.  */
+self.addEventListener("push", (e) => {
+  e.waitUntil((async () => {
+    let n = null;
+    try {
+      const d = e.data ? e.data.json() : null;
+      /* a notification without a title would throw in showNotification —
+         the one crash shape that ends in a no-show (and a revocation)    */
+      if (d && d.notification && typeof d.notification.title === "string" && d.notification.title) n = d.notification;
+    } catch (err) { /* corrupt body — still show something, never no-show */ }
+    if (!n) n = { title: "Gym", body: "Rest update" };
+    await self.registration.showNotification(n.title, n);
+  })());
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => {
+      for (let i = 0; i < cs.length; i++) {
+        if (cs[i].url.indexOf(self.location.origin) === 0 && cs[i].focus) return cs[i].focus();
+      }
+      return self.clients.openWindow("./");
+    })
   );
 });
 
@@ -56,7 +91,7 @@ self.addEventListener("fetch", (e) => {
           });
         }
         /* stale-while-revalidate, but conditionally: an unchanged asset costs a
-           304 header instead of re-downloading ~296 KB of JS/CSS on every load. */
+           304 header instead of re-downloading ~304 KB of JS/CSS on every load. */
         const cond = {};
         const etag = hit.headers.get("etag");
         if (etag) cond["If-None-Match"] = etag;

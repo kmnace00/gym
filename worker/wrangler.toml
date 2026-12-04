@@ -1,0 +1,21 @@
+name = "gym-push"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+# SQLite-backed Durable Object — the only class on the Workers Free plan.
+[[durable_objects.bindings]]
+name = "SCHEDULER"
+class_name = "Scheduler"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Scheduler"]
+
+[vars]
+# Allowed browser origins (comma-separated). The Pages origin must be listed
+# exactly as the browser sends it in `Origin`. Verify the deployed URL first:
+#   curl -s https://kmnace00.github.io/gym/ -o /dev/null -w '%{redirect_url}\n'
+# (a project site usually serves straight from kmnace00.github.io/gym/)
+# Local dev with `wrangler dev` (http://127.0.0.1:8787) is always allowed by
+# pointing the client at it via localStorage "gym-push-api".
+ORIGINS = "https://kmnace00.github.io"

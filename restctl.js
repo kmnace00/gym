@@ -125,8 +125,22 @@
       ctx.goAtMs = nowMs;
       ctx.finishUntil = 0;
       ctx.frozen = false;
-      /* current finishRest order: vibrate, beep, notification */
-      return out([{ type: "vibrate", ms: 200 }, { type: "beep" }, { type: "notify" }]);
+      /* current finishRest order: vibrate, beep, notification. The cancel
+         kills the Worker's scheduled push: it fires 4 s after this moment,
+         so a live page's cancel always wins — a suspended page can't emit
+         it, and gets the banner instead (P2, worker/README.md).         */
+      return out([{ type: "vibrate", ms: 200 }, { type: "beep" }, { type: "notify" }, { type: "pushCancel" }]);
+    }
+
+    /** Away pushes ride a Worker (P2): the shell POSTs this schedule. The
+        GO time is the machine's own endMs; prepAt mirrors the 10 s heads-up
+        and is omitted when the rest is too short to have one.            */
+    function pushSchedule() {
+      var goAt = rest.endMs;
+      return {
+        type: "pushSchedule", goAt: goAt,
+        prepAt: goAt - deps.now() > PRE_NOTIFY_SEC * 1000 ? goAt - PRE_NOTIFY_SEC * 1000 : 0
+      };
     }
 
     function start(sec, label, lastSet, note, nextText, hint) {
@@ -138,14 +152,15 @@
       ctx.hint = hint || "";
       ctx.finishUntil = 0; ctx.frozen = false; ctx.preNotified = false;
       ctx.msg = Rest.restMsg(note, sec, deps.exRest(), ctx.hint);
-      return out([{ type: "closeDetails" }, { type: "blurIfOutside" }]);
+      return out([{ type: "closeDetails" }, { type: "blurIfOutside" }].concat(sec > 0 ? [pushSchedule()] : []));
     }
 
     function setNextText(t) { ctx.nextText = t || ""; }
 
     function idle(label, msg) {
       toIdle(label, msg);
-      return out([]);
+      /* end-rest, reset-day, finish-from-summary — the push dies with the rest */
+      return out([{ type: "pushCancel" }]);
     }
 
     function tick(nowMs) {
@@ -161,14 +176,15 @@
       if (rest.phase !== "active") return out([]);
       rest = Machine.pause(rest, deps.now());
       ctx.frozen = false;
-      return out([]);
+      /* paused has no GO moment — the push dies until resume() re-arms it */
+      return out([{ type: "pushCancel" }]);
     }
 
     function resume() {
       if (rest.phase !== "paused") return out([]);
       rest = Machine.resume(rest, deps.now());
       ctx.frozen = false;
-      return out([]);
+      return out([pushSchedule()]);
     }
 
     function extend15() {
@@ -176,7 +192,8 @@
       if (rest.phase === "go") return start(15, ctx.startLabel, ctx.pending, ctx.note, ctx.nextText, ctx.hint);
       ctx.frozen = false;
       rest = Machine.extend(rest, 15);
-      return out([]);
+      /* a paused extend has no running clock to schedule against */
+      return out(rest.phase === "active" ? [pushSchedule()] : []);
     }
 
     function skip(fromTimerBar) {
@@ -190,7 +207,7 @@
         if (nx >= 0) {
           ctx.pending = false;
           toIdle("", "Next lift — go.");
-          return out([{ type: "advanceTo", idx: nx }, { type: "commit" }, { type: "render" }], true);
+          return out([{ type: "pushCancel" }, { type: "advanceTo", idx: nx }, { type: "commit" }, { type: "render" }], true);
         }
         /* last lift done — require a second tap so a stray tap can't end the session */
         if (!Rest.finishArmed(deps.now(), ctx.finishUntil)) {
@@ -199,10 +216,10 @@
           return out([{ type: "scheduleFinishReset", ms: 2600 }]);
         }
         toIdle("", "Workout complete — nice work.");
-        return out([{ type: "finishWorkout" }]);
+        return out([{ type: "pushCancel" }, { type: "finishWorkout" }]);
       }
       toIdle("", isGo ? "Next set — go." : "Skipped — next set, go.");
-      return out([], true);
+      return out([{ type: "pushCancel" }], true);
     }
 
     /** The 2,600 ms two-tap window expired: forget the arm and thaw the clock. */

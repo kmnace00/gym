@@ -53,6 +53,101 @@ function dispatch(handler, url) {
   return handled;
 }
 
+/* P2: the push handler must end in exactly one showNotification — iOS
+   revokes the subscription when a push shows nothing (worker/README.md).
+   The declarative {"web_push":8030} body needs no SW on Safari 18.4+;
+   this handler is the fallback for older iOS and the other browsers.  */
+function pushListeners(overrides) {
+  const o = overrides || {};
+  const listeners = {};
+  const shown = [];
+  const sandbox = {
+    URL: URL,
+    importScripts: () => {},
+    GYM_VERSION: "gym-test",
+    fetch: () => Promise.resolve({ ok: true, clone: () => ({}) }),
+    caches: {
+      open: () => Promise.resolve({ match: () => Promise.resolve(null), put: () => Promise.resolve(), addAll: () => Promise.resolve() }),
+      keys: () => Promise.resolve([]),
+      delete: () => Promise.resolve(true),
+      match: () => Promise.resolve(null)
+    },
+    self: {
+      location: { origin: ORIGIN },
+      addEventListener: (type, fn) => { listeners[type] = fn; },
+      skipWaiting: () => {},
+      registration: { showNotification: (title, opts) => { shown.push({ title: title, opts: opts }); return Promise.resolve(); } },
+      clients: {
+        claim: () => {},
+        matchAll: o.matchAll || (() => Promise.resolve([])),
+        openWindow: o.openWindow || ((u) => { opened.push(u); return Promise.resolve(); })
+      }
+    }
+  };
+  const opened = [];
+  vm.runInNewContext(swSource, sandbox);
+  return { listeners: listeners, shown: shown, opened: opened };
+}
+
+test("the push handler shows the payload's notification exactly once", async () => {
+  const p = pushListeners();
+  let done;
+  p.listeners.push({
+    data: { json: () => ({ web_push: 8030, notification: { title: "Rest done — GO", body: "Up now — Squat", tag: "gym-rest" } }) },
+    waitUntil: (pr) => { done = pr; }
+  });
+  await done;
+  assert.equal(p.shown.length, 1, "exactly one banner — a no-show push kills the subscription");
+  assert.equal(p.shown[0].title, "Rest done — GO");
+  assert.equal(p.shown[0].opts.tag, "gym-rest");
+});
+
+test("a corrupt push body still shows a fallback banner, never silence", async () => {
+  const p = pushListeners();
+  let done;
+  p.listeners.push({
+    data: { json: () => { throw new Error("bad json"); } },
+    waitUntil: (pr) => { done = pr; }
+  });
+  await done;
+  assert.equal(p.shown.length, 1);
+  assert.ok(p.shown[0].title, "a fallback title is shown");
+  const p2 = pushListeners();
+  let done2;
+  p2.listeners.push({ data: null, waitUntil: (pr) => { done2 = pr; } });
+  await done2;
+  assert.equal(p2.shown.length, 1, "a bodyless push shows the fallback too");
+  /* a notification object without a title would throw in showNotification —
+     the one crash shape that ends in a no-show (and a revocation)          */
+  const p3 = pushListeners();
+  let done3;
+  p3.listeners.push({
+    data: { json: () => ({ web_push: 8030, notification: { body: "no title here" } }) },
+    waitUntil: (pr) => { done3 = pr; }
+  });
+  await done3;
+  assert.equal(p3.shown.length, 1);
+  assert.equal(p3.shown[0].title, "Gym", "a titleless notification falls back instead of throwing");
+});
+
+test("notificationclick focuses a same-origin window, else opens the app", async () => {
+  const focused = [];
+  const p = pushListeners({
+    matchAll: () => Promise.resolve([{ url: "https://evil.example/", focus: () => Promise.resolve("evil") }, { url: ORIGIN + "/index.html", focus: () => { focused.push(1); return Promise.resolve("app"); } }]),
+    openWindow: (u) => { p.opened.push(u); return Promise.resolve(); }
+  });
+  let done;
+  p.listeners.notificationclick({ notification: { close: () => {} }, waitUntil: (pr) => { done = pr; } });
+  await done;
+  assert.equal(focused.length, 1, "the same-origin window is focused");
+  assert.equal(p.opened.length, 0, "no new window when one exists");
+  const p2 = pushListeners();
+  let done2;
+  p2.listeners.notificationclick({ notification: { close: () => {} }, waitUntil: (pr) => { done2 = pr; } });
+  await done2;
+  assert.deepEqual(p2.opened, ["./"], "no window open: the app shell opens");
+});
+
 test("SW ignores a different origin that merely starts with its origin", () => {
   const handler = fetchHandler();
   assert.equal(

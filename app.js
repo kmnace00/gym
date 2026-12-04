@@ -979,6 +979,7 @@
       else if (e.type === "vibrate") { if (navigator.vibrate) navigator.vibrate(e.ms); }
       else if (e.type === "notify") notifyRestDone("done");
       else if (e.type === "notifyPrep") notifyRestDone("prep");
+      else if (e.type === "pushSchedule" || e.type === "pushCancel") applyPushEffect(e);
       else if (e.type === "advanceTo") { resetEdit(); idx = e.idx; }
       else if (e.type === "finishWorkout") { clearUndo(); finishWorkout(); }
       else if (e.type === "commit") commit();
@@ -2021,13 +2022,14 @@
   function renderNotify() { var b = document.getElementById("notifyToggle"); if (b) b.textContent = "Rest notifications: " + (notifyOn() && notifyAllowed() ? "On" : "Off"); }
   function initNotify() { if (notifyOn() && !notifyAllowed()) { try { localStorage.setItem(NOTIFY_KEY, "0"); } catch (e) {} } renderNotify(); }
   document.getElementById("notifyToggle").onclick = function () {
-    if (notifyOn()) { try { localStorage.setItem(NOTIFY_KEY, "0"); } catch (e) {} renderNotify(); return; }
+    if (notifyOn()) { try { localStorage.setItem(NOTIFY_KEY, "0"); } catch (e) {} pushOff(); renderNotify(); return; }
     if (!("Notification" in window)) { setMsg("Notifications are not supported here"); return; }
     try {
       Notification.requestPermission().then(function (perm) {
         try { localStorage.setItem(NOTIFY_KEY, perm === "granted" ? "1" : "0"); } catch (e) {}
         renderNotify();
         if (perm !== "granted") setMsg("Not enabled — change in Settings");
+        else pushOn();
       });
     } catch (e) { setMsg("Notifications are not available"); }
   };
@@ -2076,6 +2078,154 @@
     }
     try { scheduleNotifyClose(new Notification(title, opts)); } catch (e) {}
   }
+
+  /* ── Web Push (P2): away rest banners ride a Cloudflare Worker ──────────
+     A suspended page can't run its tick loop, so the Worker fires the
+     push and the SW shows the banner (worker/README.md). Constants are
+     filled once after `wrangler deploy`; PUSH_API empty = fully dormant.
+     iOS needs the Home Screen install + this toggle tap for permission. */
+  var PUSH_API = "";        // e.g. "https://gym-push.<your-subdomain>.workers.dev"
+  var PUSH_VAPID = "";      // the matching VAPID public key
+  /* gym-push-api/vapid localStorage overrides serve `wrangler dev` only —
+     localhost only, so a stray override can't point a phone at 127.0.0.1 */
+  if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+    try {
+      PUSH_API = localStorage.getItem("gym-push-api") || PUSH_API;
+      PUSH_VAPID = localStorage.getItem("gym-push-vapid") || PUSH_VAPID;
+    } catch (e) {}
+  }
+  var PUSH_GO_DELAY = 4000; /* GO push fires this long after the in-app GO so a
+                               live page's cancel (restctl go()) wins the race */
+  var pushRec = null, pushIntent = null, pushChain = null;
+  function pushReady() { return !!(PUSH_API && PUSH_VAPID && pushRec && pushRec.id); }
+  function loadPushRec() { try { pushRec = JSON.parse(localStorage.getItem("gym-push") || "null"); } catch (e) { pushRec = null; } }
+  function savePushRec() { try { localStorage.setItem("gym-push", JSON.stringify(pushRec)); } catch (e) {} }
+  function clearPushRec() { pushRec = null; try { localStorage.removeItem("gym-push"); } catch (e) {} }
+  function pushKeyBytes() {
+    var s = PUSH_VAPID.replace(/-/g, "+").replace(/_/g, "/");
+    s += Array(((4 - s.length % 4) % 4) + 1).join("=");
+    var b = atob(s), u = new Uint8Array(b.length), i;
+    for (i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    return u;
+  }
+  /* one promise chain + monotonic seq: HTTP/2 gives no ordering, so a cancel
+     racing a reschedule must never land out of order (seq + DO lastSeq).
+     keepalive lets the cancel outlive the page.                            */
+  function pushPost(path, payload) {
+    if (!pushReady()) return;
+    /* two live pages share gym-push — take max(memory, storage) so a page
+       that slept can't spend a seq the other page already spent          */
+    try {
+      var stored = JSON.parse(localStorage.getItem("gym-push") || "null");
+      if (stored && stored.id === pushRec.id && (stored.seq || 0) > (pushRec.seq || 0)) pushRec.seq = stored.seq;
+    } catch (e) {}
+    pushRec.seq = (pushRec.seq || 0) + 1;
+    savePushRec();
+    var body = JSON.stringify({ id: pushRec.id, seq: pushRec.seq, goAt: payload.goAt || 0, prepAt: payload.prepAt || 0, lift: payload.lift || "" });
+    pushChain = (pushChain || Promise.resolve()).then(function () {
+      var post = function () {
+        return fetch(PUSH_API + path, {
+          method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          body: body, keepalive: true, credentials: "omit"
+        });
+      };
+      return post().then(function (r) {
+        /* 404 = the Worker dropped our subscription (410 upstream, e.g. the
+           app was uninstalled) — stop pretending the toggle still works   */
+        if (r.status === 404) {
+          clearPushRec();
+          /* silent when the user just switched off (its own cancel 404s) —
+             only interrupt if pushes were supposed to still be armed     */
+          if (!document.hidden && notifyOn()) setMsg("Away pushes ended — tap the notifications toggle to re-arm");
+          return undefined;
+        }
+        if (r.status >= 500) return post(); // one immediate retry; a lost schedule costs one banner
+        return undefined;
+      }).catch(function () {});
+    }).catch(function () {});
+  }
+  /* the banner's one variable line — cleaned here, capped (24 chars,
+     word-boundary) by the Worker alone so both ends always agree      */
+  function pushLiftLine() {
+    return (restCtl.view().nextText || "").replace(/^Up next —\s*/, "")
+      .replace(/[<>\\{}[\]`|]/g, "").replace(/\s+/g, " ").trim();
+  }
+  function applyPushEffect(e) {
+    if (e.type === "pushSchedule") {
+      pushIntent = { goAt: e.goAt, prepAt: e.prepAt || 0, lift: pushLiftLine() };
+      /* visible: only the GO is armed — the 10 s heads-up joins at
+         visibilitychange, so an on-app rest never banners (v204 guard) */
+      pushPost("/api/schedule", {
+        goAt: e.goAt + PUSH_GO_DELAY,
+        prepAt: e.prepAt && document.hidden ? e.prepAt : 0,
+        lift: pushIntent.lift
+      });
+    } else {
+      pushIntent = null;
+      pushPost("/api/cancel", {});
+    }
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!pushReady() || !pushIntent) return;
+    if (document.hidden) {
+      pushPost("/api/schedule", {
+        goAt: pushIntent.goAt + PUSH_GO_DELAY,
+        prepAt: pushIntent.prepAt > Date.now() + 1000 ? pushIntent.prepAt : 0,
+        lift: pushIntent.lift
+      });
+    } else pushPost("/api/cancel", {});
+  });
+  function pushOn() {
+    loadPushRec();
+    if (!PUSH_API || !PUSH_VAPID || !navigator.serviceWorker || !navigator.serviceWorker.ready) return;
+    navigator.serviceWorker.ready.then(function (reg) {
+      if (!reg || !reg.pushManager) return null;
+      /* subscribe inside the click's user activation — no network await
+         before it, and the key arrives as bytes, never a base64 string    */
+      return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKeyBytes() })
+        .then(function (sub) {
+          return fetch(PUSH_API + "/api/subscribe", {
+            method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" },
+            body: JSON.stringify({ subscription: sub.toJSON() }), credentials: "omit"
+          }).then(function (r) { return r.ok ? r.json() : null; });
+        })
+        .then(function (out) {
+          if (!out || !out.id) throw new Error("no id");
+          /* a reused endpoint keeps the Worker's monotonic seq — starting
+             from 0 would let a dead page's old posts win again         */
+          pushRec = { id: out.id, seq: out.seq || 0 };
+          savePushRec();
+          /* enabling mid-rest arms the live rest too */
+          var v = restCtl.view();
+          if (v.phase === "active" && v.secs > 0) {
+            pushIntent = { goAt: Date.now() + v.secs * 1000, prepAt: 0, lift: pushLiftLine() };
+            pushPost("/api/schedule", { goAt: pushIntent.goAt + PUSH_GO_DELAY, prepAt: 0, lift: pushIntent.lift });
+          }
+          return undefined;
+        })
+        .catch(function (e) {
+          /* iOS rejects subscribe outside an installed Home Screen app */
+          setMsg(/notallowed/i.test(e && e.name + e.message) ? "Away pushes need the app installed on the Home Screen" : "Away pushes unavailable here");
+        });
+    }).catch(function () {});
+  }
+  function pushOff() {
+    pushIntent = null;
+    if (pushRec && pushRec.id) pushPost("/api/cancel", {});
+    clearPushRec();
+    /* unsubscribe even if the cancel POST couldn't run: a dead endpoint
+       gets 410'd by the push service and the Worker drops its rows       */
+    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+      navigator.serviceWorker.ready.then(function (reg) {
+        if (!reg || !reg.pushManager || !reg.pushManager.getSubscription) return undefined;
+        return reg.pushManager.getSubscription().then(function (s) { return s ? s.unsubscribe() : undefined; });
+      }).catch(function () {});
+    }
+  }
+  /* a reload loses the in-memory rest but not the Worker's rows — clear them
+     once per page load so a rest that died with the old page can't banner  */
+  loadPushRec();
+  if (pushRec && pushRec.id) pushPost("/api/cancel", {});
 
   /* two-tap confirm for destructive menu actions */
   var armedFn = null, armedUntil = 0, armedBtn = null, armedT = null;

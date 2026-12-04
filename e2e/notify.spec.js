@@ -143,3 +143,204 @@ test("opted out means no notification even at GO", async ({ page }) => {
   const shown = await page.evaluate(() => window.__shown);
   expect(shown.length).toBe(0);
 });
+
+/* ── P2: away pushes ride the Worker. PUSH_API/PUSH_VAPID come from
+   localStorage overrides (the wrangler-dev seam), the subscription is
+   stubbed on the fake registration, and every /api/* POST is captured —
+   the tests assert what the client asks the Worker to do, when it
+   cancels, and that the dormant path (no Worker URL) asks nothing.    */
+
+const PUSH_KEY = "B" + "A".repeat(86); // 87 b64url chars → exactly 65 decoded bytes (an uncompressed P-256 point)
+const CAP_ID = "11111111-2222-4333-8444-555555555555";
+const T0 = Date.parse("2026-11-13T10:00:00");
+const F0 = T0 + 60000; // the frozen instant every push test runs at (pauseAt fast-forwards here)
+
+async function captureWorker(page, failPlan) {
+  /* failPlan (optional): { path: [status, ...] } — each status is returned
+     once for that path, then 200; lets a test stage a 404/5xx reply       */
+  const posts = [];
+  await page.route("https://push.test/api/**", (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    posts.push({ path: path, body: req.postDataJSON() });
+    const plan = failPlan && failPlan[path];
+    const status = plan && plan.length ? plan.shift() : 200;
+    route.fulfill({ status: status, contentType: "application/json", body: JSON.stringify({ id: CAP_ID }) });
+  });
+  return posts;
+}
+
+async function pushArmedPage(page, opts) {
+  const o = opts || {};
+  await page.addInitScript(({ key, id, seq, hidden, notify }) => {
+    if (key) localStorage.setItem("gym-push-vapid", key);
+    localStorage.setItem("gym-push-api", "https://push.test");
+    localStorage.setItem("gym-notify", notify ? "1" : "0"); // the tap must grant, then subscribe
+    if (id) localStorage.setItem("gym-push", JSON.stringify({ id: id, seq: seq || 0 }));
+    window.__subs = [];
+    window.__unsubs = 0;
+    window.__shown = [];
+    window.__live = [];
+    const reg = {
+      showNotification: (t, opt) => { window.__shown.push([t, opt]); return Promise.resolve(); },
+      getNotifications: () => Promise.resolve([]),
+      pushManager: {
+        subscribe: (so) => {
+          window.__subs.push(so);
+          return Promise.resolve({ toJSON: () => ({ endpoint: "https://fcm.googleapis.com/fcm/send/e2e", keys: { p256dh: "k", auth: "a" } }) });
+        },
+        getSubscription: () => Promise.resolve({ unsubscribe: () => { window.__unsubs++; return Promise.resolve(true); } })
+      }
+    };
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: { ready: Promise.resolve(reg), register: () => Promise.resolve(reg), controller: null, addEventListener: () => {} }
+    });
+    window.Notification = { permission: "granted", requestPermission: () => Promise.resolve("granted") };
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  }, { key: o.key === undefined ? PUSH_KEY : o.key, id: o.id, seq: o.seq, hidden: !!o.hidden, notify: !!o.notify });
+  await page.clock.install({ time: new Date(T0) });
+  await page.goto(base);
+  /* install ticks in real time; freeze at F0 so goAt/prepAt assertions are exact */
+  await page.clock.pauseAt(new Date(F0));
+}
+
+function setHidden(page, hidden) {
+  return page.evaluate((h) => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+}
+
+test("enabling notifications subscribes and registers the capability id", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page);
+  await page.locator("#menuBtn").click();
+  await page.locator("#notifyToggle").click();
+  await expect.poll(() => page.evaluate(() => window.__subs.length)).toBe(1);
+  const sub = await page.evaluate(() => window.__subs[0]);
+  expect(sub.userVisibleOnly).toBe(true);
+  /* the key arrives as decoded bytes, never a base64 string (65 = P-256 point) */
+  expect(sub.applicationServerKey.length).toBe(65);
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].path).toBe("/api/subscribe");
+  expect(posts[0].body.subscription.endpoint).toBe("https://fcm.googleapis.com/fcm/send/e2e");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("gym-push"))).not.toBeNull();
+  const rec = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-push")));
+  expect(rec.id).toBe(CAP_ID);
+  expect(rec.seq).toBe(0);
+});
+
+test("a rest schedules the away push with a sanitized lift line; GO cancels it", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: true });
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].path, "boot cancels any rows a dead page left behind").toBe("/api/cancel");
+  await startRest(page);
+  await expect.poll(() => posts.length).toBe(2);
+  /* hidden page: the 10 s heads-up push is armed alongside GO (+4 s late) */
+  expect(posts[1].path).toBe("/api/schedule");
+  expect(posts[1].body.goAt).toBe(F0 + 184000);
+  expect(posts[1].body.prepAt).toBe(F0 + 170000);
+  expect(posts[1].body.lift, "uncapped from the client — the Worker caps it").toMatch(/^Set 2 of 3 · 6 reps/);
+  expect(posts[1].body.id).toBe(CAP_ID);
+  expect(posts[1].body.seq).toBe(2);
+
+  await page.clock.runFor(181000); // GO — the live page cancels its own push
+  await expect.poll(() => posts.length).toBe(3);
+  expect(posts[2].path).toBe("/api/cancel");
+  expect(posts[2].body.seq).toBe(3);
+});
+
+test("pause cancels the push and resume re-arms it from the resume moment", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: true });
+  await expect.poll(() => posts.length).toBe(1); // boot cancel
+  await startRest(page);
+  await expect.poll(() => posts.length).toBe(2);
+
+  await page.clock.runFor(120000); // the rest runs down to 60 s left
+  await page.locator("#pauseRest").click();
+  await expect.poll(() => posts.length).toBe(3);
+  expect(posts[2].path, "a paused rest has no GO moment to push").toBe("/api/cancel");
+
+  await page.clock.runFor(120000); // a long pause — the resumed GO must move
+  await page.locator("#pauseRest").click(); // Resume
+  await expect.poll(() => posts.length).toBe(4);
+  expect(posts[3].path).toBe("/api/schedule");
+  expect(posts[3].body.goAt, "resume at F0+240 s: 60 s rest + 4 s delay").toBe(F0 + 304000);
+  expect(posts[3].body.prepAt).toBe(F0 + 290000, "prep rides the machine's end (F0+300 s) minus 10 s");
+});
+
+test("hiding the page mid-rest arms the heads-up push; returning cancels it", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: false });
+  await expect.poll(() => posts.length).toBe(1); // boot cancel
+  await startRest(page); // visible: only the GO push is armed
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1].body.prepAt, "an on-app rest arms no heads-up push").toBe(0);
+
+  await setHidden(page, true);
+  await expect.poll(() => posts.length).toBe(3);
+  expect(posts[2].path).toBe("/api/schedule");
+  expect(posts[2].body.prepAt, "the heads-up joins when the page hides").toBe(F0 + 170000);
+
+  await setHidden(page, false);
+  await expect.poll(() => posts.length).toBe(4);
+  expect(posts[3].path, "returning to the app cancels the away pushes").toBe("/api/cancel");
+});
+
+test("a reload mid-rest cancels the Worker's rows on boot (no phantom banner)", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { id: CAP_ID, seq: 5 });
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].path).toBe("/api/cancel");
+  expect(posts[0].body.seq, "the boot cancel rides the same seq chain").toBe(6);
+});
+
+test("toggle off cancels the push and unsubscribes, even without a Worker reply", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: true, notify: true });
+  await expect.poll(() => posts.length).toBe(1); // boot cancel
+  await page.locator("#menuBtn").click();
+  await page.locator("#notifyToggle").click(); // on -> off
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1].path, "the off-tap cancels any armed rows first").toBe("/api/cancel");
+  await expect.poll(() => page.evaluate(() => window.__unsubs)).toBe(1);
+  expect(await page.evaluate(() => localStorage.getItem("gym-push"))).toBeNull();
+});
+
+test("a 404 from the Worker clears the record, stops posting, and says so (page visible)", async ({ page }) => {
+  const posts = await captureWorker(page, { "/api/schedule": [404] });
+  await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: false, notify: true });
+  await expect.poll(() => posts.length).toBe(1); // boot cancel
+  await startRest(page); // the schedule POST draws the 404
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1].path).toBe("/api/schedule");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("gym-push"))).toBeNull();
+  /* the one honest sentence, instead of a toggle that silently lies */
+  expect(await page.evaluate(() => document.getElementById("modalMsg").textContent))
+    .toContain("Away pushes ended");
+  await page.clock.runFor(181000); // GO — nothing further: the dead record is gone
+  expect(posts.length, "no posts ride a cleared record").toBe(2);
+});
+
+test("a 5xx on the schedule gets exactly one retry at the same seq", async ({ page }) => {
+  const posts = await captureWorker(page, { "/api/schedule": [500] });
+  await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: true });
+  await expect.poll(() => posts.length).toBe(1); // boot cancel
+  await startRest(page);
+  await expect.poll(() => posts.length).toBe(3); // schedule + its one retry
+  expect(posts[1].path).toBe("/api/schedule");
+  expect(posts[2].path, "one immediate retry — a lost schedule costs one banner").toBe("/api/schedule");
+  expect(posts[2].body.seq, "same seq: a double-apply is stale-dropped by the DO").toBe(posts[1].body.seq);
+});
+
+test("without a Worker URL nothing is ever sent (dormant path)", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { key: "", hidden: true });
+  await startRest(page);
+  await page.clock.runFor(181000);
+  expect(posts.length, "PUSH_API empty: no /api/* request at any transition").toBe(0);
+  expect(await page.evaluate(() => localStorage.getItem("gym-push"))).toBeNull();
+});
