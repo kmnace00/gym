@@ -149,6 +149,23 @@ typecheck clean, 401 e2e (9 push-path: subscribe/schedule/cancel lifecycle, paus
 resume, hide/return, reload cancel, dormant, 404-clear, 5xx-retry), size gate under
 the 320 KB precache ceiling with ~2 KB left — last comfortable feature (#16).
 
+**Dec 5 — DEPLOYED.** Wrangler OAuth done in-browser (dashboard sign-in first, then
+the 2-min consent click; workers.dev subdomain `kmnace00` created via API — first
+deploy fails with 10063 without one). Secrets uploaded, live at
+`https://gym-push.kmnace00.workers.dev` (v3580fb51); verified: preflight 204 with
+`access-control-allow-origin: https://kmnace00.github.io`, bad body → 404 JSON.
+Client wired: `PUSH_API` + `PUSH_VAPID` filled, `gym-v358`, CACHE-HASH
+`d9c9f76937058465`. Cloudflare agent setup per developers.cloudflare.com/agent-setup:
+skills installed globally (~/.agents/skills), `cloudflare` MCP added to
+opencode.json (auths on first use after a restart). Gate green incl. a test fix:
+3 date-dependent tests (split toggle ×2, a11y U116) failed on Saturday — they
+assumed the app opens/restores on Friday, which only holds Mon–Thu; now pin
+Friday explicitly (split.spec clicks the fri tab after the 3-day switch-back —
+setSplit's today-fallback at app.js:2331 owns the selection on weekends — and
+a11y U116 seeds `cur:"fri"` before load, since the v159 guard at app.js:1469
+refuses to log Friday sets on a fresh Saturday session). 323 unit, typecheck
+clean, 401 e2e.
+
 ## Nov 26 — v349: the rest bar drains smoothly (UI/UX loop, Khang-named)
 
 The rest progress bar was fed whole-percent widths (`Math.round(progress × 100)`), so on a 3:00 rest it visibly jumped ~1% every couple of seconds despite the .25s CSS transition — the transition can only smooth what it is given. `app.js` now writes the fractional width (`toFixed(2)`) on the existing 200 ms tick, and the bar creeps continuously. New e2e in `rest.spec.js` pins the fractional width mid-rest (fails on the old rounding). Gate: unit 295/295, typecheck clean, e2e 393 passed with only the known pre-existing U110 environment failure (same as the v347/v348 baselines; this VM has no system Chrome, so the suite ran on the bundled Chromium via a scratch config outside the repo). `GYM_VERSION` `gym-v349`, CACHE-HASH `b11824529c5fc84a`.
@@ -549,7 +566,7 @@ Khang named the N21 follow-up and N24, and specified N25 + P2 for queueing (not 
 | N21-fu | Assisted-lift warm-up: a heavier help (more assistance) at lower reps — `snapStep(load×1.5)` at `max(3, round(r/2))` reps (the N-v133 "skip assisted" note was flagged to Khang, who wants them warmed up) | T1 (specified) |
 | N24 | Move Fri/Sat/Sun control into the top header (left where the brand would sit), real ≥44px buttons wired through `switchDay` (same mid-edit-reset semantics), keep status dots, remove the N16 `.dayweek` under-title row, exactly one `~N min` readout (`#daySummary`) | T1 (specified) |
 | N25 | Month calendar in Progress beside the heat card (`‹ ›` stepping; FINISHED if a sessionLog entry, PARTIAL if `t` set-timestamps but no session entry, else blank; tap → read-only summary; phone-only, Bear style, 44px, internal scroll acceptable) | **QUEUED** — build next web release |
-| P2 | Web Push rest notifications + automatic data safety: Cloudflare Worker + ONE Durable Object, `setAlarm` (not cron), Declarative Web Push JSON (web-push library, RFC 8291 + VAPID RFC 8292), classic push fallback for iOS, `navigator.storage.persist()` + rotating snapshots, Export/Import demoted to advanced | **P2a (Web Push) BUILT Dec 4** — see the Dec 4 section; not deployed (worker/README.md has the steps). Data-safety half (storage.persist + snapshots + Export/Import) still **QUEUED** |
+| P2 | Web Push rest notifications + automatic data safety: Cloudflare Worker + ONE Durable Object, `setAlarm` (not cron), Declarative Web Push JSON (web-push library, RFC 8291 + VAPID RFC 8292), classic push fallback for iOS, `navigator.storage.persist()` + rotating snapshots, Export/Import demoted to advanced | **P2a (Web Push) BUILT Dec 4, DEPLOYED Dec 5 — `https://gym-push.kmnace00.workers.dev`, client live in `gym-v358`; see the Dec 4/5 section. Data-safety half (storage.persist + snapshots + Export/Import) still **QUEUED** |
 
 Status lines (one per item, per house rules):
 

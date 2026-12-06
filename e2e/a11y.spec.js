@@ -694,6 +694,11 @@ test("accent text clears 4.5:1 on every themed surface (U4)", async ({ page }) =
 
 test("swap button aria-expanded only for disclosure state (U116)", async ({ page }) => {
   await page.goto(url);
+  /* v159 guard: the active session is keyed to its day — clicking Friday's
+     tab over a fresh Saturday session refuses to log. Seed cur:"fri" so boot
+     keys the session to Friday whatever the real weekday (date-robust). */
+  await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({ v: 5, cur: "fri", idx: 0, state: {}, liftHistory: {} })));
+  await page.reload();
   await page.locator(".liftrow").first().click();
   const swap = page.locator("#swapBtn");
   // disclosure: unswapped, no sets

@@ -87,6 +87,10 @@ for (const size of sizes) {
       await expect(page.locator("#modalMsg")).toContainText("3-day split on");
       await page.locator("#modalClose").click();
       await expect(page.locator(".daytab")).toHaveCount(3);
+      /* setSplit lands on today when the selected 4-day day (mon) doesn't
+         exist in 3-day — on Sat/Sun that's today's tab, not Friday's, so
+         select Friday explicitly for the re-home check (date-robust) */
+      await page.locator(".daytab[data-day='fri']").click();
       await expect(page.locator("#dayTitle")).toContainText("Push + Quads");
       const friRow = page.locator(".liftrow").first();
       await expect(friRow).toContainText("Smith squat");

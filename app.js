@@ -2084,8 +2084,8 @@
      push and the SW shows the banner (worker/README.md). Constants are
      filled once after `wrangler deploy`; PUSH_API empty = fully dormant.
      iOS needs the Home Screen install + this toggle tap for permission. */
-  var PUSH_API = "";        // e.g. "https://gym-push.<your-subdomain>.workers.dev"
-  var PUSH_VAPID = "";      // the matching VAPID public key
+  var PUSH_API = "https://gym-push.kmnace00.workers.dev";
+  var PUSH_VAPID = "BGcLQOgsyVbUdYDML85oLfRD4RP9JbIPKbfSmMULCOoao4hh1pWHjplpp0SQiYAueoOagoyNLX3LlpRN1LE4NqM";
   /* gym-push-api/vapid localStorage overrides serve `wrangler dev` only —
      localhost only, so a stray override can't point a phone at 127.0.0.1 */
   if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
