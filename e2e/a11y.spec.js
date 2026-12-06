@@ -513,6 +513,7 @@ test("the menu is reachable on a short phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 667 });
   await page.goto(url);
   await page.locator("#menuBtn").click();
+  await expect(page.locator(".modal-card")).toHaveCSS("transform", "none", { timeout: 1500 }); // let the sheet entrance settle
 
   const card = await page.evaluate(() => {
     const c = document.querySelector(".modal-card");
@@ -544,6 +545,7 @@ test("the menu opens as a bottom sheet on a phone", async ({ page }) => {
   await page.locator("#menuBtn").click();
   await expect(page.locator("#modal")).toBeVisible();
   await page.waitForTimeout(350); // let the sheet entrance settle
+  await expect(page.locator(".modal-card")).toHaveCSS("transform", "none", { timeout: 1500 });
   const card = await page.evaluate(() => {
     const r = document.querySelector(".modal-card").getBoundingClientRect();
     const padBottom = parseFloat(getComputedStyle(document.querySelector(".modal")).paddingBottom);
@@ -566,6 +568,7 @@ test("the menu card keeps its head clear of the system chrome in standalone (N25
     await page.goto(url);
     await page.addStyleTag({ content: `:root{--app-h:${c.appH}px!important;--app-b:${c.appB}px!important}` });
     await page.locator("#menuBtn").click();
+    await expect(page.locator(".modal-card")).toHaveCSS("transform", "none", { timeout: 1500 }); // let the sheet entrance settle
 
     const m = await page.evaluate(() => {
       const overlay = document.querySelector(".modal");

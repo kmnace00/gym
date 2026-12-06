@@ -447,6 +447,10 @@ h1{
 .modal{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + max(env(safe-area-inset-bottom),var(--app-b,0px)));background:rgba(0,0,0,.6);animation:bdIn .18s ease}
 @keyframes bdIn{from{background-color:rgba(0,0,0,0)}}
 .modal[hidden]{display:none}
+/* the drag handle is phone-sheet-only (see the max-width:560px block at the
+   end) — on desktop the menu is a centred dialog and the strip must not
+   even occupy a flex gap slot */
+.grabber{display:none}
 .modal-card{width:100%;max-width:340px;max-height:100%;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:8px;box-shadow:0 10px 40px rgba(0,0,0,.5);transition:background-color .25s ease,border-color .25s ease}
 .modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
 .modalclose{width:44px;height:44px;border-radius:999px;display:grid;place-items:center;color:var(--muted);font-size:16px}
@@ -868,5 +872,27 @@ input{caret-color:var(--accent)}
 @media (max-width:560px){
   .modal{align-items:flex-end;padding-left:0;padding-right:0}
   .modal-card{max-width:none;border-radius:20px}
-  .modal-card::before{content:"";align-self:center;flex:none;width:36px;height:4px;border-radius:99px;background:var(--line);margin:-6px 0 2px}
+  /* the grabber is a real element now (was a ::before): a 44px strip pinned
+     over the card's top edge — zero flow height, so the short-phone card
+     keeps its exact old size (the menu fit 390×667 with 0px to spare). The
+     head row rides above it (✕ stays clickable; the title drags). Bar keeps
+     its old position. touch-action:none keeps the browser's scroll out of
+     the gesture. */
+  .modal-card{position:relative}
+  .grabber{display:flex;position:absolute;top:0;left:0;right:0;flex:none;height:44px;padding-top:12px;justify-content:center;align-items:flex-start;touch-action:none;cursor:grab;z-index:0}
+  .grabber::before{content:"";width:36px;height:4px;border-radius:99px;background:var(--line)}
+  .modal-head{position:relative;z-index:1;touch-action:none}
+  /* sheet motion, phone only: the card slides up on open and down on close
+     (dismiss along the entrance axis), and a drag writes transform directly
+     with transitions suppressed (tracking is 1:1 — no easing under the
+     finger). Release uses the Vaul curve (steep start, gentle settle) —
+     CSS transitions, never keyframes, so the gesture can catch the sheet
+     mid-flight. The overlay keeps its global .18s bdIn fade — an .5s overlay
+     animation here would override sheetDim's inline background while a drag
+     runs. The global reduced-motion rule turns these into instant snaps, and
+     the JS side detects duration 0 and finishes immediately. */
+  .modal-card{animation:none}
+  .modal-card.sheet-settle{transition:transform .5s cubic-bezier(.32,.72,0,1)}
+  .modal-card.sheet-snap{transition:transform .3s cubic-bezier(.32,.72,0,1)}
+  .modal-card.dragging{transition:none}
 }

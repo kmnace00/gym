@@ -1829,20 +1829,144 @@
 
   /* backup modal */
   var lastFocus = null;
-  function openModal() {
-    lastFocus = document.activeElement;
-    modal.hidden = false; hideMsg(); updateFoot(); initNotify(); renderCalib(); renderSplit();
-    var first = modal.querySelector(".modalbtn, .modalclose");
-    if (first) first.focus();
+  var mqSheet = window.matchMedia("(max-width:560px)");
+  var mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  /* ── phone sheet drag (U126): the grabber / head row drag the card down ──
+     Track phase: transform follows the finger 1:1, transitions suppressed.
+     Release: dismiss past 35 % of the card or on a fast flick, else snap
+     back (fast). Release motion is the Vaul curve via CSS transition —
+     never keyframes, so the gesture can catch the sheet mid-flight; a
+     pointerdown mid-settle reads the computed transform and resumes the
+     track from there. Overlay dim is linked to drag progress (one source:
+     it can never drift from the card). Desktop keeps the centred dialog. */
+  var drag = null, sheetSeq = 0, sheetPendingBack = null;
+  function sheetCard() { return /** @type {HTMLElement} */ (modal.querySelector(".modal-card")); }
+  function sheetDim(p) { modal.style.background = p >= 1 ? "rgba(0,0,0,0)" : "rgba(0,0,0," + (0.6 * (1 - p)).toFixed(3) + ")"; }
+  function sheetSettleDone(seq, card, close) {
+    if (seq !== sheetSeq) return; // a newer interaction owns the sheet
+    if (card) { card.classList.remove("sheet-settle", "sheet-snap", "dragging"); card.style.transform = ""; card.style.transition = ""; }
+    modal.style.background = ""; modal.style.transition = "";
+    if (close) {
+      var back = sheetPendingBack; sheetPendingBack = null;
+      sheetFinishClose(back);
+    }
   }
-  function closeModal() {
-    disarmTwoTap();
-    var back = lastFocus; lastFocus = null;
+  function sheetSettle(card, ms, close) {
+    var seq = ++sheetSeq;
+    var dur = parseFloat(getComputedStyle(card).transitionDuration) || 0;
+    if (!dur) { sheetSettleDone(seq, card, close); return; } // reduced motion: instant
+    var fired = false;
+    var done = function () { if (fired) return; fired = true; sheetSettleDone(seq, card, close); };
+    var onEnd = function (ev) {
+      /* descendant transitions bubble (e.g. .splitseg-btn background) — only
+         the card's own transform ends the settle */
+      if (ev.target !== card || ev.propertyName !== "transform") return;
+      card.removeEventListener("transitionend", onEnd);
+      done();
+    };
+    card.addEventListener("transitionend", onEnd);
+    setTimeout(function () { card.removeEventListener("transitionend", onEnd); done(); }, ms + 80);
+  }
+  function sheetFinishClose(back) {
+    if (drag) { try { drag.card.releasePointerCapture(drag.id); } catch (e) {} drag = null; } // never hide with a drag armed
     if (back && document.contains(back) && back.getClientRects().length) back.focus();
     if (modal.contains(document.activeElement) && menuBtn && menuBtn.getClientRects().length) menuBtn.focus();
     if (modal.contains(document.activeElement) && document.activeElement) document.activeElement.blur();
     modal.hidden = true;
   }
+  function openModal() {
+    lastFocus = document.activeElement;
+    modal.hidden = false; hideMsg(); updateFoot(); initNotify(); renderCalib(); renderSplit();
+    var card = sheetCard();
+    if (card && mqSheet.matches && !mqReduce.matches) {
+      /* slide up from the bottom edge — dismiss and enter share one axis */
+      sheetPendingBack = null; // an abandoned close's focus restore is moot now
+      card.classList.remove("sheet-settle", "sheet-snap", "dragging");
+      card.style.transition = "none";
+      card.style.transform = "translateY(" + (card.offsetHeight + 40) + "px)";
+      void card.offsetHeight; // commit the off-screen start before the settle
+      card.classList.add("sheet-settle");
+      card.style.transition = "";
+      card.style.transform = "";
+      sheetSettle(card, 500, false);
+    }
+    var first = modal.querySelector(".modalbtn, .modalclose");
+    if (first) first.focus();
+  }
+  function closeModal() {
+    disarmTwoTap();
+    if (!modal.hidden && mqSheet.matches && !mqReduce.matches && sheetCard()) {
+      /* slide the sheet out along its entrance axis, then finish the close */
+      var card = sheetCard();
+      if (drag) { // a close during a drag wins: stop tracking, slide out from the dragged spot
+        var d = drag; drag = null;
+        try { d.card.releasePointerCapture(d.id); } catch (e) {}
+      }
+      card.classList.remove("dragging", "sheet-snap");
+      if (sheetPendingBack === null) sheetPendingBack = lastFocus; // a double close must not drop the restore
+      lastFocus = null;
+      card.classList.add("sheet-settle");
+      card.style.transform = "translateY(" + (card.offsetHeight + 40) + "px)";
+      sheetSettle(card, 500, true);
+      return;
+    }
+    var back = lastFocus; lastFocus = null;
+    sheetFinishClose(back);
+  }
+  modal.addEventListener("pointerdown", function (ev) {
+    if (!mqSheet.matches || mqReduce.matches || drag) return;
+    var t = ev.target, hit = null;
+    if (t.closest && t.closest(".grabber")) hit = t.closest(".grabber");
+    else if (t.closest && t.closest(".modal-head") && !t.closest("button") && !t.closest("input")) hit = t;
+    if (!hit) return;
+    var card = sheetCard();
+    if (!card) return;
+    var baseY = 0;
+    var m = getComputedStyle(card).transform;
+    if (m && m !== "none") { try { baseY = new DOMMatrix(m).m42; } catch (e) { baseY = 0; } }
+    if (sheetPendingBack !== null) { lastFocus = sheetPendingBack; sheetPendingBack = null; } // caught mid-close
+    drag = { id: ev.pointerId, startY: ev.clientY, baseY: baseY, dy: 0, lastY: ev.clientY, lastT: ev.timeStamp || Date.now(), vel: 0, card: card };
+    sheetSeq++; // any pending settle callback is now stale
+    /* freeze at the grabbed spot: the inline transform still holds the settle's
+       TARGET (off-screen on a close, rest on an entrance) — write the computed
+       position back before dropping the transition class, or the card snaps
+       there for one frame and the first move jumps it again */
+    card.style.transform = "translateY(" + baseY + "px)";
+    card.classList.remove("sheet-settle", "sheet-snap");
+    card.classList.add("dragging");
+    try { card.setPointerCapture(ev.pointerId); } catch (e) {}
+    ev.preventDefault();
+  }, { passive: false });
+  modal.addEventListener("pointermove", function (ev) {
+    if (!drag || ev.pointerId !== drag.id) return;
+    var dy = ev.clientY - drag.startY + drag.baseY;
+    if (dy < 0) dy *= 0.2; // rubber-band above the rest position
+    drag.dy = dy;
+    drag.card.style.transform = "translateY(" + dy + "px)";
+    sheetDim(Math.min(Math.max(dy / (drag.card.offsetHeight || 1), 0), 1));
+    var now = ev.timeStamp || Date.now(), dt = now - drag.lastT;
+    if (dt > 0) drag.vel = drag.vel * 0.6 + ((ev.clientY - drag.lastY) / dt) * 1000 * 0.4; // px/s
+    drag.lastY = ev.clientY; drag.lastT = now;
+    ev.preventDefault();
+  }, { passive: false });
+  function sheetUp(ev) {
+    if (!drag || ev.pointerId !== drag.id) return;
+    var d = drag; drag = null;
+    d.card.classList.remove("dragging");
+    var h = d.card.offsetHeight || 1;
+    if (d.dy > 0 && (d.dy > Math.max(h * 0.35, 60) || d.vel > 600)) {
+      sheetDim(1);
+      closeModal(); // the same slide-out finish as every other close path
+    } else {
+      d.card.classList.add("sheet-snap");
+      d.card.style.transform = "";
+      modal.style.transition = "background-color .3s cubic-bezier(.32,.72,0,1)";
+      modal.style.background = "";
+      sheetSettle(d.card, 300, false);
+    }
+  }
+  modal.addEventListener("pointerup", sheetUp, { passive: false });
+  modal.addEventListener("pointercancel", sheetUp, { passive: false });
   document.addEventListener("keydown",ev=>{if(ev.key==="Escape"&&modal.hidden&&summary.hidden){if(appEl.classList.contains("resting")&&appEl.classList.contains("show-details")){setRestDetails(false);detailsBtn.focus();return}if(view==="progress")showDay();else if(swapOpen&&view==="lift"){swapOpen=!1;render();document.getElementById("swapBtn").focus()}}});
   modal.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape") { ev.stopPropagation();closeModal(); return; }
@@ -1907,7 +2031,7 @@
   document.getElementById("backupBarSave").onclick = downloadBackup;
   document.getElementById("backupBarDismiss").onclick = function () { backupDismissed = true; backupMsg = ""; renderDay(); menuBtn.focus(); };
   document.getElementById("modalClose").onclick = closeModal;
-  modal.addEventListener("click", function (ev) { if (ev.target === modal) closeModal(); });
+  modal.addEventListener("click", function (ev) { if (ev.target === modal && !drag) closeModal(); });
   document.getElementById("exportCopy").onclick = function () {
     var prevBak = payload.lastBackup, json = exportWithFreshBackup();
     if (navigator.clipboard && navigator.clipboard.writeText) {
