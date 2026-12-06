@@ -47,6 +47,18 @@ test("each encryption uses a fresh ephemeral key (salt differs per send)", async
   assert.notDeepEqual(a.body.slice(0, 16), b.body.slice(0, 16));
 });
 
+/* FCM rejects any request body ≥ 4096 bytes (found live Dec 6: every push
+   400'd, rows silently dropped after 3 retries — zero deliveries ever).
+   Records must be short (payload + delimiter), never padded to RS.        */
+test("aes128gcm body stays under FCM's 4096-byte cap for the largest notice", async () => {
+  const k = await makeSubscriptionKeys();
+  const biggest = L.buildNotification("go", "x".repeat(24)); // lift line is capped at 24 chars
+  const enc = await L.encryptPush(k.pubB64, k.authB64, JSON.stringify(biggest));
+  assert.ok(enc.body.length < 4096, "body is " + enc.body.length + " bytes — FCM 400s at 4096");
+  const out = await L.decryptPush(enc.body, k.pair, k.authB64);
+  assert.deepEqual(JSON.parse(out), biggest, "a short record still round-trips");
+});
+
 test("VAPID header signs an ES256 JWT that verifies against the public key", async () => {
   const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const privB64 = L.bytesToB64url(new Uint8Array(await crypto.subtle.exportKey("pkcs8", kp.privateKey)));

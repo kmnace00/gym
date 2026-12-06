@@ -93,9 +93,15 @@ async function encryptPush(uaPubB64url, authB64url, text) {
   const salt = randBytes(16);
   const cek = await hkdf(salt, ikm, te("Content-Encoding: aes128gcm\0"), 16);
   const nonce = await hkdf(salt, ikm, te("Content-Encoding: nonce\0"), 12);
-  const RS = 4096, overhead = 17;
+  const RS = 4096; // declared max record size in the header (RFC 8291 §5.2)
   const plain = te(text);
-  const record = new Uint8Array(RS - overhead);
+  /* a SHORT record: actual payload + 1 delimiter byte, never padded out to
+     RS. Padding to the full record size made every body ~4181 bytes — over
+     FCM's hard "< 4096 bytes" cap — so FCM 400'd every push and the rows
+     died after 3 silent retries (found by the live probe, Dec 6). RFC 8291
+     fixes a record's size by the ciphertext length, not by RS; the decrypt
+     path slices the real body and never assumed RS.                        */
+  const record = new Uint8Array(plain.length + 1);
   record.set(plain, 0);
   record[plain.length] = 2; // last-record delimiter, zero padding after
   const key = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);

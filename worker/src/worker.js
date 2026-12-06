@@ -153,6 +153,12 @@ export class Scheduler {
       method: "POST", body: enc.body,
       headers: Object.assign({}, enc.headers, vapid, { TTL: "120", Urgency: "high" })
     });
+    /* one log line per failed send — the retry loop below otherwise swallows
+       the push service's status + body and a dead pipeline is undiagnosable */
+    if (!res.ok) {
+      const detail = await Promise.resolve(typeof res.text === "function" ? res.text() : "").catch(() => "");
+      console.error("push send failed", JSON.stringify({ kind: row.kind, endpoint: sub.endpoint.split("/").slice(0, 3).join("/"), status: res.status, detail: String(detail).slice(0, 400) }));
+    }
     if (res.status === 404 || res.status === 410) { const e = new Error("gone"); e.status = res.status; throw e; }
     if (!res.ok) throw new Error("push " + res.status);
   }
