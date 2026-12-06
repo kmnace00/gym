@@ -164,7 +164,12 @@ Friday explicitly (split.spec clicks the fri tab after the 3-day switch-back —
 setSplit's today-fallback at app.js:2331 owns the selection on weekends — and
 a11y U116 seeds `cur:"fri"` before load, since the v159 guard at app.js:1469
 refuses to log Friday sets on a fresh Saturday session). 323 unit, typecheck
-clean, 401 e2e.
+clean, 401 e2e. Critic-flash on the diff: no blocking issues; two notes — the
+U116 comment originally blamed the v159 guard for the pre-fix failure (wrong:
+Saturday's lift 0 simply offers no squat alternate; guard only bites on
+tab-click), comment corrected, and `notify.spec.js` "without a Worker URL"
+(~:339) never actually exercised an empty `PUSH_API` — pre-existing, weaker
+than its name, left as-is.
 
 ## Nov 26 — v349: the rest bar drains smoothly (UI/UX loop, Khang-named)
 

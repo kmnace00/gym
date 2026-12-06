@@ -694,9 +694,11 @@ test("accent text clears 4.5:1 on every themed surface (U4)", async ({ page }) =
 
 test("swap button aria-expanded only for disclosure state (U116)", async ({ page }) => {
   await page.goto(url);
-  /* v159 guard: the active session is keyed to its day — clicking Friday's
-     tab over a fresh Saturday session refuses to log. Seed cur:"fri" so boot
-     keys the session to Friday whatever the real weekday (date-robust). */
+  /* fresh load opens on today's tab, and Sat/Sun lift 0 offers no
+     "Barbell back squat" alternate — seed cur:"fri" so the squat row leads.
+     Don't just click Friday's tab instead: the v159 guard keys the active
+     session to its day, so doneBtn would refuse to log a fresh Saturday
+     session's set after switching cur to fri. */
   await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({ v: 5, cur: "fri", idx: 0, state: {}, liftHistory: {} })));
   await page.reload();
   await page.locator(".liftrow").first().click();
