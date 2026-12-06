@@ -2218,7 +2218,7 @@ test("rest label wraps for a long lift name (U107)", async ({ page }) => {
   await page.evaluate((date) => {
     localStorage.clear();
     localStorage.setItem("gym-tool-v2", JSON.stringify({ v:5, cur:"sun", idx:5, bodyweight:165,
-      state:{ "sun:5":{ load:30, reps:12, rir:1, done:0, topHits:0, lastRir:null, exId:"sun-lat-pec", sets:[] } },
+      state:{ "sun:5":{ load:30, reps:12, rir:1, done:0, topHits:0, lastRir:null, exId:"sun-pec-reverse", sets:[] } },
       liftHistory:{}, sessionLog:[],
       active:{ id:"s", date, day:"sun", startedAt:null, endedAt:null, accSec:0, runningSince:null, status:"active" } }));
   }, date);
@@ -2250,7 +2250,7 @@ test("rest prep name wraps for a long lift (U109)", async ({ page }) => {
     localStorage.clear();
     localStorage.setItem("gym-tool-v2", JSON.stringify({ v:5, cur:"sun", idx:4, bodyweight:165,
       state:{ "sun:4":{ load:60, reps:8, rir:2, done:3, topHits:3, lastRir:2, exId:"sun-seated-row", sets:[0,1,2].map(() => ({ load:60, reps:8, rir:2, t:Date.now() })) },
-              "sun:5":{ load:20, reps:12, rir:1, done:0, topHits:0, lastRir:null, exId:"sun-lat-pec", sets:[] } },
+              "sun:5":{ load:20, reps:12, rir:1, done:0, topHits:0, lastRir:null, exId:"sun-pec-reverse", sets:[] } },
       liftHistory:{}, sessionLog:[],
       active:{ id:"s", date, day:"sun", startedAt:null, endedAt:null, accSec:0, runningSince:null, status:"active" } }));
   }, date);

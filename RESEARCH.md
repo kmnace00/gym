@@ -60,8 +60,10 @@ one-line source note as a verified citation yet.
   pending. App rule: `program.js` suggestion / `stallLoad`.
   Status: in use; literature review pending — BACKLOG L7.
 - **Antagonist supersets; last set to near failure.**
-  Source note: Nov 8 session. App rule: superset lift Sun
-  (lateral ↔ reverse pec deck, one rest after the pair); cues.
+  Source note: Nov 8 session; Dec 6 (Khang): the pec deck is ONE
+  interchangeable machine, so the Sun superset is pec deck fly ↔
+  reverse pec deck (one rest after the pair) — lateral↔reverse-pec
+  is not possible. App rule: superset lift Sun; cues.
   Status: settled, in use. Re-cite: yes.
 - **Inter-set stretching: optional habit, NOT a hypertrophy
   technique (downgraded Nov 9).**
@@ -295,9 +297,9 @@ with the volume-load mechanism — no direct citation, no change.
   downgrade is therefore medium, not high, confidence.
 - Hackett et al. 2012 RIR prediction accuracy (r = 0.93–0.95) —
   cited second-hand; Zourdos 2016 (verified) carries the RIR claim.
-- Antagonist-superset hypertrophy equivalence (the Sun lateral↔pec-deck
-  superset) — not searched this pass; the settled rule stands
-  unverified.
+- Antagonist-superset hypertrophy equivalence (the Sun fly↔reverse-pec
+  superset since Dec 6, 2026 — originally lateral↔pec-deck) — not
+  searched this pass; the settled rule stands unverified.
 - Past-failure partials for calves (*Eur J Sport Sci* 2025,
   PMID 40850937) — seen in a reference list only; a lead for a future
   pass, not a citation.
@@ -420,7 +422,7 @@ same weekly sets per muscle, spread over four shorter days.
   curl, preacher curl — biceps ride the leg day, a standard Upper/Lower
   variant, because arms are fresh after legs) · Sun Upper B · Pull +
   Light Chest (MTS pulldown, MTS row, assisted pull-up, machine OHP,
-  incline DB fly, rear delt, lateral↔reverse-pec superset) · Mon
+  incline DB fly, rear delt, fly↔reverse-pec-deck superset) · Mon
   Lower B · Hinge + Glutes (leg press, Smith RDL, seated leg curl,
   hip abduction, calf press, overhead cable extension).
 - **Hip abduction is the one new lift** (2×12 · 205): it already

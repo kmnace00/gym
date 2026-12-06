@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 6 — v359: the Sunday superset lives on the fly deck (Khang's correction)
+
+Khang, from the gym floor: the lateral raise ↔ reverse pec deck superset is not possible — the pec deck is ONE interchangeable machine (fly ↔ reverse), so the only superset it supports is its own two movements. The Sunday row (shared by both splits) becomes "Pec deck fly ↔ Reverse pec deck": new id `sun-pec-reverse`, because the logged number changes meaning (lateral lb → fly lb), so banked history re-homes to `old:sun-lat-pec` per the N20 retire rule (volume/CSV only, never a ghost PR). The fly seeds at Friday's pec deck 100 — same machine, same movement, the number transfers by identity; rest stays 120 s (one rest after the pair); alts are the DB and cable pair equivalents, no lateral pairing survives. Two flagged observations, not acted on: the 3-day Sunday's only direct lateral raise left with the impossible pairing (side delts now = Friday's cable lateral + machine OHP), and the 4-day Sunday now trains rear delts twice (`sat-rear-delt` crossover + the superset's reverse pec deck). The split tests caught the stale `DAYS4.sun` id reference mid-pass. Precache crossed the 320 KB ceiling (~320.3 KB) → raised to 330 KB, recorded in DECISIONS.md. Gate: **324 unit** (new fly-deck pin), typecheck clean, **401 e2e**. `gym-v359`, CACHE-HASH `c7665320b470f856`.
+
 ## Dec 4 — P2a: away rest banners ride Web Push + a Cloudflare Worker (Khang's P2, Web Push half)
 
 Khang's P2 spec queued two halves; this builds the **Web Push half only** (a locked phone

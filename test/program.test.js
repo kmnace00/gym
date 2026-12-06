@@ -153,6 +153,21 @@ test("Sunday: the cable fly is retired for an incline DB fly", () => {
   assert.equal(fly.load, null); // dumbbell load is per hand and starts light/guessed
 });
 
+/* Dec 6 (Khang): the lateral ↔ reverse-pec superset is not possible — the
+   pec deck is one interchangeable machine, so the only superset it supports
+   is its own two movements. New id, because the logged number changes
+   meaning (lateral lb → fly lb); the fly seeds from Friday's pec deck. */
+test("Sunday: the lateral↔reverse-pec superset retires for a fly-deck superset", () => {
+  const ids = P.DAYS.sun.ex.map((e) => e.id);
+  assert.ok(!ids.includes("sun-lat-pec"), "the lateral superset is gone from Sunday");
+  const sup = P.DAYS.sun.ex.find((e) => e.id === "sun-pec-reverse");
+  assert.ok(sup, "the fly-deck superset exists");
+  assert.equal(sup.n, "Pec deck fly ↔ Reverse pec deck");
+  assert.equal(sup.load, 100); // Friday's pec deck number — same machine, same movement
+  assert.equal(sup.rest, 120); // one rest after the pair, not per movement
+  assert.ok(sup.alts.every((a) => !/lateral/i.test(a)), "no alternate revives the impossible pairing");
+});
+
 test("dayMinsLeft: nothing done equals the full day", () => {
   for (const d of ["fri", "sat", "sun"]) assert.equal(P.dayMinsLeft(d, {}), P.dayMins(d));
 });

@@ -64,7 +64,14 @@
          old:sun-cable-fly (kept for volume/CSV, never a ghost PR).           */
       { id: "sun-incline-db-fly", n: "Incline DB fly", alts: ["Flat DB fly", "Pec deck fly", "Machine chest fly"], s: 3, r: 12, top: 15, load: null, step: 2.5, rest: 90, rir: 1, partial: 1, cue: "Bench ~30°, soft elbows, stretch across the chest." },
       { id: "sun-seated-row", n: "Machine seated row", alts: ["Barbell bent-over row", "One-arm DB row", "Cable seated row"], s: 3, r: 8, top: 8, load: 130, step: 5, rest: 120, rir: 2, cue: "Chest-supported. Pull to ribs." },
-      { id: "sun-lat-pec", n: "Lateral raise ↔ Reverse pec deck", alts: ["DB lateral raise + bent-over DB reverse fly", "Cable lateral raise + cable rear-delt fly", "Machine lateral raise + reverse pec deck"], s: 3, r: 10, top: 12, load: 70, step: 5, rest: 120, rir: 1, partial: 1, cue: "Superset. Lateral 70, then pec deck ×12. One rest after pair." },
+      /* Dec 6 (Khang): the lateral ↔ reverse-pec superset is not possible —
+         the pec deck is ONE interchangeable machine (fly ↔ reverse), so the
+         only superset the deck supports is its own two movements. New id,
+         because the logged number changes meaning (lateral lb → fly lb): the
+         old superset's history re-homes to old:sun-lat-pec (kept for
+         volume/CSV, never a ghost PR). The fly seeds at Friday's pec deck
+         100 — same machine, same movement, so that number transfers.        */
+      { id: "sun-pec-reverse", n: "Pec deck fly ↔ Reverse pec deck", alts: ["DB fly + bent-over DB reverse fly", "Cable fly + cable rear-delt fly"], s: 3, r: 10, top: 12, load: 100, step: 5, rest: 120, rir: 1, partial: 1, cue: "Superset. Fly 100, then reverse ×12. Same machine — flip the handles. One rest after pair." },
       { id: "sun-oh-ext", n: "Overhead cable extension", alts: ["Single-arm DB overhead extension", "EZ-bar skullcrusher", "DB overhead extension (two-hand)"], s: 3, r: 12, top: 15, load: null, step: 2.5, rest: 90, rir: 1, partial: 1, cue: "Elbows by head, lower behind head." },
       { id: "sun-calf-raise", n: "Calf press", alts: ["Standing calf raise", "Single-leg DB calf raise on a step", "Seated calf raise", "Smith calf raise"], s: 3, r: 15, top: 20, load: null, step: 5, rest: 90, rir: 0, partial: 1, cue: "Pause 1s in stretch. Alt weeks: hip abduction 2×12 · 205." }
     ] }
@@ -98,7 +105,7 @@
     ]) },
     sun: { label: "Sunday — Upper B · Pull + Light Chest", ex: liftsOf([
       "sat-front-pulldown", "sat-tbar-row", "sun-pullups", "sun-machine-ohp",
-      "sun-incline-db-fly", "sat-rear-delt", "sun-lat-pec"
+      "sun-incline-db-fly", "sat-rear-delt", "sun-pec-reverse"
     ]) },
     mon: { label: "Monday — Lower B · Hinge + Glutes", ex: liftsOf([
       "sun-leg-press", "sat-cable-rdl", "sat-leg-curl", "mon-hip-abduction",
