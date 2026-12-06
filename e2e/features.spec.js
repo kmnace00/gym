@@ -2437,7 +2437,7 @@ test("single stepper tap keeps the starting-guess tag (U125)", async ({ page }) 
     liftHistory: {}, sessionLog: []
   });
   await page.locator(".liftrow").nth(3).click();
-  await expect(page.locator("#exName")).toHaveText("Incline DB fly");
+  await expect(page.locator("#exName")).toHaveText("Incline DB fly ↔ DB lateral raise");
   await expect(page.locator("#exPres")).toContainText("starting guess");
   await page.locator("#loadUp").click(); // single tap: light path, no full render
   await expect(page.locator("#exPres")).toContainText("starting guess"); // stale pre-fix

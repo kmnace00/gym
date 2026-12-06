@@ -10,9 +10,9 @@ const Stats = require("../stats.js");
 
 test("DAYS4: four days, 25 slots, every 3-day lift exactly once plus hip abduction", () => {
   assert.deepEqual(Object.keys(P.DAYS4), ["fri", "sat", "sun", "mon"]);
-  assert.equal(P.DAYS4.fri.ex.length, 6);
+  assert.equal(P.DAYS4.fri.ex.length, 7);
   assert.equal(P.DAYS4.sat.ex.length, 6);
-  assert.equal(P.DAYS4.sun.ex.length, 7);
+  assert.equal(P.DAYS4.sun.ex.length, 6);
   assert.equal(P.DAYS4.mon.ex.length, 6);
   const ids4 = Object.values(P.DAYS4).flatMap((d) => d.ex.map((e) => e.id));
   assert.equal(new Set(ids4).size, ids4.length, "no lift appears twice in the 4-day week");
@@ -41,10 +41,27 @@ test("weekly sets per lift are identical across modes (volume is only redistribu
   for (const id of Object.keys(a)) assert.equal(b[id], a[id], id);
 });
 
+/* Dec 6, 2026 (Khang's flag): Upper B had rear delts twice in one session —
+   the crossover plus the fly deck's own reverse. The crossover rides Upper A
+   instead: same weekly sets, but two rear-delt sessions a week rather than two
+   exercises in one (rear-delt MEV ~6 direct sets, ≥2 weekly sessions; the
+   frequency meta is neutral-to-positive once volume is equated). Evidence:
+   RESEARCH.md "Research pass Dec 6, 2026". */
+test("the rear-delt crossover rides Upper A — one rear-delt movement per session", () => {
+  assert.ok(P.DAYS4.fri.ex.some((e) => e.id === "sat-rear-delt"), "Upper A carries the crossover");
+  assert.ok(!P.DAYS4.sun.ex.some((e) => e.id === "sat-rear-delt"), "Upper B keeps only the fly deck's reverse");
+  for (const DAYS of [P.DAYS, P.DAYS4]) {
+    for (const d of Object.keys(DAYS)) {
+      const rear = DAYS[d].ex.filter((e) => /reverse|rear delt/i.test(e.n)).length;
+      assert.ok(rear <= 1, d + " has " + rear + " rear-delt movements");
+    }
+  }
+});
+
 test("4-day sessions fit the 75–90 min target and run shorter than 3-day sessions", () => {
-  assert.equal(P.dayMins("fri", null, P.DAYS4), 80);
+  assert.equal(P.dayMins("fri", null, P.DAYS4), 90);
   assert.equal(P.dayMins("sat", null, P.DAYS4), 80);
-  assert.equal(P.dayMins("sun", null, P.DAYS4), 90);
+  assert.equal(P.dayMins("sun", null, P.DAYS4), 81);
   assert.equal(P.dayMins("mon", null, P.DAYS4), 77);
   for (const d of Object.keys(P.DAYS4)) assert.ok(P.dayMins(d, null, P.DAYS4) <= 90, d);
   /* the default (3-day) call is untouched */
@@ -86,7 +103,7 @@ test("reconcile re-homes a lift's record and history across the toggle, both way
 
 test("weekStatus: a 4-day week reports Fri–Mon in order", () => {
   const w = Stats.weekStatus({ liftHistory: {}, sessionLog: [] }, "2026-11-09",
-    { fri: 6, sat: 6, sun: 7, mon: 6 }, ["fri", "sat", "sun", "mon"]);
+    { fri: 7, sat: 6, sun: 6, mon: 6 }, ["fri", "sat", "sun", "mon"]);
   assert.deepEqual(w.map((x) => x.day), ["fri", "sat", "sun", "mon"]);
   assert.deepEqual(w.map((x) => x.date), ["2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09"]);
   /* the default call still returns exactly the 3-day week */

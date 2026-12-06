@@ -62,7 +62,7 @@ for (const size of sizes) {
       /* four tabs now; Friday is Upper A, and the week strip knows Monday */
       await expect(page.locator(".daytab")).toHaveCount(4);
       await expect(page.locator("#dayTitle")).toContainText("Upper A · Push");
-      await expect(page.locator("#daySummary")).toContainText("6 lifts");
+      await expect(page.locator("#daySummary")).toContainText("7 lifts");
       await noOverflow(page);
 
       /* the squat's banked history moved with it to Saturday (Lower A) */

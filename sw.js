@@ -7,7 +7,7 @@
    the ASSETS contents and fails when the recorded hash no longer matches, so a
    changed asset can't ship without a version bump.                         */
 importScripts("./version.js");          // single source for the deploy tag (B3-33)
-const CACHE = GYM_VERSION; // CACHE-HASH: 8de75a68ff3d7f52
+const CACHE = GYM_VERSION; // CACHE-HASH: d74592363184ddd4
 const ASSETS = [
   "./", "./index.html", "./version.js", "./style.css",
   "./program.js", "./store.js", "./timer.js", "./machine.js", "./stats.js", "./rest.js", "./restctl.js", "./app.js",
@@ -91,7 +91,7 @@ self.addEventListener("fetch", (e) => {
           });
         }
         /* stale-while-revalidate, but conditionally: an unchanged asset costs a
-           304 header instead of re-downloading ~304 KB of JS/CSS on every load. */
+           304 header instead of re-downloading ~315 KB of JS/CSS on every load. */
         const cond = {};
         const etag = hit.headers.get("etag");
         if (etag) cond["If-None-Match"] = etag;

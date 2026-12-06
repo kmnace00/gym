@@ -148,7 +148,7 @@ test("Sunday: the cable fly is retired for an incline DB fly", () => {
   const ids = P.DAYS.sun.ex.map((e) => e.id);
   assert.ok(!ids.includes("sun-cable-fly"), "the cable stack is gone from Sunday");
   const fly = P.DAYS.sun.ex.find((e) => e.id === "sun-incline-db-fly");
-  assert.equal(fly.n, "Incline DB fly");
+  assert.equal(fly.n, "Incline DB fly ↔ DB lateral raise"); // Dec 6: the row carries Sunday's laterals (below)
   assert.equal(fly.alts[0], "Flat DB fly");
   assert.equal(fly.load, null); // dumbbell load is per hand and starts light/guessed
 });
@@ -166,6 +166,27 @@ test("Sunday: the lateral↔reverse-pec superset retires for a fly-deck superset
   assert.equal(sup.load, 100); // Friday's pec deck number — same machine, same movement
   assert.equal(sup.rest, 120); // one rest after the pair, not per movement
   assert.ok(sup.alts.every((a) => !/lateral/i.test(a)), "no alternate revives the impossible pairing");
+});
+
+/* Dec 6 (Khang's flag): retiring the impossible superset left Sunday without
+   direct side-delt work (machine OHP only, and press ≈ lateral raise for
+   medial-delt EMG but isn't the dedicated tool). The fly row now carries the
+   laterals as a superset — pec adduction ↔ delt abduction is a true
+   antagonist pair at the same bench/rack, and Larsen 2025 (within-subject,
+   8 wk, ultrasound) found DB and cable laterals grow the lateral delt the
+   same. The id does NOT retire: the logged number is still the fly's, so
+   banked history and the Friday guess-anchor keep their meaning. */
+test("Sunday: the fly row carries the direct lateral work as its superset", () => {
+  const fly = P.DAYS.sun.ex.find((e) => e.id === "sun-incline-db-fly");
+  assert.equal(fly.id, "sun-incline-db-fly", "no retire — the fly's number never changed meaning");
+  assert.ok(/↔/.test(fly.n) && /lateral/i.test(fly.n), "the row names the pair: " + fly.n);
+  assert.ok(/superset/i.test(fly.cue) && /lateral/i.test(fly.cue), "the cue carries the pairing");
+  assert.equal(fly.s, 3); assert.equal(fly.rest, 90); // one rest after the pair, fly's own clock
+  // direct side-delt work is back to two sessions a week, both modes
+  for (const DAYS of [P.DAYS, P.DAYS4]) {
+    const days = Object.keys(DAYS).filter((d) => DAYS[d].ex.some((e) => /lateral raise/i.test(e.n)));
+    assert.deepEqual(days, ["fri", "sun"], "direct laterals live on Friday AND Sunday");
+  }
 });
 
 test("dayMinsLeft: nothing done equals the full day", () => {

@@ -63,7 +63,11 @@ one-line source note as a verified citation yet.
   Source note: Nov 8 session; Dec 6 (Khang): the pec deck is ONE
   interchangeable machine, so the Sun superset is pec deck fly ↔
   reverse pec deck (one rest after the pair) — lateral↔reverse-pec
-  is not possible. App rule: superset lift Sun; cues.
+  is not possible. Dec 6 (research pass): Sunday's fly row is now a
+  second superset — incline DB fly ↔ DB lateral raise (pec adduction
+  ↔ delt abduction, same bench/rack; DB laterals grow the lateral
+  delt the same as cable, Larsen 2025). App rule: two superset
+  rows on Sun; cues.
   Status: settled, in use. Re-cite: yes.
 - **Inter-set stretching: optional habit, NOT a hypertrophy
   technique (downgraded Nov 9).**
@@ -297,9 +301,10 @@ with the volume-load mechanism — no direct citation, no change.
   downgrade is therefore medium, not high, confidence.
 - Hackett et al. 2012 RIR prediction accuracy (r = 0.93–0.95) —
   cited second-hand; Zourdos 2016 (verified) carries the RIR claim.
-- Antagonist-superset hypertrophy equivalence (the Sun fly↔reverse-pec
-  superset since Dec 6, 2026 — originally lateral↔pec-deck) — not
-  searched this pass; the settled rule stands unverified.
+- Antagonist-superset hypertrophy equivalence (both Sun supersets
+  since Dec 6, 2026 — fly↔reverse-pec-deck and incline-DB-fly↔
+  DB-lateral; originally lateral↔pec-deck) — not searched this
+  pass; the settled rule stands unverified.
 - Past-failure partials for calves (*Eur J Sport Sci* 2025,
   PMID 40850937) — seen in a reference list only; a lead for a future
   pass, not a citation.
@@ -417,12 +422,14 @@ same weekly sets per muscle, spread over four shorter days.
   is shorter, fresher sessions — not more growth per set.
 - **Layout (all lifts reused by id; loads/reps/rests unchanged):**
   Fri Upper A · Push (Smith incline, incline DB, pec deck, assisted
-  dip, cable lateral, machine seated row) · Sat Lower A · Quads +
-  Biceps (Smith squat, Bulgarian, leg extension, calf press, supinated
-  curl, preacher curl — biceps ride the leg day, a standard Upper/Lower
-  variant, because arms are fresh after legs) · Sun Upper B · Pull +
-  Light Chest (MTS pulldown, MTS row, assisted pull-up, machine OHP,
-  incline DB fly, rear delt, fly↔reverse-pec-deck superset) · Mon
+  dip, cable lateral, machine seated row, rear-delt crossover — Dec
+  6: moved from Upper B, one rear-delt movement per session) · Sat
+  Lower A · Quads + Biceps (Smith squat, Bulgarian, leg extension,
+  calf press, supinated curl, preacher curl — biceps ride the leg
+  day, a standard Upper/Lower variant, because arms are fresh after
+  legs) · Sun Upper B · Pull + Light Chest (MTS pulldown, MTS row,
+  assisted pull-up, machine OHP, fly↔lateral superset,
+  fly↔reverse-pec-deck superset) · Mon
   Lower B · Hinge + Glutes (leg press, Smith RDL, seated leg curl,
   hip abduction, calf press, overhead cable extension).
 - **Hip abduction is the one new lift** (2×12 · 205): it already
@@ -482,3 +489,48 @@ Verified by web search Dec 4, 2026 before building.
   handler parses and shows it (the "classic push fallback" in the P2
   spec). Confidence: high for Chrome; medium-high for the Safari
   split — verify the declarative path on-device at deploy.
+
+## Research pass Dec 6, 2026 — side/rear-delt placement after the fly-deck correction
+
+Khang asked for research on optimal exercise/split placement and to fix the
+two flags v359 flagged: the 3-day Sunday had lost all direct side-delt work
+with the impossible lateral superset, and the 4-day Sunday trained rear
+delts twice in one session.
+
+Findings:
+- **DB and cable lateral raises grow the lateral delt the same** —
+  Larsen, Wolf, Schoenfeld et al. 2025, *Front Physiol*
+  (10.3389/fphys.2025.1611468; within-subject, n=24, 8 wk, 10 weekly
+  unilateral sets to failure, ultrasound MT). Bayes support for the null:
+  distal BF 0.27, proximal 0.22, multivariate <0.01; both conditions grew
+  +3.3–4.6%. Abstract read in full (primary). The station dictates the
+  tool, not the evidence — Sunday's DB rack is fine.
+- **The press is not a lateral raise** — deltoid-portion EMG study (IJERPH
+  2020, 13 trained men; abstract via PMC7706677): medial delt 30.3% MVIC in
+  the lateral raise vs 27.9% shoulder press, and near-nil in fly/bench
+  (3.4–5%). Machine OHP contributes, but direct lateral work is the
+  dedicated tool — Sunday needed it back. Confidence: medium-high
+  (abstract-verified; EMG is activation, not growth).
+- **Rear delts want two sessions, not two exercises in one** — reverse pec
+  deck carries the highest posterior-delt EMG of the common movements
+  (Coratella-lineage EMG; Schoenfeld 2013: neutral > pronated grip on the
+  machine). RP's practical ledger (not literature): rear-delt MEV ≈ 6
+  direct sets/week, ≥2 weekly sessions. A 2026 meta-regression of 67
+  studies (second-hand via a training site) finds frequency matters little
+  once volume is equated — so moving the crossover (not deleting it) is
+  neutral-to-positive and keeps the settled "volume only redistributed"
+  rule intact.
+
+Applied (program.js — no new ids, no loads changed):
+- **3-day Sunday:** the fly row carries the laterals — "Incline DB fly ↔
+  DB lateral raise" (pec horizontal adduction ↔ delt abduction: a true
+  antagonist pair at the same bench and rack). The logged number is still
+  the fly's, so the id, its banked history and the Friday guess-anchor keep
+  their meaning. Direct side-delt work returns to two sessions a week
+  (Fri cable 3 + Sun DB 3), both modes.
+- **4-day:** `sat-rear-delt` rides Upper A after the seated row — rear
+  delts 3+3 over two sessions in both modes; Upper B keeps only the fly
+  deck's reverse. Weekly sets per lift unchanged (pinned).
+- **Left alone on purpose:** 4-day Friday lands exactly at the 90-min cap
+  (still under the 3-day Friday's 105); the shared fly row gives the 4-day
+  Sunday a direct lateral too — symmetric with Friday, not a duplication.

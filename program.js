@@ -62,7 +62,14 @@
          incline dumbbell fly now. New id, because cable and dumbbell loads do
          not transfer: the retired sun-cable-fly history re-homes to
          old:sun-cable-fly (kept for volume/CSV, never a ghost PR).           */
-      { id: "sun-incline-db-fly", n: "Incline DB fly", alts: ["Flat DB fly", "Pec deck fly", "Machine chest fly"], s: 3, r: 12, top: 15, load: null, step: 2.5, rest: 90, rir: 1, partial: 1, cue: "Bench ~30°, soft elbows, stretch across the chest." },
+      /* Dec 6 (Khang's flag): retiring the impossible lateral superset left
+         Sunday without direct side-delt work (machine OHP only). The fly row
+         now carries it — fly ↔ DB lateral raise is a true antagonist pair
+         (pec adduction ↔ delt abduction) at the same bench and rack, and
+         Larsen 2025 found DB and cable laterals grow the lateral delt the
+         same. The logged number is still the fly's, so the id — and its
+         banked history and Friday guess-anchor — keep their meaning.        */
+      { id: "sun-incline-db-fly", n: "Incline DB fly ↔ DB lateral raise", alts: ["Flat DB fly", "Pec deck fly", "Machine chest fly"], s: 3, r: 12, top: 15, load: null, step: 2.5, rest: 90, rir: 1, partial: 1, cue: "Superset. Fly, then laterals ×12 — lighter pair, same rack. Bench ~30°, soft elbows. One rest after pair." },
       { id: "sun-seated-row", n: "Machine seated row", alts: ["Barbell bent-over row", "One-arm DB row", "Cable seated row"], s: 3, r: 8, top: 8, load: 130, step: 5, rest: 120, rir: 2, cue: "Chest-supported. Pull to ribs." },
       /* Dec 6 (Khang): the lateral ↔ reverse-pec superset is not possible —
          the pec deck is ONE interchangeable machine (fly ↔ reverse), so the
@@ -97,7 +104,11 @@
   var DAYS4 = {
     fri: { label: "Friday — Upper A · Push", ex: liftsOf([
       "fri-smith-incline", "fri-incline-db", "fri-pec-deck",
-      "fri-weighted-dip", "fri-cable-lat", "sun-seated-row"
+      /* Dec 6 (Khang's flag): Upper B had rear delts twice in one session
+         (crossover + the fly deck's reverse). The crossover rides Upper A
+         instead — same weekly sets, two rear-delt sessions a week, warmed
+         up by the seated row. */
+      "fri-weighted-dip", "fri-cable-lat", "sun-seated-row", "sat-rear-delt"
     ]) },
     sat: { label: "Saturday — Lower A · Quads + Biceps", ex: liftsOf([
       "fri-smith-squat", "fri-bulgarian", "fri-leg-ext", "sat-calf-raise",
@@ -105,7 +116,7 @@
     ]) },
     sun: { label: "Sunday — Upper B · Pull + Light Chest", ex: liftsOf([
       "sat-front-pulldown", "sat-tbar-row", "sun-pullups", "sun-machine-ohp",
-      "sun-incline-db-fly", "sat-rear-delt", "sun-pec-reverse"
+      "sun-incline-db-fly", "sun-pec-reverse"
     ]) },
     mon: { label: "Monday — Lower B · Hinge + Glutes", ex: liftsOf([
       "sun-leg-press", "sat-cable-rdl", "sat-leg-curl", "mon-hip-abduction",

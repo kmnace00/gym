@@ -103,7 +103,7 @@ test("the rest-prep card shows an assisted lift's load as negative help, no unit
 test("the retired cable fly is an incline DB fly now", async ({ page }) => {
   await seedSunday(page);
   const fly = page.locator(".liftrow").nth(3);
-  await expect(fly.locator(".liftname")).toHaveText("Incline DB fly");
+  await expect(fly.locator(".liftname")).toHaveText("Incline DB fly ↔ DB lateral raise");
   await expect(fly.locator(".liftmeta"), "no cable stack on Sunday").not.toContainText("Cable fly");
 
   await fly.click();
