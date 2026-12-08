@@ -323,6 +323,27 @@ test("End rest on the last lift arms the finish; the expired window thaws the cl
   assert.equal(s.ctl.resume().view.ticking, true);
 });
 
+test("+15 and pause cancel an armed finish so the next tap can't finish by surprise (v373)", () => {
+  /* an armed "Tap again to finish" means the user asked to end the rest; +15
+     means they actually wanted more rest, so the arm must die with it.     */
+  const s = mk({ idx: 2, len: 3, done: 3, sets: 3 });
+  s.ctl.start(120, "Bench — set 3 done", true, "", "");
+  s.clock.t = 10000;
+  assert.equal(s.ctl.skip(false).view.skipLabel, "Tap again to finish");
+  assert.equal(s.ctl.extend15().view.skipLabel, "End rest");
+  assert.ok(!s.ctl.skip(false).effects.some((e) => e.type === "finishWorkout"),
+    "a tap after +15 re-arms, it never finishes");
+
+  const p = mk({ idx: 2, len: 3, done: 3, sets: 3 });
+  p.ctl.start(120, "Bench — set 3 done", true, "", "");
+  p.clock.t = 10000;
+  p.ctl.skip(false);
+  p.ctl.pause();
+  assert.equal(p.ctl.view().skipLabel, "End rest");
+  assert.ok(!p.ctl.skip(false).effects.some((e) => e.type === "finishWorkout"),
+    "a tap after pause re-arms, it never finishes");
+});
+
 test("view carries session elapsed seconds when the host provides them (B3-16)", () => {
   const s = mk({ elapsed: 2530 });
   const out = s.ctl.start(90, "Fri — set 1 done", false, "", "Up next — Set 2 of 3");

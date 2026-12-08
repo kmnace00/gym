@@ -176,6 +176,7 @@
       if (rest.phase !== "active") return out([]);
       rest = Machine.pause(rest, deps.now());
       ctx.frozen = false;
+      ctx.finishUntil = 0; // an armed finish dies with the pause
       /* paused has no GO moment — the push dies until resume() re-arms it */
       return out([{ type: "pushCancel" }]);
     }
@@ -191,6 +192,7 @@
       if (rest.phase === "idle") return out([]);
       if (rest.phase === "go") return start(15, ctx.startLabel, ctx.pending, ctx.note, ctx.nextText, ctx.hint);
       ctx.frozen = false;
+      ctx.finishUntil = 0; // +15 means more rest, so an armed finish is cancelled
       rest = Machine.extend(rest, 15);
       /* a paused extend has no running clock to schedule against */
       return out(rest.phase === "active" ? [pushSchedule()] : []);
