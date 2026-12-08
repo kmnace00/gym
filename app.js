@@ -117,7 +117,8 @@
     return Stats.resolveBodyweight(entry, payload && payload.bodyweight);
   }
   function metricForEntry(e, entry, load, reps) {
-    return progressMetric(load, reps, { bw: !!(e && e.bw), assist: !!(e && e.assist), bodyweight: bwFor(entry) });
+    var fl = Stats.metricFlags(entry, e);
+    return progressMetric(load, reps, { bw: fl.bw, assist: fl.assist, bodyweight: bwFor(entry) });
   }
   /** Highest-value set in a list for the lift's metric; `entry` supplies its banked weight. */
   function topSetOf(e, sets, entry) {
@@ -131,11 +132,9 @@
     var e = DAYS[d].ex[i], s = st(d, i);
     if (!s.sets || !s.sets.length || s.done < effSets(e)) return;
     var val = liftValuation(e, s);
-    /* the representative top set is valued exactly like the sets are banked
-       (B6-07 / v148): while swapped they carry the alternate's plain external
-       load, so an original bodyweight/assist flag must not invert the pick —
-       bodyweight-minus-help would crown the LIGHTER of an assisted descent.
-       Matches volume/PR's rule. */
+    /* the top set is valued exactly like the sets are banked (B6-07/v148):
+       a swapped lift's plain external load must not be inverted by the
+       original's bodyweight/assist flags. Matches volume/PR's rule. */
     var top = Stats.topSet(s.sets, function (l, r) {
       return progressMetric(l, r, { bw: val.bw, assist: val.assist, bodyweight: payload && payload.bodyweight });
     }) || s.sets[s.sets.length - 1];
@@ -1217,8 +1216,7 @@
     renderSessionPill();
     commit();
   }
-  /* A finished day's Start wipes every lift's live done/sets: arm the shared
-     two-tap first (B3-22). The short label is all the 390px header fits. */
+  /* Finished-day Start wipes live done/sets: two-tap first (B3-22). */
   function startFresh() {
     Gym.startSession(payload, Gym.todayDay(splitMode())); render();
     if (payload.active.day !== cur) switchDay(payload.active.day);

@@ -108,6 +108,17 @@
   }
 
   /**
+   * Valuation flags: an entry's own stamps win over the exercise's current
+   * ones (a bodyweight-era entry on a now-assisted lift stays bodyweight).
+   * @param {any} e @param {any} ex
+   * @returns {{bw:boolean, assist:boolean}}
+   */
+  function metricFlags(e, ex) {
+    if (e && (e.bw !== undefined || e.assist !== undefined)) return { bw: e.bw === true, assist: e.assist === true };
+    return { bw: !!(ex && ex.bw), assist: !!(ex && ex.assist) };
+  }
+
+  /**
    * Tonnage for one history entry: sum of load × reps across its sets.
    * Bodyweight work (explicit `bw`, or legacy load 0) is valued at
    * `bodyweight + added load` per rep, so adding a plate never lowers tonnage.
@@ -346,10 +357,8 @@
     if (!today) return [];
     var fri0 = mostRecentFriday(today), lifts = weekLiftIndex(payload);
     var covered = sessionCoverage(payload, true); // B6-02: off-day sessions only
-    /* Nov 26, 2026: the 4-day split passes its own day list; the default
-       stays the 3-day week. Offsets are days after that week's Friday.
-       (The literal default list stays on its own line: tools/check-ids.js
-       parses it to guard the day tabs against the program's day keys.)  */
+    /* the 4-day split passes its own day list; offsets are days after the
+       week's Friday. (check-ids.js parses the literal default list below.) */
     var names = ["fri", "sat", "sun"];
     if (dayKeys) names = dayKeys;
     var offs = { fri: 0, sat: 1, sun: 2, mon: 3 }, out = [], i;
@@ -420,9 +429,8 @@
       arr = lh[k] || []; best = null; bestM = -Infinity;
       p = k.split(":"); d = p[0]; idx = parseInt(p[1], 10);
       ex = DAYS && DAYS[d] && DAYS[d].ex ? DAYS[d].ex[idx] : null;
-      /* N20: a retired lift's history sits under an "old:" key. It still
-         counts toward total volume, but it is not a live lift, so it never
-         surfaces as a current personal record (top movers already skip it). */
+      /* N20: "old:" keys count volume but are not live lifts, so no PR
+         (top movers already skip them). */
       if (!ex) continue;
       name = ex.n;
       isBw = !!(ex && ex.bw);
@@ -433,7 +441,8 @@
         if (!sets.length && (e.load !== undefined || e.reps !== undefined)) sets = [{ load: e.load, reps: e.reps }]; // flat fallback (toCsv's)
         for (j = 0; j < sets.length; j++) {
           set = sets[j] || {};
-          opts = { bw: isBw || e.bw === true, assist: isAssist || e.assist === true, bodyweight: resolveBodyweight(e, bwKg) };
+          var fl = metricFlags(e, ex);
+          opts = { bw: fl.bw, assist: fl.assist, bodyweight: resolveBodyweight(e, bwKg) };
           m = metric(set.load || 0, set.reps || 0, opts);
           if (m > bestM) { bestM = m; best = { load: set.load || 0, reps: set.reps || 0, date: e.date }; }
         }
@@ -471,10 +480,10 @@
       e = DAYS && DAYS[d] && DAYS[d].ex ? DAYS[d].ex[i] : null;
       if (!e) continue;
       function optsFor(en) {
-        /* B6-06/B6-09: swapped and deload sessions are filtered out of `seq`
-           below before any boundary is read, so the original exercise's own
-           valuation flags apply to every entry that reaches here. */
-        return { bw: !!e.bw, assist: !!e.assist || en.assist === true, bodyweight: resolveBodyweight(en, bwKg) };
+        /* swapped/deload entries never reach here (filtered into `seq`), and
+           an entry's own stamps still win over a later assist flag. */
+        var fl = metricFlags(en, e);
+        return { bw: fl.bw, assist: fl.assist, bodyweight: resolveBodyweight(en, bwKg) };
       }
       /* B6-06/B6-09: compare the original lift's own progression — swapped
          and deload entries are filtered out of `seq` above. */
@@ -623,7 +632,7 @@
   return {
     sessionCount: sessionCount,
     setsRecorded: setsRecorded, entrySets: entrySets, topSet: topSet,
-    resolveBodyweight: resolveBodyweight,
+    resolveBodyweight: resolveBodyweight, metricFlags: metricFlags,
     entryVolume: entryVolume, totalVolume: totalVolume, sessionVolumes: sessionVolumes,
     countsForProgression: countsForProgression,
     recentVolume: recentVolume, volumeByDay: volumeByDay,

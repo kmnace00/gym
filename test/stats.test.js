@@ -630,6 +630,34 @@ test("calibration: clamps hold the learned values sane", () => {
   assert.equal(c.overheadSec, 40);
 });
 
+/* ── v375: a legacy entry's own valuation stamps win over the lift's current
+   flags. The assisted dip was a bodyweight lift before it gained assistance;
+   re-reading its old banked sessions as "help" inverted their value. ─────── */
+test("legacy bodyweight entries on a now-assisted lift keep their bodyweight value", () => {
+  const DAYS = { fri: { ex: [{ id: "dip", n: "Assisted dip", bw: true, assist: true }] } };
+  const payload = {
+    bodyweight: 165,
+    liftHistory: {
+      "fri:0": [
+        { date: "2025-01-01", load: 25, reps: 6, bw: true, setsDone: 1 },
+        { date: "2025-01-02", load: 20, reps: 6, bw: true, setsDone: 1 }
+      ]
+    }
+  };
+  /* the PR is the heavier session valued as bodyweight + added load */
+  assert.equal(S.personalRecords(payload, DAYS, P.progressMetric)[0].metric, 228); // (165+25)×1.2
+  /* and the trend compares like with like: losing 5 lb of added weight is a drop */
+  assert.equal(S.topMovers(payload, DAYS, P.progressMetric)[0].pct, -2.6);
+
+  /* a modern entry stamped assist still values help the same way */
+  const modern = { bodyweight: 165, liftHistory: { "fri:0": [{ date: "2025-01-03", load: 20, reps: 6, bw: true, assist: true, setsDone: 1 }] } };
+  assert.equal(S.personalRecords(modern, DAYS, P.progressMetric)[0].metric, 174); // (165−20)×1.2
+
+  /* an entry with no stamps at all falls back to the exercise's flags */
+  const unstamped = { bodyweight: 165, liftHistory: { "fri:0": [{ date: "2025-01-04", load: 20, reps: 6, setsDone: 1 }] } };
+  assert.equal(S.personalRecords(unstamped, DAYS, P.progressMetric)[0].metric, 174);
+});
+
 /* ── v135/v136 Apple Health gateway was removed in v137: Health cannot store
    sets/reps/weight or volume, and the Watch already writes the strength-training
    workout. No appleHealthText helper, no tests. */
