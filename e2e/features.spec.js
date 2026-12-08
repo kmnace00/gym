@@ -1366,13 +1366,49 @@ test("finished workout pill starts a fresh session, not a resumed one (U65)", as
   await expect(page.locator('#summary')).toBeVisible();
   await page.locator('#sumDone').click();
   await expect(page.locator('#sessBtn')).toHaveAttribute('aria-label', 'Start workout timer');
-  await page.locator('#sessBtn').click();
+  await page.locator('#sessBtn').click(); // finished day arms (U158)…
+  await page.locator('#sessBtn').click(); // …second tap starts fresh
   const st = await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem("gym-tool-v2"));
     return { accSec: p.active.accSec, status: p.active.status, logged: p.sessionLog.length };
   });
   expect(st.accSec).toBeLessThan(10);
   expect(st.logged).toBe(1);
+});
+
+test("finished pill's stray tap only arms — the day's progress survives (U158)", async ({ page }) => {
+  await page.goto(url);
+  const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
+  await page.evaluate(({ day, date }) => {
+    const state = {};
+    Gym.DAYS[day].ex.forEach((e, i) => {
+      state[day + ":" + i] = { done: e.s, load: e.load || 0, reps: e.r, rir: e.rir, sets: [0, 1, 2].map(() => ({ load: 100, reps: 6, rir: 2 })) };
+    });
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: day, idx: 0, bodyweight: 165, state, sessionLog: [], liftHistory: {},
+      active: { id: "ses_u158", date, day, startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" }
+    }));
+  }, { day, date });
+  await page.reload();
+  await page.locator('#finishBtn').click();
+  await page.locator('#sumDone').click();
+  const live = () => page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2"));
+    return { status: p.active.status, id: p.active.id, accSec: p.active.accSec,
+             done: Object.keys(p.state).filter((k) => p.state[k].done > 0).length };
+  });
+  const nLifts = await page.evaluate(() => Gym.DAYS[Gym.todayDay()].ex.length);
+  await page.locator('#sessBtn').click(); // stray tap on the finished pill
+  await expect(page.locator('#sessBtn')).toHaveText("▶ Tap again?"); // armed, not fired
+  const after1 = await live();
+  expect(after1.status).toBe("complete"); // nothing wiped yet
+  expect(after1.done).toBe(nLifts); // every lift's live sets still present
+  await page.locator('#sessBtn').click(); // second tap confirms
+  const after2 = await live();
+  expect(after2.status).toBe("active");
+  expect(after2.id).not.toBe("ses_u158");
+  expect(after2.done).toBe(0);
+  expect(after2.accSec).toBeLessThan(10);
 });
 
 test("notify default permission does not claim denied (U66)", async ({ page }) => {
@@ -2187,7 +2223,8 @@ test("plan note does not return in a fresh session after finish (U105)", async (
   await page.locator('#finishBtn').click();
   await expect(page.locator('#summary')).toBeVisible();
   await page.locator('#sumDone').click();
-  await page.locator('#sessBtn').click();
+  await page.locator('#sessBtn').click(); // finished day arms (U158)…
+  await page.locator('#sessBtn').click(); // …second tap starts fresh
   await expect(page.locator('#daySummary')).not.toContainText('Planned');
 });
 

@@ -9,10 +9,8 @@
       restDuration = Gym.restDuration,
       deloadSets = Gym.deloadSets, deloadLoad = Gym.deloadLoad, deloadActive = Gym.deloadActive,
       Machine = Gym, Stats = Gym, Rest = Gym;
-  /* Nov 26, 2026: the split toggle. DAYS / DAY_KEYS / DAY_LIFTS / DAY_LABEL
-     are rebuilt by applySplit() from the payload's `split` field; every
-     time estimate goes through a wrapper so it always reads the ACTIVE
-     program set, never program.js's default 3-day set.                    */
+  /* Split toggle (Nov 26): applySplit() rebuilds DAYS/DAY_KEYS/DAY_LIFTS/
+     DAY_LABEL from payload.split; every time estimate reads the ACTIVE set. */
   var DAY_KEYS = ["fri", "sat", "sun"];
   var DAY_LIFTS = {}, DAY_LABEL = {};
   var DAY_SHORT = { fri: "Fri", sat: "Sat", sun: "Sun", mon: "Mon" };
@@ -104,17 +102,17 @@
   function metricFor(e, load, reps) {
     return progressMetric(load, reps, { bw: !!(e && e.bw), assist: !!(e && e.assist), bodyweight: payload && payload.bodyweight });
   }
-  /* swap-aware metric for LIVE sets: while a lift is swapped its sets carry the
-     alternate's own external load, so they must be valued as plain weight
-     (bw:false, assist:false) — same rule liftValuation/bankLift use — never as
-     the original lift's bodyweight-minus-help. The doneBtn PR hint reads live
-     sets, so it must agree with how those sets are banked and valued elsewhere. */
+  /* swap-aware metric for LIVE sets: a swapped lift's sets carry the
+     alternate's own external load, so they're valued as plain weight
+     (bw:false, assist:false) — the rule liftValuation/bankLift use — never
+     as the original lift's bodyweight-minus-help. The doneBtn PR hint reads
+     live sets, so it must agree with how those sets are banked elsewhere. */
   function metricForLive(e, s, load, reps) {
     var val = liftValuation(e, s);
     return progressMetric(load, reps, { bw: val.bw, assist: val.assist, bodyweight: payload && payload.bodyweight });
   }
-  /* bodyweight work is valued at the weight in force when that session was
-     banked, so editing today's weight never rewrites past PRs. */
+  /* bodyweight work is valued at the weight in force when the session was
+     banked — editing today's weight never rewrites past PRs. */
   function bwFor(entry) {
     return Stats.resolveBodyweight(entry, payload && payload.bodyweight);
   }
@@ -607,8 +605,8 @@
     return (t === "light" || t === "BW" || t === "—") ? t : t + " lb";
   }
   /* B6-07: swapped load is the alternate's plain added weight (0 = start
-     light); original bodyweight rules don't apply. Stored in swapLoad while
-     swapped, else `load`. Full reasoning: BACKLOG B6-07.                  */
+     light); bodyweight rules don't apply. Stored in swapLoad while swapped,
+     else `load`. Full reasoning: BACKLOG B6-07. */
   function workingLoad(s) { return s.swapAlt ? (typeof s.swapLoad === "number" ? s.swapLoad : 0) : s.load; }
   /* swapped sets use the alternate's real external weight (bw:false,
      assist:false), never bodyweight-minus-help; bankLift/showSummary share this rule. */
@@ -1143,8 +1141,8 @@
     if (ph === "paused") apply(restCtl.resume());
     else if (ph === "active") apply(restCtl.pause());
   };
-  /* at GO the whole timer surface is the advance button (guarded against the
-     same tap that just finished the rest) */
+  /* at GO the timer surface is the advance button (guarded against the tap
+     that just finished the rest) */
   timerBar.addEventListener("click", function (ev) {
     if (!timerBar.classList.contains("go")) return;
     if (ev.target.closest("button")) return;
@@ -1218,9 +1216,18 @@
     renderSessionPill();
     commit();
   }
+  /* A finished day's Start silently wipes every lift's live done/sets — route
+     it through the shared two-tap arm (B3-22). Idle/paused stay one tap. The
+     label is short because the header only fits ~115px of pill before the day
+     tabs clip (html/body are overflow:hidden — it would cut, not scroll). */
+  function startFresh() {
+    Gym.startSession(payload, Gym.todayDay(splitMode())); render();
+    if (payload.active.day !== cur) switchDay(payload.active.day);
+    startSessionTimer();
+  }
   sessBtn.onclick = function () {
     if (sInt) { pauseSession(); return; }
-    if (payload.active && payload.active.status === "complete") { Gym.startSession(payload, Gym.todayDay(splitMode())); render(); }
+    if (payload.active && payload.active.status === "complete") { twoTap(sessBtn, "▶ Tap again?", startFresh); return; }
     if (payload.active && payload.active.day && payload.active.day !== cur) switchDay(payload.active.day);
     startSessionTimer();
   };
@@ -1253,8 +1260,7 @@
   }
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState !== "visible") return;
-    /* N9: re-acquire the wake lock on return while a session/rest is live so
-       the countdown stays on screen. */
+    /* N9: re-acquire the wake lock on return while a session/rest is live */
     if (sInt || appEl.classList.contains("resting")) keepAwake();
     checkForDeploy(); initNotify();
   });
@@ -1324,9 +1330,8 @@
   var MAX_LOAD = 2000, MAX_REPS = 999;
   function clampLoad(v) { return Math.min(MAX_LOAD, Math.max(0, v)); }
   function clampReps(v) { return Math.min(MAX_REPS, Math.max(1, v)); }
-  /* Steppers can target any lift of the day — the lift view edits the current
-     one, the rest prep edits the lift it targets (B5-02: the next lift once
-     the current one is complete). */
+  /* Steppers target any lift: the lift view edits the current one, rest prep
+     its target (B5-02: the next lift once the current one is complete). */
   function stepLoad(d, tIdx) {
     if (tIdx === undefined || tIdx < 0) tIdx = idx;
     var s = st(cur, tIdx), e = DAYS[cur].ex[tIdx];
@@ -1754,9 +1759,9 @@
   /* ── navigation ── */
   /* Manual lift switches cancel pending auto-advance (no surprise GO jumps). */
   function cancelPendingAdvance() { restCtl.cancelPendingAdvance(); }
-  /* navigating away abandons an in-progress set edit: the set's own value is
-     already applied live by applySetEdit(), so just put the working load/
-     reps/RIR back — the next set must not inherit the edited set's numbers. */
+  /* leaving mid-edit: applySetEdit() already applied the set's value live, so
+     just restore the working load/reps/RIR — the next set must not inherit
+     the edited set's numbers. */
   function resetEdit() {
     disarmTwoTap();
     var s = curSt();
@@ -1806,9 +1811,8 @@
   });
   document.getElementById("prevLift").onclick = function () { navigateLift(-1); };
   document.getElementById("nextLift").onclick = function () { navigateLift(1); };
-  /* N12 (updated): day switching — the ‹ › chevrons beside the day title
-     cycle the three training days, sharing switchDay with the header day
-     tabs (#dayCluster, back in N24). */
+  /* N12: the ‹ › chevrons beside the day title cycle days, sharing switchDay
+     with the header day tabs (#dayCluster, N24). */
   function switchDay(d) {
     /* reset edit before switching: the backup restores into curSt(), so
        switching first writes into the wrong day's lift (B5-05). */
@@ -1832,13 +1836,12 @@
   var mqSheet = window.matchMedia("(max-width:560px)");
   var mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   /* ── phone sheet drag (U126): the grabber / head row drag the card down ──
-     Track phase: transform follows the finger 1:1, transitions suppressed.
-     Release: dismiss past 35 % of the card or on a fast flick, else snap
-     back (fast). Release motion is the Vaul curve via CSS transition —
-     never keyframes, so the gesture can catch the sheet mid-flight; a
-     pointerdown mid-settle reads the computed transform and resumes the
-     track from there. Overlay dim is linked to drag progress (one source:
-     it can never drift from the card). Desktop keeps the centred dialog. */
+     Transform tracks the finger 1:1 (transitions suppressed); release
+     dismisses past 35 % of the card or on a flick, else snaps back on the
+     Vaul curve (CSS transition, never keyframes — the gesture can catch the
+     sheet mid-flight and a mid-settle pointerdown resumes from the computed
+     transform). Overlay dim follows drag progress. Desktop keeps the
+     centred dialog. */
   var drag = null, sheetSeq = 0, sheetPendingBack = null;
   function sheetCard() { return /** @type {HTMLElement} */ (modal.querySelector(".modal-card")); }
   function sheetDim(p) { modal.style.background = p >= 1 ? "rgba(0,0,0,0)" : "rgba(0,0,0," + (0.6 * (1 - p)).toFixed(3) + ")"; }
@@ -2072,15 +2075,15 @@
     } else { setMsg("Share not available"); }
   }; /* shareSummary */
 
-  /* Restore (replace) is destructive: arm it with the same two-tap guard as
-     Reset day and Clear (B3-22); the second tap opens the picker. */
+  /* Restore (replace) is destructive: same two-tap arm as Reset day/Clear
+     (B3-22); the second tap opens the picker. The arm check compares function
+     identity, so the action is a stable reference — an inline literal would
+     be a new function on every tap. */
   var replaceBtn = document.getElementById("replaceBtn"), replaceFile = document.getElementById("replaceFile");
-  /* the arm check compares function identity, so the action must be a stable
-     reference — an inline literal would be a new function on every tap. */
   var openReplacePicker = function () { replaceFile.click(); };
   replaceBtn.onclick = function () { twoTap(this, "Tap again to replace", openReplacePicker); };
-  /* Import is a plain button so the keyboard can reach the one recovery path
-     a switch/keyboard user needs; it clicks the hidden file input. */
+  /* Import is a plain button so the keyboard can reach the recovery path;
+     it clicks the hidden file input. */
   document.getElementById("importBtn").onclick = function () { document.getElementById("importFile").click(); };
   /* Import size guard (B3-17): reject oversized files before reading them,
      so a multi-MB "backup" can never freeze the tab in readAsText/JSON.parse. */
@@ -2163,8 +2166,7 @@
     setMsg("Clock learning reset — starter values until 3 new timed sessions.");
   };
   /* use the SW registration for notifications (iOS rejects the constructor);
-     the 10 s heads-up and GO share `gym-rest` and close after 30 s. History:
-     BACKLOG v204. */
+     the 10 s heads-up and GO share `gym-rest`, closed after 30 s (v204). */
   var restEndEst = 0, notifyCloseT = null;
   var NOTIFY_TTL_MS = 30000;
   function closeRestNotification(handle) {
@@ -2211,7 +2213,7 @@
   var PUSH_API = "https://gym-push.kmnace00.workers.dev";
   var PUSH_VAPID = "BGcLQOgsyVbUdYDML85oLfRD4RP9JbIPKbfSmMULCOoao4hh1pWHjplpp0SQiYAueoOagoyNLX3LlpRN1LE4NqM";
   /* gym-push-api/vapid localStorage overrides serve `wrangler dev` only —
-     localhost only, so a stray override can't point a phone at 127.0.0.1 */
+     localhost only, so a phone can't be pointed at 127.0.0.1 */
   if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
     try {
       PUSH_API = localStorage.getItem("gym-push-api") || PUSH_API;
@@ -2233,8 +2235,8 @@
     return u;
   }
   /* one promise chain + monotonic seq: HTTP/2 gives no ordering, so a cancel
-     racing a reschedule must never land out of order (seq + DO lastSeq).
-     keepalive lets the cancel outlive the page.                            */
+     racing a reschedule must land in order (seq + DO lastSeq); keepalive
+     lets the cancel outlive the page. */
   function pushPost(path, payload) {
     if (!pushReady()) return;
     /* two live pages share gym-push — take max(memory, storage) so a page
@@ -2268,8 +2270,8 @@
       }).catch(function () {});
     }).catch(function () {});
   }
-  /* the banner's one variable line — cleaned here, capped (24 chars,
-     word-boundary) by the Worker alone so both ends always agree      */
+  /* the banner's one variable line — cleaned + capped (24 chars, word
+     boundary) by the Worker alone so both ends agree */
   function pushLiftLine() {
     return (restCtl.view().nextText || "").replace(/^Up next —\s*/, "")
       .replace(/[<>\\{}[\]`|]/g, "").replace(/\s+/g, " ").trim();
@@ -2347,7 +2349,7 @@
     }
   }
   /* a reload loses the in-memory rest but not the Worker's rows — clear them
-     once per page load so a rest that died with the old page can't banner  */
+     once per load so a dead rest can't banner */
   loadPushRec();
   if (pushRec && pushRec.id) pushPost("/api/cancel", {});
 
@@ -2361,7 +2363,9 @@
   }
   function twoTap(btn, confirmText, fn) {
     if (armedFn === fn && Date.now() < armedUntil) {
-      disarmTwoTap(); fn(); btn.textContent = btn.getAttribute("data-label"); return;
+      /* only restore the label if fn left it armed — a fn that repaints the
+         button (the session pill) must keep its fresh content */
+      disarmTwoTap(); fn(); if (btn.textContent === confirmText) btn.textContent = btn.getAttribute("data-label"); return;
     }
     /* arming a different button restores the previous one's label now (B5-10) */
     if (armedBtn && armedBtn !== btn) armedBtn.textContent = armedBtn.getAttribute("data-label");
