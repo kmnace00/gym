@@ -519,7 +519,7 @@ test("readSnapshot validates its metadata at the boundary", () => {
   assert.equal(S.readSnapshot(), null, "a non-object snapshot is dropped");
 });
 
-const HOSTILE_RAW = '{"v":3,"state":{"__proto__":{"done":5,"evil":1},"constructor":{"done":4},"fri:0":{"done":3,"sets":"oops"}},"liftHistory":{"__proto__":[{"date":"2026-11-09","load":1,"reps":1,"rir":1}],"constructor":[{"date":"2026-11-10","load":"1e999","reps":2,"rir":2}],"fri:0":[{"date":"2026-11-08","load":"1e999","reps":"six","rir":"high","sets":"oops"}]},"sessionLog":[{"id":"__proto__","status":"complete","durationSec":1e999,"lifts":{"__proto__":{"bad":1},"fri:0":{"done":3,"sets":"oops"}}},{"id":"constructor","status":"complete","durationSec":99999999999999999999999999999999999,"lifts":null}]}';
+const HOSTILE_RAW = '{"v":3,"state":{"__proto__":{"done":5,"evil":1},"constructor":{"done":4},"fri:0":{"done":3,"sets":"oops"}},"liftHistory":{"__proto__":[{"date":"2026-11-09","load":1,"reps":1,"rir":1}],"constructor":[{"date":"2026-11-10","load":"1e999","reps":2,"rir":2}],"fri:0":[{"date":"2026-11-08","load":"1e999","reps":"six","rir":"high","sets":"oops"}]},"sessionLog":[{"id":"__proto__","date":"2026-11-08","status":"complete","durationSec":1e999,"lifts":{"__proto__":{"bad":1},"fri:0":{"done":3,"sets":"oops"}}},{"id":"constructor","date":"2026-11-09","status":"complete","durationSec":99999999999999999999999999999999999,"lifts":null}]}';
 
 test("hostile prototype keys are dropped without polluting Object.prototype", () => {
   const p = S.importRaw(HOSTILE_RAW);
@@ -1566,6 +1566,7 @@ test("migrate drops sessionLog entries with malformed dates and keeps valid ones
     v: 4, cur: "fri", idx: 0, state: {},
     sessionLog: [
       { id: "ses_bad", date: "11/09/2026", day: "fri", status: "complete", lifts: {} },
+      { id: "ses_none", day: "fri", status: "complete", lifts: {} },
       { id: "ses_ok", date: "2026-11-07", day: "sat", status: "complete", lifts: {} }
     ]
   }));
@@ -1579,12 +1580,23 @@ test("salvage also drops sessionLog entries whose raw date is invalid", () => {
     liftHistory: {},
     sessionLog: [
       { id: "a", date: "2026-13-01", status: "complete" },
+      { id: "c", status: "complete" },
       { id: "b", date: "2026-11-05", status: "complete" }
     ]
   }));
   assert.equal(s.sessionLog.length, 1);
   assert.equal(s.sessionLog[0].id, "b");
-  assert.equal(s.dropped, 1);
+  assert.equal(s.dropped, 2);
+});
+
+test("text salvage also drops dateless sessionLog entries instead of re-dating them (v372)", () => {
+  const raw = '{"v":4,"sessionLog":[' +
+    '{"id":"t_none","day":"fri","status":"complete","lifts":{}},' +
+    '{"id":"t_ok","date":"2026-11-05","day":"fri","status":"complete","lifts":{}}],"x":{';
+  const s = S.salvage(raw);
+  assert.equal(s.sessionLog.length, 1);
+  assert.equal(s.sessionLog[0].id, "t_ok");
+  assert.equal(s.sessionLog[0].date, "2026-11-05");
 });
 
 test("the active session keeps the today-default when its date is invalid", () => {

@@ -293,7 +293,7 @@
     if (Array.isArray(p.sessionLog)) {
       for (i = 0; i < p.sessionLog.length; i++) {
         /* a dateless/invalid-dated log entry drops, never re-dates to today (B5-16) */
-        if (!isObj(p.sessionLog[i]) || (own(p.sessionLog[i], "date") && !validDate(p.sessionLog[i].date))) p.sessionLog[i] = null;
+        if (!isObj(p.sessionLog[i]) || !validDate(p.sessionLog[i].date)) p.sessionLog[i] = null;
         else sanitizeSession(p.sessionLog[i]);
       }
       p.sessionLog = p.sessionLog.filter(function (s) { return s !== null; });
@@ -566,7 +566,7 @@
       out.dropped += res.dropped;
       for (j = 0; j < res.pieces.length; j++) {
         obj = safeParse(res.pieces[j]);
-        if (!isObj(obj) || (own(obj, "date") && !validDate(obj.date))) { out.dropped++; continue; }
+        if (!isObj(obj) || !validDate(obj.date)) { out.dropped++; continue; }
         out.sessionLog.push(sanitizeSession(obj)); out.recovered++;
       }
     }
@@ -593,7 +593,7 @@
     if (isObj(p) && Array.isArray(p.sessionLog)) {
       for (i = 0; i < p.sessionLog.length; i++) {
         e = p.sessionLog[i];
-        if (!isObj(e) || (own(e, "date") && !validDate(e.date))) { out.dropped++; continue; }
+        if (!isObj(e) || !validDate(e.date)) { out.dropped++; continue; }
         out.sessionLog.push(sanitizeSession(e)); out.recovered++;
       }
     }
