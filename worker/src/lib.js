@@ -240,6 +240,10 @@ function seqStale(lastSeq, seq) {
 function pickAlarm(rows, nowMs) {
   const due = [], rest = [];
   for (let i = 0; i < rows.length; i++) (rows[i].at <= nowMs ? due : rest).push(rows[i]);
+  /* the phone shares one notification tag, so the LAST due send wins: a prep
+     must go before its GO (storage lists go first), or "get ready" replaces
+     the GO banner. Stable sort keeps each kind's own order.               */
+  due.sort((a, b) => (a.kind === "prep" ? 0 : 1) - (b.kind === "prep" ? 0 : 1));
   let nextAt = null;
   for (let i = 0; i < rest.length; i++) if (nextAt === null || rest[i].at < nextAt) nextAt = rest[i].at;
   return { due: due, nextAt: nextAt };

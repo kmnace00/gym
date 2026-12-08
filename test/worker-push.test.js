@@ -183,6 +183,17 @@ test("alarm picking: due rows separate from pending, next alarm is earliest", ()
   assert.equal(p.nextAt, 500);
 });
 
+test("a due prep is sent before its GO so the GO banner lands last (v374)", () => {
+  /* the DO lists rows in key order (row:id:go before row:id:prep); both can be
+     due in one late alarm. Same tag on the phone means the last send wins,
+     so sending GO first would leave the stale "get ready" banner.        */
+  const rows = [
+    { id: "a", kind: "go", at: 14000, lift: "" },
+    { id: "a", kind: "prep", at: 5000, lift: "" }
+  ];
+  assert.deepEqual(L.pickAlarm(rows, 20000).due.map((r) => r.kind), ["prep", "go"]);
+});
+
 /* ── the Scheduler itself, against an in-memory DO storage shim ────────── */
 
 function shimStorage() {

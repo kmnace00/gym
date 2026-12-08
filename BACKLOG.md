@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 8 — push fix: a due prep can no longer be sent after its GO (banner order)
+
+`pickAlarm` (`worker/src/lib.js`) returned due rows in the order the DO's storage listed them, i.e. by key: `row:<id>:go` before `row:<id>:prep`. After a delayed/hibernated alarm both rows can be due at once; the phone shows them under one shared tag (`gym-rest`), so the last send wins and the stale "Rest almost done" prep banner replaced the "Rest done — GO" one. Fix: a stable sort sends prep before go among due rows (each kind keeps its own order; cross-device ids are unaffected). Pinned in `test/worker-push.test.js` with a key-ordered fixture `[go@14000, prep@5000]` due at 20000 asserting `["prep","go"]` — **failed pre-fix** (`["go","prep"]`). Worker-only: the client and precached assets are untouched, so no `GYM_VERSION` bump (same as the Dec 6 push fix). Not deployed by this commit; `worker/README.md` has the deploy steps. `program.js` untouched. Gate: **342 unit**, typecheck clean, **421 e2e** (both viewports).
+
 ## Dec 8 — v373: +15 and Pause cancel an armed finish (rest controller)
 
 On the last lift, End rest arms the two-tap finish (`ctx.finishUntil`, clock frozen). `extend15()`'s active/paused path and `pause()` cleared `frozen` but left `finishUntil`, so a tap on End rest within the 2.6 s window finished the whole workout even though the user had just asked for more rest (or paused it). Both now clear the arm, mirroring `start()` and `cancelPendingAdvance()`; the next tap re-arms as a normal first tap instead of finishing. Pinned in `test/restctl.test.js` with a frozen-clock unit test (arm mid-rest → +15 → the next skip must not emit `finishWorkout`; same after pause) — **failed pre-fix** (`'Tap again to finish' == 'End rest'`). `program.js` untouched; no stored data involved. Gate: **341 unit**, typecheck clean, **421 e2e** (both viewports). `gym-v373`, CACHE-HASH `86ebe360ab7b3063`.
