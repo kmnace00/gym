@@ -172,7 +172,7 @@ async function captureWorker(page, failPlan) {
 
 async function pushArmedPage(page, opts) {
   const o = opts || {};
-  await page.addInitScript(({ key, id, seq, hidden, notify }) => {
+  await page.addInitScript(({ key, id, seq, hidden, notify, permission }) => {
     if (key) localStorage.setItem("gym-push-vapid", key);
     localStorage.setItem("gym-push-api", "https://push.test");
     localStorage.setItem("gym-notify", notify ? "1" : "0"); // the tap must grant, then subscribe
@@ -196,9 +196,9 @@ async function pushArmedPage(page, opts) {
       configurable: true,
       value: { ready: Promise.resolve(reg), register: () => Promise.resolve(reg), controller: null, addEventListener: () => {} }
     });
-    window.Notification = { permission: "granted", requestPermission: () => Promise.resolve("granted") };
+    window.Notification = { permission: permission, requestPermission: () => Promise.resolve(permission) };
     Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-  }, { key: o.key === undefined ? PUSH_KEY : o.key, id: o.id, seq: o.seq, hidden: !!o.hidden, notify: !!o.notify });
+  }, { key: o.key === undefined ? PUSH_KEY : o.key, id: o.id, seq: o.seq, hidden: !!o.hidden, notify: !!o.notify, permission: o.permission || "granted" });
   await page.clock.install({ time: new Date(T0) });
   await page.goto(base);
   /* install ticks in real time; freeze at F0 so goAt/prepAt assertions are exact */
@@ -308,6 +308,22 @@ test("toggle off cancels the push and unsubscribes, even without a Worker reply"
   expect(posts[1].path, "the off-tap cancels any armed rows first").toBe("/api/cancel");
   await expect.poll(() => page.evaluate(() => window.__unsubs)).toBe(1);
   expect(await page.evaluate(() => localStorage.getItem("gym-push"))).toBeNull();
+});
+
+test("lost permission tears down the push record instead of leaving it armed (v370)", async ({ page }) => {
+  const posts = await captureWorker(page);
+  /* permission revoked after opt-in: gym-notify flips to Off, and the push
+     record must be torn down too — pre-fix it stayed armed and un-disarmable
+     (the Off toggle only ever takes the enable branch once notify is "0") */
+  await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: true, notify: true, permission: "denied" });
+  await expect.poll(() => posts.length).toBe(2); // boot cancel + teardown cancel
+  expect(posts[0].path).toBe("/api/cancel");
+  expect(posts[1].path, "the permission-loss downgrade cancels the Worker's rows").toBe("/api/cancel");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("gym-push"))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("gym-notify"))).toBe("0");
+  await expect.poll(() => page.evaluate(() => window.__unsubs)).toBe(1);
+  await page.locator("#menuBtn").click();
+  await expect(page.locator("#notifyToggle")).toHaveText("Rest notifications: Off");
 });
 
 test("a 404 from the Worker clears the record, stops posting, and says so (page visible)", async ({ page }) => {

@@ -2145,7 +2145,7 @@
   function notifyOn() { try { return localStorage.getItem(NOTIFY_KEY) === "1"; } catch (e) { return false; } }
   function notifyAllowed() { return "Notification" in window && !!window.Notification && window.Notification.permission === "granted"; }
   function renderNotify() { var b = document.getElementById("notifyToggle"); if (b) b.textContent = "Rest notifications: " + (notifyOn() && notifyAllowed() ? "On" : "Off"); }
-  function initNotify() { if (notifyOn() && !notifyAllowed()) { try { localStorage.setItem(NOTIFY_KEY, "0"); } catch (e) {} } renderNotify(); }
+  function initNotify() { if (notifyOn() && !notifyAllowed()) { try { localStorage.setItem(NOTIFY_KEY, "0"); } catch (e) {} pushOff(); } renderNotify(); }
   document.getElementById("notifyToggle").onclick = function () {
     if (notifyOn()) { try { localStorage.setItem(NOTIFY_KEY, "0"); } catch (e) {} pushOff(); renderNotify(); return; }
     if (!("Notification" in window)) { setMsg("Notifications are not supported here"); return; }
