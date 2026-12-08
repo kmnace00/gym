@@ -282,6 +282,86 @@ test("upsertHistory replaces today's entry instead of appending", () => {
   assert.equal(p.liftHistory["fri:0"][0].setsDone, 5);
 });
 
+/* ── two same-day sessions (v365): a banked entry carries its owning
+   session's sid, so the second session appends its own entry and its
+   undo/restart can only ever touch its own — never session A's bank. ── */
+
+test("a second same-day session banks its own entry, not a replacement", () => {
+  const p = S.emptyPayload();
+  S.upsertHistory(p, "fri", 0, { date: S.dateKey(), sid: "ses_a", setsDone: 5, load: 60 });
+  S.upsertHistory(p, "fri", 0, { date: S.dateKey(), sid: "ses_b", setsDone: 3, load: 60 });
+  assert.equal(p.liftHistory["fri:0"].length, 2);
+  assert.equal(p.liftHistory["fri:0"][0].sid, "ses_a");
+  assert.equal(p.liftHistory["fri:0"][0].setsDone, 5);
+});
+
+test("legacy unsigned trailing entries still replace on a same-date upsert", () => {
+  const p = S.emptyPayload();
+  S.upsertHistory(p, "fri", 0, { date: S.dateKey(), setsDone: 3, load: 60 });
+  S.upsertHistory(p, "fri", 0, { date: S.dateKey(), sid: "ses_b", setsDone: 5, load: 60 });
+  assert.equal(p.liftHistory["fri:0"].length, 1, "unsigned history stays replaceable");
+  assert.equal(p.liftHistory["fri:0"][0].setsDone, 5);
+});
+
+test("undo/restart keeps another session's trailing same-day entry", () => {
+  const p = S.emptyPayload(); // p.active is a fresh uid, i.e. NOT ses_a's session
+  p.liftHistory["fri:0"] = [{ date: S.dateKey(), sid: "ses_a", setsDone: 5, load: 60,
+    sets: [0, 1, 2, 3, 4].map(() => ({ load: 60, reps: 6, rir: 2 })) }];
+  p.state["fri:0"] = { done: 1, load: 60, reps: 6, rir: 2, sets: [{ load: 60, reps: 6, rir: 2 }] };
+  assert.equal(S.bankedSnapshot(p.liftHistory["fri:0"], p.state["fri:0"], p), false);
+  S.resetLift(p, "fri", 0);
+  assert.equal(p.liftHistory["fri:0"].length, 1, "session A's banked entry survives");
+  assert.equal(p.liftHistory["fri:0"][0].setsDone, 5);
+});
+
+test("mergePayload keeps both same-day sessions' entries", () => {
+  const base = S.emptyPayload();
+  base.liftHistory["fri:0"] = [{ date: "2026-11-01", load: 60, reps: 6, rir: 2, setsDone: 3, sid: "ses_a" }];
+  const m = S.mergePayload(base, { v: 5, liftHistory: { "fri:0": [{ date: "2026-11-01", load: 62.5, reps: 6, rir: 2, setsDone: 3, sid: "ses_b" }] } });
+  assert.equal(m.liftHistory["fri:0"].length, 2);
+  assert.ok(m.liftHistory["fri:0"].some((e) => e.sid === "ses_a"));
+  assert.ok(m.liftHistory["fri:0"].some((e) => e.sid === "ses_b"));
+});
+
+test("reconcile keeps both same-day sessions' entries", () => {
+  const p = S.emptyPayload();
+  p.liftHistory["fri:0"] = [
+    { date: "2026-11-01", load: 60, reps: 6, rir: 2, setsDone: 3, sid: "ses_a", exId: "fri-smith-squat" },
+    { date: "2026-11-01", load: 62.5, reps: 6, rir: 2, setsDone: 3, sid: "ses_b", exId: "fri-smith-squat" }
+  ];
+  const out = S.reconcile(p, P.DAYS);
+  assert.equal(out.liftHistory["fri:0"].length, 2);
+});
+
+test("an unsigned legacy payload round-trips unchanged", () => {
+  const entry = { date: "2026-11-01", load: 60, reps: 6, rir: 2, hitTop: true, setsDone: 3 };
+  const raw = JSON.stringify({
+    v: 5, cur: "fri", idx: 0, bodyweight: 165, state: {}, sessionLog: [],
+    liftHistory: { "fri:0": [entry] },
+    active: { id: "s", date: "2026-11-01", day: "fri", startedAt: null, endedAt: null, accSec: 0, runningSince: null, status: "active" }
+  });
+  const p = S.migrate(raw);
+  assert.deepEqual(p.liftHistory["fri:0"], [entry]);
+});
+
+test("an entry's sid survives only as a short trimmed string", () => {
+  const p = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0, state: {}, sessionLog: [],
+    liftHistory: { "fri:0": [
+      { date: "2026-11-01", load: 60, reps: 6, rir: 2, setsDone: 3, sid: " ses_a " },
+      { date: "2026-11-02", load: 60, reps: 6, rir: 2, setsDone: 3, sid: "x".repeat(65) },
+      { date: "2026-11-03", load: 60, reps: 6, rir: 2, setsDone: 3, sid: 42 },
+      { date: "2026-11-04", load: 60, reps: 6, rir: 2, setsDone: 3, sid: "" }
+    ]},
+    active: { id: "s", date: "2026-11-01", day: "fri", startedAt: null, endedAt: null, accSec: 0, runningSince: null, status: "active" }
+  }));
+  const h = p.liftHistory["fri:0"];
+  assert.equal(h[0].sid, "ses_a");
+  assert.equal(Object.prototype.hasOwnProperty.call(h[1], "sid"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(h[2], "sid"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(h[3], "sid"), false);
+});
+
 test("an empty started session logs nothing, but an existing entry still updates", () => {
   // starting the clock without logging a set must not bank a phantom workout
   const p = S.emptyPayload();

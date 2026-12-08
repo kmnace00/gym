@@ -1411,6 +1411,41 @@ test("finished pill's stray tap only arms — the day's progress survives (U158)
   expect(after2.accSec).toBeLessThan(10);
 });
 
+test("a second same-day session's undo keeps the first session's banked entry", async ({ page }) => {
+  await page.goto(url);
+  const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
+  await page.evaluate(({ day, date }) => {
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: day, idx: 0, bodyweight: 165, state: {}, sessionLog: [], liftHistory: {},
+      active: { id: "ses_a", date, day, startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" }
+    }));
+  }, { day, date });
+  await page.reload();
+  // session A: complete the first lift for real — its third set banks with ses_a's stamp
+  const key = day + ":0", nSets = await page.evaluate(() => Gym.DAYS[Gym.todayDay()].ex[0].s);
+  await page.locator('[data-i="0"]').click();
+  for (let s = 0; s < nSets; s++) {
+    await page.locator('#doneBtn').click();
+    await page.locator('#skipRest').click();
+  }
+  const banked = await page.evaluate((k) => JSON.parse(localStorage.getItem("gym-tool-v2")).liftHistory[k] || [], key);
+  expect(banked.length).toBe(1); // the fix's precondition: session A actually banked
+  await page.locator('#backBtn').click();
+  await page.locator('#finishBtn').click();
+  await expect(page.locator('#summary')).toBeVisible();
+  await page.locator('#sumDone').click();
+  await page.locator('#sessBtn').click(); // finished day arms (U158)…
+  await page.locator('#sessBtn').click(); // …second tap starts session B, same date
+  // session B: log one set, then undo it (rest screen's undo — same handler)
+  await page.locator('[data-i="0"]').click();
+  await page.locator('#doneBtn').click();
+  await page.locator('#undoBtn').click();
+  const h = await page.evaluate((k) => JSON.parse(localStorage.getItem("gym-tool-v2")).liftHistory[k] || [], key);
+  expect(h.length).toBe(1); // pre-fix: 0 — the undo popped session A's entry
+  expect(h[0].setsDone).toBe(nSets);
+  expect(h[0].sid).toBe("ses_a");
+});
+
 test("notify default permission does not claim denied (U66)", async ({ page }) => {
   await page.addInitScript(() => {
     try {

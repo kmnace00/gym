@@ -104,9 +104,9 @@
   }
   /* swap-aware metric for LIVE sets: a swapped lift's sets carry the
      alternate's own external load, so they're valued as plain weight
-     (bw:false, assist:false) — the rule liftValuation/bankLift use — never
-     as the original lift's bodyweight-minus-help. The doneBtn PR hint reads
-     live sets, so it must agree with how those sets are banked elsewhere. */
+     (bw:false, assist:false) — the liftValuation/bankLift rule — never
+     bodyweight-minus-help. The doneBtn PR hint reads live sets, so it
+     must agree with how sets are banked elsewhere. */
   function metricForLive(e, s, load, reps) {
     var val = liftValuation(e, s);
     return progressMetric(load, reps, { bw: val.bw, assist: val.assist, bodyweight: payload && payload.bodyweight });
@@ -134,8 +134,8 @@
     /* the representative top set is valued exactly like the sets are banked
        (B6-07 / v148): while swapped they carry the alternate's plain external
        load, so an original bodyweight/assist flag must not invert the pick —
-       for an assisted lift, bodyweight-minus-help would crown the LIGHTER of a
-       descending run. This matches the shared rule volume/PR already use. */
+       bodyweight-minus-help would crown the LIGHTER of an assisted descent.
+       Matches volume/PR's rule. */
     var top = Stats.topSet(s.sets, function (l, r) {
       return progressMetric(l, r, { bw: val.bw, assist: val.assist, bodyweight: payload && payload.bodyweight });
     }) || s.sets[s.sets.length - 1];
@@ -158,6 +158,7 @@
     if ((val.bw || val.assist) && payload && typeof payload.bodyweight === "number" && payload.bodyweight > 0) entry.bwKg = payload.bodyweight;
     if (s.swapAlt) entry.swap = s.swapAlt; // B6-06: logged under an alternate — excluded from progression/PRs
     if (deloadActive(payload)) entry.deload = true; // B6-09: banked during a deload week
+    if (payload.active) entry.sid = payload.active.id; // v365: owning-session stamp (see upsertHistory)
     Gym.upsertHistory(payload, d, i, entry);
   }
 
@@ -467,10 +468,10 @@
     var entries = Gym.series(payload, cur, idx).filter(progressionEntry); // swaps and deload weeks don't feed progression
     var s = curSt();
     /* only drop the newest filtered entry when it IS this session's banked
-       entry (dated today). If the lift was completed via a swap or during a
-       deload week, today's raw entry is filtered out here, so the last filtered
-       entry is a REAL prior session and must be kept — otherwise skip would
-       throw away genuine history and the suggestion would read two sessions back. */
+       entry (dated today). After a swap/deload completion today's raw entry
+       is filtered out, so the last filtered one is a REAL prior session and
+       must be kept — dropping it would discard genuine history, reading two
+       sessions back. */
     var last = entries.length ? entries[entries.length - 1] : null;
     var skip = last && s.done >= effSets(ex()) && last.date === Gym.sessionDate(payload);
     return skip ? entries.slice(0, entries.length - 1) : entries;
@@ -518,11 +519,11 @@
     var stall = stallLoad(ex(), pri);
     var su = suggestLoad(ex(), last, prior);
     renderPrev(su);
-    /* B6-07: the suggestion is the ORIGINAL lift's next load, computed from its
-       own progression (swapped entries are excluded from suggestions / P11).
-       While a lift is swapped, the alternate's load lives in swapLoad/swapLoads,
-       so the original's nudge is noise and Apply would write a dormant field —
-       hide the line (the Prev read above is still shown). */
+    /* B6-07: the suggestion is the ORIGINAL lift's next load from its own
+       progression (swapped entries excluded — suggestions / P11). While
+       swapped, the alternate's load lives in swapLoad/swapLoads, so the
+       original's nudge is noise and Apply would write a dormant field —
+       hide the line (Prev above is still shown). */
     if (curSt().swapAlt) { line.hidden = true; applyBtn.hidden = true; return; }
     if (!su.last) { line.hidden = true; applyBtn.hidden = true; return; }
     /* B6-09: while a deload week runs, the suggestion is planFor's load taken
@@ -1217,9 +1218,9 @@
     commit();
   }
   /* A finished day's Start silently wipes every lift's live done/sets — route
-     it through the shared two-tap arm (B3-22). Idle/paused stay one tap. The
-     label is short because the header only fits ~115px of pill before the day
-     tabs clip (html/body are overflow:hidden — it would cut, not scroll). */
+     it through the shared two-tap arm (B3-22). Idle/paused stay one tap.
+     Short label: the header fits ~115px of pill before the day tabs clip
+     (html/body are overflow:hidden — it would cut, not scroll). */
   function startFresh() {
     Gym.startSession(payload, Gym.todayDay(splitMode())); render();
     if (payload.active.day !== cur) switchDay(payload.active.day);
@@ -1584,8 +1585,8 @@
 
   /* B6-07 + N14: one swap control on the lift view. Unswapped, it opens the
      alternatives chooser (program.js lists 2–3 per lift); swapped, it undoes
-     back to the programmed lift. Once sets exist it locks (the banked entry
-     already carries the marker, so the mode must not change mid-set). */
+     back to the programmed lift. Once sets exist it locks — the banked
+     entry carries the marker, so the mode must not change mid-set. */
   function lastSwapLoad(name) {
     var hist = (payload.liftHistory || {})[cur + ":" + idx] || [];
     for (var i = hist.length - 1; i >= 0; i--) {
@@ -1839,9 +1840,8 @@
      Transform tracks the finger 1:1 (transitions suppressed); release
      dismisses past 35 % of the card or on a flick, else snaps back on the
      Vaul curve (CSS transition, never keyframes — the gesture can catch the
-     sheet mid-flight and a mid-settle pointerdown resumes from the computed
-     transform). Overlay dim follows drag progress. Desktop keeps the
-     centred dialog. */
+     sheet mid-flight; a mid-settle pointerdown resumes from the transform).
+     Overlay dim follows drag; desktop keeps the dialog. */
   var drag = null, sheetSeq = 0, sheetPendingBack = null;
   function sheetCard() { return /** @type {HTMLElement} */ (modal.querySelector(".modal-card")); }
   function sheetDim(p) { modal.style.background = p >= 1 ? "rgba(0,0,0,0)" : "rgba(0,0,0," + (0.6 * (1 - p)).toFixed(3) + ")"; }
@@ -1933,7 +1933,7 @@
     /* freeze at the grabbed spot: the inline transform still holds the settle's
        TARGET (off-screen on a close, rest on an entrance) — write the computed
        position back before dropping the transition class, or the card snaps
-       there for one frame and the first move jumps it again */
+       there for a frame and the first move jumps it again */
     card.style.transform = "translateY(" + baseY + "px)";
     card.classList.remove("sheet-settle", "sheet-snap");
     card.classList.add("dragging");
@@ -2206,10 +2206,10 @@
   }
 
   /* ── Web Push (P2): away rest banners ride a Cloudflare Worker ──────────
-     A suspended page can't run its tick loop, so the Worker fires the
-     push and the SW shows the banner (worker/README.md). Constants are
-     filled once after `wrangler deploy`; PUSH_API empty = fully dormant.
-     iOS needs the Home Screen install + this toggle tap for permission. */
+     A suspended page can't run its tick loop, so the Worker fires the push
+     and the SW shows the banner (worker/README.md). Constants are filled
+     once after `wrangler deploy`; PUSH_API empty = dormant. iOS needs the
+     Home Screen install + a toggle tap for permission. */
   var PUSH_API = "https://gym-push.kmnace00.workers.dev";
   var PUSH_VAPID = "BGcLQOgsyVbUdYDML85oLfRD4RP9JbIPKbfSmMULCOoao4hh1pWHjplpp0SQiYAueoOagoyNLX3LlpRN1LE4NqM";
   /* gym-push-api/vapid localStorage overrides serve `wrangler dev` only —
@@ -2435,8 +2435,8 @@
      reconcile() re-homes every record and history entry by lift id, so
      loads, PRs and progression follow each lift to its new day and back;
      nothing is reset. An in-progress session keeps its day if that day
-     exists in the new split (fri/sat/sun do in both); a Monday session
-     toggled back to 3-day banks under its lifts' 3-day homes.            */
+     exists in the new split (fri/sat/sun do); a Monday session banks under
+     its lifts' 3-day homes when toggled back.                            */
   /* Nov 26, 2026 (v347): the split is a segmented control, not a toggle
      button — both options are always visible and the highlighted one is
      the split in use, so there is nothing to guess about what a tap does. */
@@ -2524,7 +2524,7 @@
   /* Home-Screen mode on iOS can under-report the dynamic viewport height, so
      the app box ends above the real screen bottom (a strip of body shows).
      Pin the shell to window.innerHeight — the one height the engine always
-     reports correctly — and keep it in step with rotation and the URL bar. */
+     reports right — kept in step with rotation and the URL bar. */
   function syncViewportHeight() {
     var h = window.innerHeight;
     var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||

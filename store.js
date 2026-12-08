@@ -108,11 +108,10 @@
   /** True for the prototype-poisoning key names. */
   function unsafeKey(k) {
     if (k === "__proto__" || k === "constructor" || k === "prototype") return true;
-    /* Any other key that is already an Object.prototype member (hasOwnProperty,
-       toString, valueOf, …) would land as a phantom own pair that shadows the
-       inherited method and surfaces as a bogus entry if the recovered object is
-       ever walked with Object.keys — screen it too. Own-value props are inert to
-       the current direct-key consumers, but the keys-loop must not trip on them. */
+    /* Any other Object.prototype member (hasOwnProperty, toString, …) would land
+       as a phantom own pair: it shadows the inherited method and surfaces as
+       a bogus entry under Object.keys — screen it. Inert to direct-key
+       consumers, but the loop must not trip. */
     return k in Object.prototype;
   }
   /* only a real object is data the app can read; the rest drops at the boundary */
@@ -178,11 +177,10 @@
     if (!isObj(r)) return r;
     stripUnsafeKeys(r);               // nested `__proto__` must not survive the boundary
     coerceNum(r, "load"); coerceNum(r, "reps"); coerceNum(r, "rir"); coerceNum(r, "swapLoad"); // B6-07: the alternate's working load coerces like load
-    /* cap the record's own loads at the same ceiling the sets clamp to, so a
-       hand-edited or foreign backup can't inject a huge working load into the
-       suggestion / PR / tonnage reads (B5-15's intent, applied to the record —
-       clampCount only on an existing key, so a fresh lift keeps its absent load
-       and the "start light" guess is untouched).                              */
+    /* cap the record's own load at the sets' ceiling (B5-15's intent): a
+       hand-edited or foreign backup can't inject a huge working load into
+       the suggestion / PR / tonnage reads. Existing keys only, so a fresh
+       lift keeps its "start light" guess. */
     if (own(r, "load")) r.load = clampCount(r.load, SET_LOAD_MAX);
     if (own(r, "swapLoad")) r.swapLoad = clampCount(r.swapLoad, SET_LOAD_MAX);
     if (own(r, "reps")) r.reps = clampCount(r.reps, SET_REPS_MAX); // mirror sanitizeSets: a record's working reps/rir obey the same ceilings as its logged sets
@@ -219,10 +217,10 @@
   function sanitizeEntry(e) {
     if (!isObj(e)) return e;
     stripUnsafeKeys(e);
-    /* a date that is present but is not a real YYYY-MM-DD is corrupt — and a
-       "__proto__" date would collide with the date-keyed analytics maps — so
-       the entry is dropped instead of poisoning them. Dateless legacy entries
-       (older than Pass 3) are kept: the merge key has a value fallback.      */
+    /* a present but non-YYYY-MM-DD date is corrupt — a "__proto__" date would
+       collide with the date-keyed analytics maps — so the entry drops
+       instead of poisoning them. Dateless legacy entries (pre-Pass 3) stay:
+       the merge key has a value fallback. */
     if (own(e, "date") && !validDate(e.date)) return null;
     coerceNum(e, "load"); coerceNum(e, "reps"); coerceNum(e, "rir");
     /* same ceiling as the set clamp: a foreign/hand-edited entry's representative
@@ -243,6 +241,11 @@
     /* B6-06: a history entry's swap marker is a name string, same bounds */
     if (Object.prototype.hasOwnProperty.call(e, "swap")) {
       e.swap = typeof e.swap === "string" && e.swap.length <= SWAP_ALT_MAX ? e.swap : null;
+    }
+    /* v365: owning-session stamp — trimmed strings ≤64 survive; junk drops */
+    if (own(e, "sid")) {
+      e.sid = typeof e.sid === "string" ? e.sid.trim() : "";
+      if (!e.sid || e.sid.length > 64) delete e.sid;
     }
     sanitizeSetsField(e);
     return e;
@@ -402,10 +405,10 @@
   }
 
   /* ── corrupt-payload salvage (B4-02) ─────────────────────────────────────
-     When the bytes do not parse (or parse to something that is not a payload),
-     recover what still balances instead of discarding months of history. A
-     truncated tail is never guessed; every recovered piece goes through the
-     same sanitize path as an import, so hostile keys still die here.        */
+     Bytes that do not parse (or parse to something that is not a payload)
+     are recovered as far as they still balance, not discarded — months of
+     history ride on it. A truncated tail is never guessed; everything
+     recovered runs the import sanitize path (hostile keys die). */
   function skipWs(s, i) {
     while (i < s.length) {
       var c = s[i];
@@ -683,9 +686,9 @@
   }
 
   /** Parse a backup raw string and save it; throws when it is not valid.
-      B5-06: bytes that fail to migrate are salvaged exactly the way load()
-      salvages them at boot — the quarantined "dead end" file becomes a
-      partial restore instead of a rejection. Returns the payload with a
+      B5-06: bytes that fail to migrate are salvaged exactly as load()
+      salvages them at boot — the "dead end" file becomes a partial restore,
+      not a rejection. Returns the payload, plus a
       `salvaged: {recovered, dropped}` marker when that happened.          */
   function importRaw(raw) {
     checkImportSize(raw);
@@ -716,25 +719,31 @@
     while (arr.length > HISTORY_MAX) arr.shift();
     return arr;
   }
-  /** Upsert today's entry for one lift (extra sets / edits replace it). */
+  /* arr's newest entry: dated the live session AND banked by it (unsigned =
+     pre-v365 legacy, still ownable; another same-day session's sid is not). */
+  function ownToday(arr, p) {
+    var e = arr && arr.length ? arr[arr.length - 1] : null;
+    return !!(e && e.date === sessionDate(p) && (e.sid == null || e.sid === (p.active && p.active.id)));
+  }
+  /** Upsert today's entry for one lift (extra sets / edits replace it; another
+      session's sid stamp appends instead — v365). */
   function upsertHistory(p, d, i, entry) {
     if (!p.liftHistory) p.liftHistory = {};
     var k = d + ":" + i, arr = p.liftHistory[k] || (p.liftHistory[k] = []);
     var last = arr.length ? arr[arr.length - 1] : null;
-    if (last && last.date === entry.date) arr[arr.length - 1] = entry;
+    if (last && last.date === entry.date && (last.sid == null || last.sid === entry.sid)) arr[arr.length - 1] = entry;
     else arr.push(entry);
     while (arr.length > HISTORY_MAX) arr.shift();
     return arr;
   }
-  /** True when the lift's newest history entry is dated today. */
+  /** True when the lift's newest history entry is today's and ownable. */
   function hasTodayEntry(p, d, i) {
-    var arr = p.liftHistory && p.liftHistory[d + ":" + i];
-    return !!(arr && arr.length && arr[arr.length - 1].date === sessionDate(p));
+    return ownToday(p.liftHistory && p.liftHistory[d + ":" + i], p);
   }
-  /** Drop the lift's history entry when it is dated today. */
+  /** Drop the lift's history entry when it is today's and ownable. */
   function removeTodayEntry(p, d, i) {
     var arr = p.liftHistory && p.liftHistory[d + ":" + i];
-    if (arr && arr.length && arr[arr.length - 1].date === sessionDate(p)) arr.pop();
+    if (ownToday(arr, p)) arr.pop();
   }
   /** Newest history entry for a lift, or null. */
   function lastEntry(p, d, i) {
@@ -753,9 +762,9 @@
   }
 
   /* ── session lifecycle ────────────────────────────────────────────────────
-     `active` is the workout you are in; `sessionLog` keeps finished sessions
-     (duration + a snapshot) for the summary. History remains the per-lift
-     index, so old payloads keep working.                                      */
+     `active` is the workout in progress; `sessionLog` keeps finished ones
+     (duration + snapshot) for the summary. History stays the per-lift
+     index, so old payloads keep working. */
   function activeHasData(p) {
     var st = (p && p.state) || {}, k, rec;
     for (k in st) if (Object.prototype.hasOwnProperty.call(st, k)) {
@@ -935,10 +944,10 @@
       var added = own(incHist, k2) && Array.isArray(incHist[k2]) ? incHist[k2] : [];
       function keep(e, fromIncoming) {
         if (!e || typeof e !== "object") return;
-        var dk = e.date || (e.load + ":" + e.reps + ":" + e.rir + ":" + e.setsDone);
+        var dk = (e.date || (e.load + ":" + e.reps + ":" + e.rir + ":" + e.setsDone)) + "|" + (e.sid || "");
         if (unsafeKey(dk)) return;
         var prev = seen[dk];
-        /* same-date collision: keep the fuller session, never blindly clobber */
+        /* same-date+session collision: keep the fuller entry, never blindly clobber */
         if (!prev) {
           seen[dk] = e;
         } else {
@@ -1010,10 +1019,10 @@
   }
 
   /* ── stable identity: re-home day:index records after a program reorder ────
-     Records and history entries stamp `exId`. If a future program edit moves
-     a lift to a different index, the data follows its id instead of silently
-     binding to whatever now sits at the old index. No-op for the current
-     program (and for legacy records that never stored an exId).             */
+     Records and history entries stamp `exId`: a program edit that moves a
+     lift takes its data along instead of silently binding it to whatever
+     now sits there. No-op for the current program (and legacy records with
+     no exId).                                                                */
   function reconcile(p, DAYS) {
     if (!p || !DAYS) return p;
     var idKey = Object.create(null), d, i, list, e, k, hk, arr, j, target, en;
@@ -1028,9 +1037,9 @@
     for (k in p.state) if (Object.prototype.hasOwnProperty.call(p.state, k)) {
       var rec = p.state[k];
       /* N20: a record whose stamped exId is no longer a programme lift (some
-         lifts retire, e.g. the Bayesian curl) follows its id to a retired
-         key instead of stranding at its old slot and being read by whatever
-         lift sits there now. A lift without an exId stays where it is.      */
+         retire, e.g. the Bayesian curl) follows its id to a retired key,
+         not stranding where whatever lift now sits could read it. A lift
+         without an exId stays put. */
       target = rec && rec.exId ? (idKey[rec.exId] || "old:" + rec.exId) : k;
       if (newState[target]) {
         var a = newState[target], b = rec;
@@ -1042,12 +1051,10 @@
     var newHist = {};
     for (hk in p.liftHistory) if (Object.prototype.hasOwnProperty.call(p.liftHistory, hk)) {
       arr = p.liftHistory[hk] || [];
-      /* per-entry routing: each entry follows its own stamped id. An entry
-         whose exId is still in the program lands on that lift's slot; one
-         whose id has been retired lands on its retired key ("old:" + id), so
-         the Bayesian's banked history survives under its old id and never
-         feeds progression / prefill for the lift that replaced it. Legacy
-         entries without an exId stay at their original key.                 */
+      /* per-entry routing: each entry follows its own stamped exId — still in
+         the program lands on that lift's slot, retired lands on "old:" + id
+         so its banked history survives and never feeds the lift that
+         replaced it. No exId → stays put. */
       for (j = 0; j < arr.length; j++) {
         en = arr[j];
         target = en && en.exId ? (idKey[en.exId] || "old:" + en.exId) : hk;
@@ -1058,9 +1065,9 @@
       var seen = Object.create(null);
       newHist[k].forEach(function (en) {
         if (!en) return;
-        var dk = en.date || (en.load + ":" + en.reps + ":" + en.rir + ":" + en.setsDone);
+        var dk = (en.date || (en.load + ":" + en.reps + ":" + en.rir + ":" + en.setsDone)) + "|" + (en.sid || "");
         if (unsafeKey(dk)) return;
-        var prev = seen[dk]; // fuller session wins a same-date collision
+        var prev = seen[dk]; // fuller entry wins a same-date, same-session collision
         if (!prev || (en.setsDone || (en.sets || []).length) > (prev.setsDone || (prev.sets || []).length)) seen[dk] = en;
       });
       var merged = Object.keys(seen).map(function (dk) { return seen[dk]; });
@@ -1082,13 +1089,14 @@
   }
 
   /* true when the trailing history snapshot mirrors the lift's current sets —
-     i.e. this session actually banked them. Partial progress has no snapshot,
-     so its trailing entry belongs to an earlier session and must be kept.  */
+     i.e. this session banked them. The date fast-path also demands the entry
+     be this session's own (v365); anything else — another same-day session's
+     entry, or partial progress (no snapshot) — falls to the sets comparison. */
   function bankedSnapshot(arr, rec, p) {
     if (!arr || !arr.length || !rec) return false;
     var e = arr[arr.length - 1];
     if (!e) return false;
-    if (e.date === sessionDate(p)) return true;
+    if (ownToday(arr, p)) return true;
     if (!Array.isArray(e.sets) || !Array.isArray(rec.sets) || !rec.sets.length || e.sets.length !== rec.sets.length) return false;
     for (var j = 0; j < rec.sets.length; j++) {
       var a = e.sets[j], b = rec.sets[j];
