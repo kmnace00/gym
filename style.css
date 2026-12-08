@@ -189,8 +189,8 @@ h1{
 /* one secondary-size meta line: reps · load · RIR · rest */
 .pres{flex:none;font-size:13.5px;line-height:1.35;color:var(--muted);margin:0;font-variant-numeric:tabular-nums}
 .pres b{color:var(--ink);font-weight:800}
-/* one guide block: cue text, tempo as a muted continuation, 2-line clamp */
-.guide{flex:none;margin:8px 0 0;line-height:1.45;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* one guide block: cue + tempo, 3-line clamp (2 hid the tempo on the supersets) */
+.guide{flex:none;margin:8px 0 0;line-height:1.45;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .guide .tempo{white-space:nowrap}
 .guide .cue{font-weight:600}
 .cue{display:inline;font-size:15px;line-height:1.5;color:var(--muted)}
