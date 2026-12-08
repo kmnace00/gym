@@ -108,10 +108,8 @@
   /** True for the prototype-poisoning key names. */
   function unsafeKey(k) {
     if (k === "__proto__" || k === "constructor" || k === "prototype") return true;
-    /* Any other Object.prototype member (hasOwnProperty, toString, …) would land
-       as a phantom own pair: it shadows the inherited method and surfaces as
-       a bogus entry under Object.keys — screen it. Inert to direct-key
-       consumers, but the loop must not trip. */
+    /* any other Object.prototype member would land as a phantom own pair and
+       surface as a bogus entry under Object.keys — screen it (v176) */
     return k in Object.prototype;
   }
   /* only a real object is data the app can read; the rest drops at the boundary */
@@ -188,15 +186,13 @@
     if (own(r, "done")) r.done = clampCount(r.done, DONE_MAX);
     if (own(r, "topHits")) r.topHits = clampCount(r.topHits, DONE_MAX);
     if (r.lastRir !== null && Object.prototype.hasOwnProperty.call(r, "lastRir")) coerceNum(r, "lastRir");
-    /* B6-06: the swap marker survives only as a sane short string (the longest
-       approved alt is ~90 chars); anything hostile becomes null, and an absent
-       key stays absent. Additive field, no version bump (Pass 3 precedent).   */
+    /* B6-06: the swap marker survives only as a sane short string; hostile
+       becomes null, absent stays absent (additive, Pass 3 precedent). */
     if (Object.prototype.hasOwnProperty.call(r, "swapAlt")) {
       r.swapAlt = typeof r.swapAlt === "string" && r.swapAlt.length <= SWAP_ALT_MAX ? r.swapAlt : null;
     }
-    /* N14: the per-alternate load memory (name -> load). Only sane entries
-       survive: short name keys, finite non-negative numbers (numeric
-       strings coerce, like load). A non-object becomes an empty map.       */
+    /* N14: the per-alternate load memory keeps only sane entries — short name
+       keys, finite non-negative numbers; a non-object becomes an empty map. */
     if (Object.prototype.hasOwnProperty.call(r, "swapLoads")) {
       if (isObj(r.swapLoads) && !Array.isArray(r.swapLoads)) {
         var cleanLoads = {};
@@ -217,14 +213,12 @@
   function sanitizeEntry(e) {
     if (!isObj(e)) return e;
     stripUnsafeKeys(e);
-    /* a present but non-YYYY-MM-DD date is corrupt — a "__proto__" date would
-       collide with the date-keyed analytics maps — so the entry drops
-       instead of poisoning them. Dateless legacy entries (pre-Pass 3) stay:
-       the merge key has a value fallback. */
+    /* a non-date would poison the date-keyed analytics maps: the entry drops.
+       Dateless legacy entries stay (the merge key has a value fallback). */
     if (own(e, "date") && !validDate(e.date)) return null;
     coerceNum(e, "load"); coerceNum(e, "reps"); coerceNum(e, "rir");
-    /* same ceiling as the set clamp: a foreign/hand-edited entry's representative
-       load feeds the next-load suggestion and PR baseline, so it is bounded too. */
+    /* the representative load feeds the next-load suggestion and PR baseline —
+       bounded like a set (B5-15) */
     if (own(e, "load")) e.load = clampCount(e.load, SET_LOAD_MAX);
     if (own(e, "reps")) e.reps = clampCount(e.reps, SET_REPS_MAX); // entrySets synthesizes a sets-less entry's flat reps/rir into sets
     if (own(e, "rir")) e.rir = clampCount(e.rir, RIR_MAX);
@@ -254,7 +248,10 @@
   function sanitizeSession(s) {
     if (!isObj(s)) return s;
     stripUnsafeKeys(s);
-    s.id = typeof s.id === "string" && s.id && !unsafeKey(s.id) ? s.id : uid("ses");
+    /* id: entry-sid's trim+cap (v366) — " ses_a " would read as a second
+       session and split one workout's banks across two stamps */
+    s.id = typeof s.id === "string" ? s.id.trim().slice(0, 64) : "";
+    if (!s.id || unsafeKey(s.id)) s.id = uid("ses");
     s.date = validDate(s.date) ? s.date : dateKey();
     s.day = validDay(s.day) ? s.day : "fri";
     s.status = s.status === "complete" ? "complete" : "active";
@@ -723,7 +720,7 @@
      pre-v365 legacy, still ownable; another same-day session's sid is not). */
   function ownToday(arr, p) {
     var e = arr && arr.length ? arr[arr.length - 1] : null;
-    return !!(e && e.date === sessionDate(p) && (e.sid == null || e.sid === (p.active && p.active.id)));
+    return !!(e && e.date === sessionDate(p) && (e.sid == null || e.sid === (p && p.active && p.active.id)));
   }
   /** Upsert today's entry for one lift (extra sets / edits replace it; another
       session's sid stamp appends instead — v365). */
@@ -1089,14 +1086,15 @@
   }
 
   /* true when the trailing history snapshot mirrors the lift's current sets —
-     i.e. this session banked them. The date fast-path also demands the entry
-     be this session's own (v365); anything else — another same-day session's
-     entry, or partial progress (no snapshot) — falls to the sets comparison. */
+     i.e. this session banked them. The date fast-path demands an own entry;
+     a signed foreign entry is never banked here (its exact sets could be a
+     deload-toggled coincidence, v366); unsigned legacy keeps the heuristic. */
   function bankedSnapshot(arr, rec, p) {
     if (!arr || !arr.length || !rec) return false;
     var e = arr[arr.length - 1];
     if (!e) return false;
     if (ownToday(arr, p)) return true;
+    if (e.sid != null) return false;
     if (!Array.isArray(e.sets) || !Array.isArray(rec.sets) || !rec.sets.length || e.sets.length !== rec.sets.length) return false;
     for (var j = 0; j < rec.sets.length; j++) {
       var a = e.sets[j], b = rec.sets[j];

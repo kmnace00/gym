@@ -333,6 +333,57 @@ test("reconcile keeps both same-day sessions' entries", () => {
   assert.equal(out.liftHistory["fri:0"].length, 2);
 });
 
+/* ── v366, Tier 2 critic follow-ups: a signed entry from another session can
+   never be "banked by this session" — not even when its sets mirror the live
+   record exactly (a mid-day deload toggle changed effSets between two
+   same-day sessions). The exact-sets heuristic is legacy-unsigned only. ── */
+
+test("a foreign signed entry mirroring the live sets is not banked here", () => {
+  const p = S.emptyPayload(); // p.active is a fresh session, i.e. NOT ses_a's
+  const set = { load: 45, reps: 6, rir: 2 };
+  p.liftHistory["fri:0"] = [{ date: S.dateKey(), sid: "ses_a", setsDone: 2, load: 45, reps: 6, rir: 2,
+    sets: [set, set] }];
+  p.state["fri:0"] = { done: 2, load: 45, reps: 6, rir: 2, sets: [set, set] };
+  assert.equal(S.bankedSnapshot(p.liftHistory["fri:0"], p.state["fri:0"], p), false);
+  S.resetLift(p, "fri", 0);
+  assert.equal(p.liftHistory["fri:0"].length, 1, "session A's banked entry survives");
+  assert.equal(p.liftHistory["fri:0"][0].sid, "ses_a");
+});
+
+test("an imported session id is trimmed, so one session banks one entry", () => {
+  const raw = JSON.stringify({
+    v: 5, cur: "fri", idx: 0, state: {}, sessionLog: [], liftHistory: {},
+    active: { id: " ses_a ", date: S.dateKey(), day: "fri", startedAt: null, endedAt: null, accSec: 0, runningSince: null, status: "active" }
+  });
+  const p = S.importRaw(raw); // the real import path: migrate → normalize → sanitizeSession
+  const bank = (pl) => S.upsertHistory(pl, "fri", 0, { date: S.dateKey(), sid: pl.active.id, setsDone: 3, load: 60 }); // bankLift's stamp
+  bank(p);
+  S.save(p);
+  const q = S.load(); // load trims the stored entry's sid — the untrimmed id would then miss it
+  bank(q);
+  assert.equal(q.liftHistory["fri:0"].length, 1); // pre-fix: 2 — one session, two stamps
+  assert.equal(q.active.id, "ses_a");
+  assert.equal(q.liftHistory["fri:0"][0].sid, "ses_a");
+});
+
+test("a session id is capped at 64 and minted when empty or unsafe", () => {
+  const mk = (id) => S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0, state: {}, sessionLog: [], liftHistory: {},
+    active: { id: id, date: "2026-11-01", day: "fri", startedAt: null, endedAt: null, accSec: 0, runningSince: null, status: "active" }
+  })).active.id;
+  assert.equal(mk("x".repeat(65)).length, 64);
+  assert.ok(mk("  ").startsWith("ses"));
+  assert.ok(mk("constructor").startsWith("ses"));
+});
+
+test("bankedSnapshot tolerates a missing payload argument", () => {
+  const p = S.emptyPayload();
+  S.upsertHistory(p, "fri", 0, { date: S.dateKey(), sid: "ses_x", setsDone: 2, load: 45, reps: 6, rir: 2,
+    sets: [{ load: 45, reps: 6, rir: 2 }, { load: 45, reps: 6, rir: 2 }] });
+  const rec = { done: 2, load: 45, reps: 6, rir: 2, sets: [{ load: 45, reps: 6, rir: 2 }, { load: 45, reps: 6, rir: 2 }] };
+  assert.equal(typeof S.bankedSnapshot(p.liftHistory["fri:0"], rec), "boolean");
+});
+
 test("an unsigned legacy payload round-trips unchanged", () => {
   const entry = { date: "2026-11-01", load: 60, reps: 6, rir: 2, hitTop: true, setsDone: 3 };
   const raw = JSON.stringify({
