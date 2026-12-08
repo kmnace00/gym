@@ -1984,8 +1984,7 @@
     var age = Gym.backupAgeDays(payload), sc = Stats.sessionCount(payload);
     var b = age === null ? "never backed up" : (age === 0 ? "backed up today" : "backed up " + age + "d ago");
     document.getElementById("modalFoot").textContent = "v" + Gym.CURRENT + " · " + (typeof GYM_VERSION === "string" ? GYM_VERSION : "dev") + " · " + sc + " " + pl(sc, "workout") + " · " + b;
-    /* support line: the numbers that decide the Home-Screen layout — the app
-       box, the reported viewport, the resolved safe-area insets, the mode */
+    /* support line: app box, viewport, safe-area insets, mode */
     var sf = document.getElementById("screenFoot");
     if (sf) {
       var appBox = document.getElementById("app");
@@ -2019,6 +2018,7 @@
     }
     renderBw();
     renderDeload();
+    renderSplit();
   }
   function exportWithFreshBackup() {
     Gym.markBackup(payload);

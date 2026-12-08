@@ -137,6 +137,40 @@ for (const size of sizes) {
       expect(errors).toEqual([]);
     });
 
+    test("restoring a snapshot that changes the split repaints the split control at once (v369)", async ({ page }) => {
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(String(e)));
+      await page.goto(url);
+      await page.evaluate(() => {
+        localStorage.setItem("gym-tool-v2", JSON.stringify({
+          v: 5, cur: "fri", idx: 0, state: {}, liftHistory: {}, split: "4"
+        }));
+        localStorage.setItem("gym-tool-v2-snapshot", JSON.stringify({
+          at: Date.now(), label: "pre-reset-day",
+          payload: {
+            v: 5, cur: "fri", idx: 0, state: {}, liftHistory: {}, split: "3", sessionLog: [],
+            active: { id: "ses_snap", date: "2026-11-01", day: "fri", startedAt: null, endedAt: null, accSec: 0, runningSince: null, status: "active" }
+          }
+        }));
+      });
+      await page.reload();
+      await expect(page.locator(".daytab")).toHaveCount(4);
+      await page.locator("#menuBtn").click();
+      await expect(page.locator("#split4Btn")).toHaveAttribute("aria-pressed", "true");
+      await page.locator("#restoreSnapshot").click();
+      await expect(page.locator("#modalMsg")).toContainText("Snapshot restored");
+      /* the restore adopted the snapshot's 3-day split while the menu stayed
+         open — the segmented control must say so now, not on reopen
+         (pre-fix: split4 still aria-pressed="true") */
+      await expect(page.locator("#split4Btn")).toHaveAttribute("aria-pressed", "false");
+      await expect(page.locator("#split3Btn")).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator("#split3Btn")).toHaveClass(/on/);
+      await page.locator("#modalClose").click();
+      await expect(page.locator(".daytab")).toHaveCount(3);
+      await noOverflow(page);
+      expect(errors).toEqual([]);
+    });
+
     test("a payload saved in 4-day mode reopens in 4-day mode", async ({ page }) => {
       const errors = [];
       page.on("pageerror", (e) => errors.push(String(e)));
