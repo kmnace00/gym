@@ -292,9 +292,7 @@
     }
     if (Array.isArray(p.sessionLog)) {
       for (i = 0; i < p.sessionLog.length; i++) {
-        /* a finished log entry with no real date is dropped, not re-dated to
-           today: a fabricated date would count a workout the user never did
-           (B5-16). Only the active session keeps the today-default.          */
+        /* a dateless/invalid-dated log entry drops, never re-dates to today (B5-16) */
         if (!isObj(p.sessionLog[i]) || (own(p.sessionLog[i], "date") && !validDate(p.sessionLog[i].date))) p.sessionLog[i] = null;
         else sanitizeSession(p.sessionLog[i]);
       }
@@ -312,7 +310,7 @@
     stripUnsafeKeys(p.liftHistory);
     if (typeof p.idx !== "number" || !isFinite(p.idx) || Math.floor(p.idx) !== p.idx || p.idx < 0) p.idx = 0; // whole numbers only
     if (!validDay(p.cur)) p.cur = "fri";
-    if (typeof p.lastBackup !== "string") p.lastBackup = null;
+    p.lastBackup = validDate(p.lastBackup) ? p.lastBackup : null;
     p.bodyweight = typeof p.bodyweight === "number" && isFinite(p.bodyweight) && p.bodyweight > 0 && p.bodyweight <= BODYWEIGHT_MAX ? p.bodyweight : 165;
     p.bodyweightSet = p.bodyweightSet === true;
     /* B6-09: the deload start date is additive on v5 — kept only when it is a
@@ -872,7 +870,9 @@
   /* ── backup bookkeeping ── */
   function parseDay(s) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
-    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+    if (!m) return null;
+    var y = +m[1], mo = +m[2], d = +m[3], dt = new Date(y, mo - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? dt : null;
   }
   /** True when history or state carries any recorded progress. */
   function hasData(p) {

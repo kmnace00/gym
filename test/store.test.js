@@ -186,6 +186,20 @@ test("backupAgeDays counts whole days and is null when never backed up", () => {
   assert.equal(S.backupAgeDays(p, "2026-11-03"), 2);
 });
 
+test("impossible calendar dates never roll over into neighbouring days (v371)", () => {
+  const p = S.emptyPayload();
+  p.lastBackup = "2026-02-30"; // Date arithmetic rolls this to Mar 2
+  assert.equal(S.backupAgeDays(p, "2026-03-01"), null, "an impossible backup date reads as never backed up, not Mar 2");
+  p.lastBackup = "2026-02-28";
+  assert.equal(S.backupAgeDays(p, "2026-03-01"), 1, "a real date still counts");
+  assert.equal(S.deloadActive({ deloadSince: "2026-02-24" }, "2026-02-30"), false,
+    "an impossible 'today' is not day 6 of the deload week via rollover");
+  assert.equal(S.migrate(JSON.stringify({ v: 5, lastBackup: "2026-02-30" })).lastBackup, null,
+    "normalize drops an impossible lastBackup like every other date field");
+  assert.equal(S.migrate(JSON.stringify({ v: 5, lastBackup: "2026-11-01" })).lastBackup, "2026-11-01",
+    "a valid lastBackup survives untouched");
+});
+
 test("mergePayload unions history by date and keeps the fuller state record", () => {
   const base = S.emptyPayload();
   base.state["fri:0"] = { done: 1, load: 50, reps: 6, rir: 2 };
