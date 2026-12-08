@@ -530,7 +530,7 @@
        10% lighter (snapped to the step), and the line says why. */
     if (deloadActive(payload)) {
       var dp = planFor(ex(), pri);
-      if (dp && typeof dp.load === "number" && dp.load > 0) {
+      if (dp && typeof dp.load === "number" && (dp.load > 0 || ex().assist)) {
         var dl = deloadLoad(ex(), dp.load);
         var dwhen = fmtDate(su.last.date) || DAY_LABEL[cur] || "";
         var dbase = "Last " + dwhen + ": " + esc(loadNum(su.last.load, ex())) + " × " + esc(su.last.reps) + " @" + esc(su.last.rir) + " RIR";
@@ -1217,10 +1217,8 @@
     renderSessionPill();
     commit();
   }
-  /* A finished day's Start silently wipes every lift's live done/sets — route
-     it through the shared two-tap arm (B3-22). Idle/paused stay one tap.
-     Short label: the header fits ~115px of pill before the day tabs clip
-     (html/body are overflow:hidden — it would cut, not scroll). */
+  /* A finished day's Start wipes every lift's live done/sets: arm the shared
+     two-tap first (B3-22). The short label is all the 390px header fits. */
   function startFresh() {
     Gym.startSession(payload, Gym.todayDay(splitMode())); render();
     if (payload.active.day !== cur) switchDay(payload.active.day);
@@ -1645,7 +1643,7 @@
       else if (p.action === "deload") down++;
       else keep++;
       /* B6-09: a planned load is taken 10% lighter during a deload week */
-      var planned = (deloadActive(payload) && p.load) ? deloadLoad(e, p.load) : p.load;
+      var planned = (deloadActive(payload) && p.load != null && (p.load > 0 || e.assist)) ? deloadLoad(e, p.load) : p.load;
       if (planned != null) s.load = planned;
     });
     planMsg = (up || down)

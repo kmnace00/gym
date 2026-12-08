@@ -91,6 +91,22 @@ for (const size of sizes) {
 
       expect(errors, "no console errors").toEqual([]);
     });
+
+    test("a deload plan lifts an assisted lift sitting at 0 help (v374)", async ({ page }) => {
+      await page.clock.install({ time: new Date("2026-11-06T10:00:00") });
+      await page.goto(url);
+      await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
+        v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false, deloadSince: "2026-11-06",
+        state: {}, sessionLog: [],
+        liftHistory: { "fri:7": [{ date: "2026-11-01", load: 0, reps: 6, rir: 2, hitTop: true, setsDone: 3, exId: "fri-weighted-dip" }] }
+      })));
+      await page.reload();
+      await page.locator("#planBtn").click();
+      const load = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).state["fri:7"].load);
+      expect(load, "assisted deload = more help, even from 0").toBe(2.5);
+      await page.locator(".liftrow").nth(7).click();
+      await expect(page.locator("#suggestText")).toContainText("Deload week →");
+    });
   });
 }
 
