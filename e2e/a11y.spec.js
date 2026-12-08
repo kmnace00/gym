@@ -695,6 +695,138 @@ test("accent text clears 4.5:1 on every themed surface (U4)", async ({ page }) =
   }
 });
 
+/* The done rows dim their whole card with row-level opacity (.62/.78), so the
+   text dims with it — below the app's own 4.5:1 gate (B5-18's bar). axe-core
+   never caught it: it does not composite ancestor opacity. This test mirrors
+   the U4 live-token pattern but composites what actually ships: everything
+   painted inside the row (face, any ::before wash, the .sn chip) lands on the
+   body background at the row's effective opacity, and the text pixel washes
+   toward the page the same way. A row-level dim therefore fails here; a dim
+   scoped to non-text layers passes. */
+test("done-row text clears 4.5:1 under the row's real opacity, both themes (U157)", async ({ page }) => {
+  /* Friday lift 0 (Smith squat, 3 sets) fully logged with idx parked on lift 1:
+     the day view renders lift 0 as a plain done row (no `now` override — the
+     worst case, muted text on the dimmed card), and opening it renders the
+     done set rows that tap-to-edit reopens every session. */
+  const payload = {
+    v: 5,
+    cur: "fri",
+    idx: 1,
+    state: {
+      "fri:0": {
+        done: 3, load: 60, reps: 6, rir: 2, topHits: 0, lastRir: null,
+        sets: [
+          { load: 60, reps: 6, rir: 2 },
+          { load: 60, reps: 6, rir: 2 },
+          { load: 60, reps: 6, rir: 2 }
+        ]
+      },
+      "fri:1": {
+        done: 1, load: 50, reps: 6, rir: 2, topHits: 0, lastRir: null,
+        sets: [{ load: 50, reps: 6, rir: 2 }]
+      }
+    },
+    liftHistory: {}
+  };
+
+  /* measurement harness: entrance/transition motion is ephemeral, and a
+     .view still running viewIn (or a body/row mid transition) flattens or
+     tints every computed read — the probe would be racing it. Kill motion
+     for the measurement; the settled paint this test judges is identical. */
+  const STILL = ".view{animation:none!important}body,.liftrow,.setrow{transition:none!important}";
+
+  /* canary waits before reading paint: the displayed .view (views toggle
+     via style.display, never [hidden]) sits at full opacity and body has
+     settled on the current theme's --bg token (read from a throwaway
+     probe div, which never transitions) */
+  const settle = () =>
+    page.waitForFunction(() => {
+      const vis = Array.from(document.querySelectorAll(".view"))
+        .find((v) => getComputedStyle(v).display !== "none");
+      if (!vis || getComputedStyle(vis).opacity !== "1") return false;
+      const p = document.createElement("div");
+      p.style.cssText = "display:none;background:var(--bg)";
+      document.body.appendChild(p);
+      const want = getComputedStyle(p).backgroundColor;
+      p.remove();
+      return getComputedStyle(document.body).backgroundColor === want;
+    });
+
+  /* one probe, parameterized by the row + part selectors valid in the
+     CURRENT view: the day view has the done lift row, the lift view the
+     done set rows. */
+  const ratios = (rowSel, parts) => page.evaluate(([rowSel, parts]) => {
+    const nums = (s) => (s.match(/[\d.]+/g) || []).map(Number);
+    const lum = (c) => {
+      const ch = c.slice(0, 3).map((v) => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+    };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const rowOpacity = (row) => {
+      let a = 1;
+      for (let n = row; n && n.nodeType === 1; n = n.parentElement) a *= parseFloat(getComputedStyle(n).opacity);
+      return a;
+    };
+    /* the row paints into its own opacity group, premultiplied bottom-up:
+       its background (own alpha — e.g. a translucent wash or accent tint),
+       then any ::before layer, then the part's own chip (e.g. .sn). The
+       group then lands on the body background at the row's opacity chain. */
+    const spot = (row, sel) => {
+      const layer = (s) => {
+        const n = nums(s);
+        return { c: n.slice(0, 3), a: n.length > 3 ? n[3] : 1 };
+      };
+      let buf = { c: [0, 0, 0], a: 0 };
+      const bg = layer(getComputedStyle(row).backgroundColor);
+      buf = { c: bg.c.map((v) => v * bg.a), a: bg.a };
+      const wb = getComputedStyle(row, "::before");
+      const w = layer(wb.backgroundColor);
+      if (w.a > 0) buf = { c: w.c.map((v, i) => v * w.a + (1 - w.a) * buf.c[i]), a: w.a + (1 - w.a) * buf.a };
+      const el = row.querySelector(sel);
+      const own = layer(getComputedStyle(el).backgroundColor);
+      if (own.a > 0) buf = { c: own.c.map((v, i) => v * own.a + (1 - own.a) * buf.c[i]), a: own.a + (1 - own.a) * buf.a };
+      const page = layer(getComputedStyle(document.body).backgroundColor);
+      const a = rowOpacity(row);
+      const backdrop = buf.c.map((v, i) => v * a + (1 - buf.a * a) * page.c[i]);
+      /* text is opaque inside the group, so after the group's opacity it
+         washes toward the page and nothing else; the backdrop under it
+         never shows through */
+      const text = nums(getComputedStyle(el).color).slice(0, 3);
+      return ratio(text.map((v, i) => v * a + (1 - a) * page.c[i]), backdrop);
+    };
+    const row = document.querySelector(rowSel);
+    const out = {};
+    for (const part of parts) out[part] = spot(row, "." + part);
+    return out;
+  }, [rowSel, parts]);
+
+  for (const theme of ["dark", "light"]) {
+    /* re-seed per theme: opening the lift parks idx on it (openLift(0)), so
+       a second theme measuring after click+back would read a done+`now` row
+       (different tokens — muted-strong on accent-soft), not the row under
+       test. Every theme measures the same plain done row. */
+    await seed(page, payload);
+    await page.addStyleTag({ content: STILL });
+    await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+    await settle();
+    const day = await ratios(".liftrow.done", ["liftmeta", "liftstatus"]);
+    for (const part of ["liftmeta", "liftstatus"]) {
+      expect(day[part], `${theme}-theme done lift row ${part} is ${day[part].toFixed(2)}, below 4.5`)
+        .toBeGreaterThanOrEqual(4.5);
+    }
+    await page.locator(".liftrow.done").first().click();
+    await settle();
+    const set = await ratios(".setrow.done", ["sn", "smark", "srir"]);
+    for (const part of ["sn", "smark", "srir"]) {
+      expect(set[part], `${theme}-theme done set row ${part} is ${set[part].toFixed(2)}, below 4.5`)
+        .toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
 test("swap button aria-expanded only for disclosure state (U116)", async ({ page }) => {
   await page.goto(url);
   /* fresh load opens on today's tab, and Sat/Sun lift 0 offers no
