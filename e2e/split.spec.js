@@ -113,6 +113,30 @@ for (const size of sizes) {
       await noOverflow(page);
     });
 
+    test("clearing all data in 4-day mode re-points the program set immediately (v368)", async ({ page }) => {
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(String(e)));
+      await page.goto(url);
+      await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
+        v: 5, cur: "fri", idx: 0, state: {}, liftHistory: {}, split: "4"
+      })));
+      await page.reload();
+      await expect(page.locator(".daytab")).toHaveCount(4);
+      await page.locator("#menuBtn").click();
+      await page.locator("#clearAll").click();
+      await page.locator("#clearAll").click(); // two-tap confirm
+      await expect(page.locator("#modalMsg")).toContainText("cleared");
+      await page.locator("#modalClose").click();
+      /* the cleared payload persists split "3", so the header must show the
+         3-day set now — not only after a reload (pre-fix: 4 tabs beside "3") */
+      await expect(page.locator(".daytab")).toHaveCount(3);
+      await expect(page.locator(".daytab[data-day='mon']")).toHaveCount(0);
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+      expect(saved.split).toBe("3");
+      await noOverflow(page);
+      expect(errors).toEqual([]);
+    });
+
     test("a payload saved in 4-day mode reopens in 4-day mode", async ({ page }) => {
       const errors = [];
       page.on("pageerror", (e) => errors.push(String(e)));

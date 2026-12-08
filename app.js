@@ -9,8 +9,8 @@
       restDuration = Gym.restDuration,
       deloadSets = Gym.deloadSets, deloadLoad = Gym.deloadLoad, deloadActive = Gym.deloadActive,
       Machine = Gym, Stats = Gym, Rest = Gym;
-  /* Split toggle (Nov 26): applySplit() rebuilds DAYS/DAY_KEYS/DAY_LIFTS/
-     DAY_LABEL from payload.split; every time estimate reads the ACTIVE set. */
+  /* Split toggle: applySplit() rebuilds DAYS/DAY_KEYS/DAY_LIFTS/DAY_LABEL
+     from payload.split; estimates read ACTIVE set. */
   var DAY_KEYS = ["fri", "sat", "sun"];
   var DAY_LIFTS = {}, DAY_LABEL = {};
   var DAY_SHORT = { fri: "Fri", sat: "Sat", sun: "Sun", mon: "Mon" };
@@ -2401,6 +2401,7 @@
     resetEdit(); planMsg = ""; timerIdle("", "");
     var snap = Gym.snapshot(payload, "pre-clear");
     payload = Gym.emptyPayload(); cur = payload.cur; idx = 0; view = "day";
+    applySplit(payload);
     clearUndo(); render(); syncClock(); commit(); updateFoot();
     setMsg("All training data cleared" + saveResult(snap));
   }
