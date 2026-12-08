@@ -263,6 +263,64 @@ test("the session pill announces Start, then Resume", async ({ page }) => {
   expect(errors, "no console errors").toEqual([]);
 });
 
+test("the armed pill announces its confirm state, and expiry restores the clock span (v367)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.goto(url);
+  const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
+  await page.evaluate(({ day, date }) => {
+    const state = {};
+    Gym.DAYS[day].ex.forEach((e, i) => {
+      state[day + ":" + i] = { done: e.s, load: e.load || 0, reps: e.r, rir: e.rir, sets: [0, 1, 2].map(() => ({ load: 100, reps: 6, rir: 2 })) };
+    });
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: day, idx: 0, bodyweight: 165, state, sessionLog: [], liftHistory: {},
+      active: { id: "ses_v367", date, day, startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" }
+    }));
+  }, { day, date });
+  await page.reload();
+  await page.locator("#finishBtn").click();
+  await page.locator("#sumDone").click();
+  const pill = page.locator("#sessBtn");
+  await expect(pill).toHaveAttribute("aria-label", "Start workout timer");
+
+  await pill.click(); // stray tap arms the two-tap confirm (U158's shape)
+  await expect(pill).toHaveText("▶ Tap again?");
+  await expect(pill).toHaveAccessibleName("▶ Tap again?"); // pre-fix: the static label hid the armed state
+  await page.waitForTimeout(2700); // the 2.6 s window expires
+  await expect(pill).toHaveAttribute("aria-label", "Start workout timer"); // restored
+  await expect(pill.locator("#elapsed")).toHaveCount(1); // pre-fix: the span was destroyed
+  await expect(pill.locator(".startlbl")).toHaveCount(1); // …and the Start label with it
+  await expect(pill.locator("#elapsed")).toBeHidden(); // the rest-state hide works again
+  expect(await pill.innerText(), "the flattened glued string must not paint").not.toContain("0:00");
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
+});
+
+test("armed menu buttons announce the confirm text; expiry restores the exact label (v367)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.goto(url);
+  await page.locator("#menuBtn").click();
+  await page.locator("#resetDay").click();
+  await expect(page.locator("#resetDay")).toHaveAccessibleName("Tap again to reset day"); // pre-fix: armed state was silent
+  await page.waitForTimeout(2700);
+  expect(await page.locator("#resetDay").textContent()).toBe("Reset day"); // exact restore
+  expect(await page.locator("#resetDay").getAttribute("aria-label")).toBe(null); // none invented
+
+  await page.locator("#clearAll").click();
+  await page.locator("#resetDay").click(); // arming the second restores the first (B5-10)
+  await expect(page.locator("#clearAll")).toHaveText("Clear all data");
+  expect(await page.locator("#clearAll").getAttribute("aria-label")).toBe(null);
+  await page.waitForTimeout(2700);
+  expect(await page.locator("#resetDay").textContent()).toBe("Reset day");
+  expect(await page.locator("#resetDay").getAttribute("aria-label")).toBe(null);
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
+});
+
 test("the RIR picker exposes which value is selected", async ({ page }) => {
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });

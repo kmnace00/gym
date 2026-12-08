@@ -1836,12 +1836,10 @@
   var lastFocus = null;
   var mqSheet = window.matchMedia("(max-width:560px)");
   var mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-  /* ── phone sheet drag (U126): the grabber / head row drag the card down ──
-     Transform tracks the finger 1:1 (transitions suppressed); release
-     dismisses past 35 % of the card or on a flick, else snaps back on the
-     Vaul curve (CSS transition, never keyframes — the gesture can catch the
-     sheet mid-flight; a mid-settle pointerdown resumes from the transform).
-     Overlay dim follows drag; desktop keeps the dialog. */
+  /* ── phone sheet drag (U126): the grabber/head row drags the card down.
+     Transform tracks the finger 1:1; release dismisses past 35% of the card
+     or on a flick, else snaps back on the Vaul curve (reasoning: BACKLOG
+     v360 — transitions, not keyframes, so the gesture can catch mid-flight). */
   var drag = null, sheetSeq = 0, sheetPendingBack = null;
   function sheetCard() { return /** @type {HTMLElement} */ (modal.querySelector(".modal-card")); }
   function sheetDim(p) { modal.style.background = p >= 1 ? "rgba(0,0,0,0)" : "rgba(0,0,0," + (0.6 * (1 - p)).toFixed(3) + ")"; }
@@ -2205,11 +2203,9 @@
     try { scheduleNotifyClose(new Notification(title, opts)); } catch (e) {}
   }
 
-  /* ── Web Push (P2): away rest banners ride a Cloudflare Worker ──────────
-     A suspended page can't run its tick loop, so the Worker fires the push
-     and the SW shows the banner (worker/README.md). Constants are filled
-     once after `wrangler deploy`; PUSH_API empty = dormant. iOS needs the
-     Home Screen install + a toggle tap for permission. */
+  /* ── Web Push (P2): away rest banners ride a Cloudflare Worker (see
+     worker/README.md). PUSH_API empty = dormant; iOS needs the Home Screen
+     install + a toggle tap for permission. */
   var PUSH_API = "https://gym-push.kmnace00.workers.dev";
   var PUSH_VAPID = "BGcLQOgsyVbUdYDML85oLfRD4RP9JbIPKbfSmMULCOoao4hh1pWHjplpp0SQiYAueoOagoyNLX3LlpRN1LE4NqM";
   /* gym-push-api/vapid localStorage overrides serve `wrangler dev` only —
@@ -2353,12 +2349,26 @@
   loadPushRec();
   if (pushRec && pushRec.id) pushPost("/api/cancel", {});
 
-  /* two-tap confirm for destructive menu actions */
-  var armedFn = null, armedUntil = 0, armedBtn = null, armedT = null;
+  /* two-tap confirm for destructive actions. v367: the arm saves the button's
+     child nodes + aria-label; restore re-appends the SAME nodes (textContent
+     flattened the pill's #elapsed span) and undoes the arm's
+     aria-label=confirmText so screen readers hear the armed state. Text-only
+     buttons keep the data-label fallback. */
+  var armedFn = null, armedUntil = 0, armedBtn = null, armedT = null, armedNodes = null, armedAria = null;
+  function restoreArmed() {
+    if (!armedBtn) return;
+    if (armedNodes) {
+      armedBtn.textContent = "";
+      for (var i = 0; i < armedNodes.length; i++) armedBtn.appendChild(armedNodes[i]);
+    } else armedBtn.textContent = armedBtn.getAttribute("data-label");
+    if (armedAria == null) armedBtn.removeAttribute("aria-label");
+    else armedBtn.setAttribute("aria-label", armedAria);
+  }
   function disarmTwoTap() {
     if (armedT) clearTimeout(armedT);
     armedT = null;
-    if (armedBtn) armedBtn.textContent = armedBtn.getAttribute("data-label");
+    restoreArmed();
+    armedNodes = null; armedAria = null;
     armedFn = null; armedUntil = 0; armedBtn = null;
   }
   function twoTap(btn, confirmText, fn) {
@@ -2367,13 +2377,16 @@
          button (the session pill) must keep its fresh content */
       disarmTwoTap(); fn(); if (btn.textContent === confirmText) btn.textContent = btn.getAttribute("data-label"); return;
     }
-    /* arming a different button restores the previous one's label now (B5-10) */
-    if (armedBtn && armedBtn !== btn) armedBtn.textContent = armedBtn.getAttribute("data-label");
+    /* disarm the live arm first (B5-10's different-button restore, and a
+       re-arm must not save the confirm text as the button's children) */
+    if (armedBtn) disarmTwoTap();
     armedBtn = btn;
     armedFn = fn; armedUntil = Date.now() + 2600;
+    armedNodes = btn.childNodes.length ? Array.prototype.slice.call(btn.childNodes) : null;
+    armedAria = btn.getAttribute("aria-label");
     if (!btn.getAttribute("data-label")) btn.setAttribute("data-label", btn.textContent);
     btn.textContent = confirmText;
-    if (armedT) clearTimeout(armedT);
+    btn.setAttribute("aria-label", confirmText);
     armedT = setTimeout(function () {
       if (armedFn === fn) disarmTwoTap();
     }, 2600);
@@ -2431,15 +2444,13 @@
     setMsg("Deload week ended — normal targets restored." + saveResult(true));
     var s = document.getElementById("deloadStart"); if (s && s.getClientRects().length) s.focus();
   };
-  /* Nov 26, 2026: the split toggle — one tap swaps the whole program set.
+  /* Nov 26, 2026: the split toggle swaps the whole program set in one tap;
      reconcile() re-homes every record and history entry by lift id, so
-     loads, PRs and progression follow each lift to its new day and back;
-     nothing is reset. An in-progress session keeps its day if that day
-     exists in the new split (fri/sat/sun do); a Monday session banks under
-     its lifts' 3-day homes when toggled back.                            */
-  /* Nov 26, 2026 (v347): the split is a segmented control, not a toggle
-     button — both options are always visible and the highlighted one is
-     the split in use, so there is nothing to guess about what a tap does. */
+     loads, PRs and progression follow and nothing resets (an in-progress
+     session keeps its day when the new split has it). Decisions:
+     DECISIONS.md "4-day split toggle". */
+  /* v347: the split is a segmented control — both options visible, the
+     highlighted one is the split in use. */
   function renderSplit() {
     var is4 = splitMode() === "4";
     var b3 = document.getElementById("split3Btn"), b4 = document.getElementById("split4Btn");
