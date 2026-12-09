@@ -278,6 +278,22 @@ test("Scheduler: schedule writes prep+go rows and arms the earliest alarm; repla
   assert.equal(await store.getAlarm(), now + 30000);
 });
 
+test("new subscriptions are rate-limited per source so one client can't exhaust the slots (v381)", async () => {
+  const s = sched(shimStorage());
+  const k = await makeSubscriptionKeys();
+  const fake = (n) => ({
+    endpoint: "https://fcm.googleapis.com/fcm/send/fake" + n,
+    keys: { p256dh: k.pubB64, auth: k.authB64 }
+  });
+  const postIp = (n, ip) => s.fetch(new Request("https://worker/api/subscribe", {
+    method: "POST", body: JSON.stringify({ subscription: fake(n) }),
+    headers: { "CF-Connecting-IP": ip }
+  }));
+  for (let i = 0; i < 3; i++) assert.equal((await postIp(i, "10.0.0.1")).status, 200, "the first mints are fine");
+  assert.equal((await postIp(3, "10.0.0.1")).status, 429, "one source cannot keep minting");
+  assert.equal((await postIp(4, "10.0.0.2")).status, 200, "another source is unaffected");
+});
+
 test("Scheduler: unknown id, bad shape and stale seq are refused", async () => {
   const store = shimStorage();
   const s = sched(store);

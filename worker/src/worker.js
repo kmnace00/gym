@@ -15,6 +15,9 @@ const ROW_ATTEMPTS_MAX = 3;
 const RETRY_DELAY_MS = 5000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAILTO = "mailto:kmnace00@gmail.com";
+/* unauthenticated subscription minting is the one open door: cap it per source */
+const RL_WINDOW_MS = 3600000;
+const RL_MAX_MINTS = 3;
 
 function bad(status, msg) { const e = new Error(msg); e.status = status; return e; }
 
@@ -34,7 +37,7 @@ export class Scheduler {
       const body = await request.json();
       if (JSON.stringify(body).length > MAX_BODY) throw bad(413, "body");
       const path = new URL(request.url).pathname;
-      if (path === "/api/subscribe") return await this.subscribe(body);
+      if (path === "/api/subscribe") return await this.subscribe(body, request);
       if (path === "/api/schedule") return await this.schedule(body);
       if (path === "/api/cancel") return await this.cancel(body);
       throw bad(404, "route");
@@ -43,7 +46,7 @@ export class Scheduler {
     }
   }
 
-  async subscribe(body) {
+  async subscribe(body, request) {
     const p = L.subscriptionProblem(body && body.subscription);
     if (p) throw bad(400, p);
     const sub = body.subscription, s = sub.keys;
@@ -62,6 +65,15 @@ export class Scheduler {
       }
     }
     if (subs.size >= MAX_SUBS) throw bad(507, "full");
+    /* Cloudflare sets CF-Connecting-IP; a few new devices per hour is plenty
+       for a real user, and it stops one client filling all MAX_SUBS slots. */
+    const ip = (request && request.headers.get("CF-Connecting-IP")) || "unknown";
+    const rlKey = "rl:" + ip, now = Date.now();
+    let rl = await this.state.storage.get(rlKey);
+    if (!rl || rl.resetAt <= now) rl = { n: 0, resetAt: now + RL_WINDOW_MS };
+    if (rl.n >= RL_MAX_MINTS) throw bad(429, "slow down");
+    rl.n++;
+    await this.state.storage.put(rlKey, rl);
     const id = crypto.randomUUID();
     await this.state.storage.put("sub:" + id, { endpoint: sub.endpoint, p256dh: s.p256dh, auth: s.auth, createdAt: Date.now() });
     await this.state.storage.put("seq:" + id, 0);
