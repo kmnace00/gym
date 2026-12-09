@@ -9,8 +9,7 @@
       restDuration = Gym.restDuration,
       deloadSets = Gym.deloadSets, deloadLoad = Gym.deloadLoad, deloadActive = Gym.deloadActive,
       Machine = Gym, Stats = Gym, Rest = Gym;
-  /* Split toggle: applySplit() rebuilds DAYS/DAY_KEYS/DAY_LIFTS/DAY_LABEL
-     from payload.split; estimates read ACTIVE set. */
+  /* Split toggle: applySplit() rebuilds the day set from payload.split. */
   var DAY_KEYS = ["fri", "sat", "sun"];
   var DAY_LIFTS = {}, DAY_LABEL = {};
   var DAY_SHORT = { fri: "Fri", sat: "Sat", sun: "Sun", mon: "Mon" };
@@ -92,8 +91,7 @@
     } else info.textContent = "Clock learning: starter values until 3 timed sessions.";
     info.hidden = false;
   }
-  /* resolve a lift id to its current working load (state first, program
-     fallback) — the anchor lookup for starting guesses */
+  /* resolve a lift id to its working load (state first, program fallback) */
   function loadForId(id) {
     for (var d in DAYS) {
       var list = DAYS[d].ex;
@@ -141,9 +139,9 @@
     return Stats.topSet(sets, function (l, r) { return metricFor(e, l, r); });
   }
   /* Bank the whole set array — source for tonnage, PRs, CSV and the nudge. */
-  function bankLift(d, i) {
+  function bankLift(d, i, force) {
     var e = DAYS[d].ex[i], s = st(d, i);
-    if (!s.sets || !s.sets.length || s.done < effSets(e)) return;
+    if (!s.sets || !s.sets.length || (!force && s.done < effSets(e))) return;
     var val = liftValuation(e, s);
     /* the top set is valued exactly like the sets are banked (B6-07/v148):
        a swapped lift's plain external load must not be inverted by the
@@ -493,8 +491,8 @@
   /* per-set history: what the last session actually did, one compact line */
   function renderPrev(su) {
     var el = document.getElementById("prevLine");
-    /* the swap-aware Prev reads the newest entry even when it is a swap —
-       this is NOT the progression read, which filters swaps (B6-06/07) */
+    /* Prev reads the newest entry even when it is a swap (B6-06/07); the
+       suggestion does not */
     var all = Gym.series(payload, cur, idx);
     var newest = all.length ? all[all.length - 1] : null;
     if (newest && newest.swap) {
@@ -1716,6 +1714,8 @@
     if (payload.active && payload.active.day !== cur) { cur = payload.active.day; idx = 0; }
     timerIdle("", "Workout complete — nice work."); // a live rest must not outlive the workout
     if (sInt) pauseSession();
+    /* a partial workout still performed its sets: bank every lift with sets */
+    for (var fi = 0; fi < DAYS[cur].ex.length; fi++) bankLift(cur, fi, true);
     var entry = Gym.finalizeSession(payload);
     commit();
     render(); syncClock();
@@ -1854,8 +1854,7 @@
     var fired = false;
     var done = function () { if (fired) return; fired = true; sheetSettleDone(seq, card, close); };
     var onEnd = function (ev) {
-      /* descendant transitions bubble (e.g. .splitseg-btn background) — only
-         the card's own transform ends the settle */
+      /* descendant transitions bubble; only the card's own transform settles */
       if (ev.target !== card || ev.propertyName !== "transform") return;
       card.removeEventListener("transitionend", onEnd);
       done();

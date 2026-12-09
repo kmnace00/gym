@@ -2137,12 +2137,17 @@ test("summary PR label agrees with a single new PR (U99)", async ({ page }) => {
   const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
   await page.evaluate(({ day, date }) => {
     const state = {}, sets = [0, 1, 2].map(() => ({ load: 100, reps: 6, rir: 2 }));
+    /* the other lifts already own a stronger past best, so today's banked
+       sets are not their PR — without this every lift's first entry counts
+       (finish banks every lift with sets) and the singular label is untested */
+    const hist = { [day + ":0"]: [{ date, load: 100, reps: 6, rir: 2, hitTop: true, setsDone: 3, sets }] };
     Gym.DAYS[day].ex.forEach(function (e, i) {
       state[day + ":" + i] = { done: e.s, load: 100, reps: 6, rir: 2, sets: sets };
+      if (i) hist[day + ":" + i] = [{ date: "2000-01-01", load: 100, reps: 30, rir: 2, hitTop: false, setsDone: 3 }];
     });
     localStorage.clear();
     localStorage.setItem("gym-tool-v2", JSON.stringify({ v:5, cur:day, idx:0, bodyweight:165, state,
-      liftHistory:{ [day+":0"]:[{ date, load:100, reps:6, rir:2, hitTop:true, setsDone:3, sets }] }, sessionLog:[],
+      liftHistory: hist, sessionLog:[],
       active:{ id:"s", date, day, startedAt:null, endedAt:null, accSec:0, runningSince:null, status:"active" } }));
   }, { day, date });
   await page.reload();

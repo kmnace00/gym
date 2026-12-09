@@ -104,7 +104,11 @@ test("the summary reports the day's tonnage and PRs", async ({ page }) => {
   // 7 non-assist lifts × (100 lb × 6 reps × 3 sets = 1800) = 12600, plus
   // the assisted dip at (165 − 100) × 6 × 3 = 1170 → 13770 lb (13.8k).
   await expect(page.locator("#sumVol")).toHaveText("13.8k lb");
-  await expect(page.locator("#sumPrs")).toHaveText("1 new");
+  /* Dec 9: finish banks every lift with sets, so this seeded day (all 8 lifts
+     completed directly in state, bypassing Set Done) now matches real use:
+     every lift has today's entry, and a lift's first entry is a PR exactly as
+     the Progress view counts it. */
+  await expect(page.locator("#sumPrs")).toHaveText("8 new");
   await expect(page.locator("#sumNext")).toContainText("Next");
 });
 
