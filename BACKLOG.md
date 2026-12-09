@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 9 — tests: progression contract edges (test-only)
+
+The mutation pass on `program.js` left four real survivors the suite masked: a top hit inside the last three sessions must not declare a stall, `planFor` must report the keep action (the day message counts it), `deloadLoad` must step strictly below the input when the snapped 90% lands exactly on it (10 @ step 5), and an assisted lift with few prescribed reps still warms at 3. One contract-edge test now kills all four; a fifth survivor (zero load) is equivalent because `stallLoad`'s later `snapped <= 0` guard already returns null. No production code changed (no version bump). Gate: **357 unit**, typecheck clean, **428 e2e**. Commit `90d954b`.
+
 ## Dec 9 — tests: nextLift's forward preference (test-only)
 
 The mutation pass on `rest.js` left one meaningful survivor: when both the next open lift and an earlier open lift exist, `nextLift` must return the next one (2) rather than falling back to the earliest (0). The existing cases only fed equal values, so the fallback path masked it. One assertion now kills it. No production code changed (no version bump). Gate: **356 unit**, typecheck clean, **428 e2e**. Commit `c1169d7`.
