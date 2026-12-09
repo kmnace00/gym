@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 9 — tests: nextLift's forward preference (test-only)
+
+The mutation pass on `rest.js` left one meaningful survivor: when both the next open lift and an earlier open lift exist, `nextLift` must return the next one (2) rather than falling back to the earliest (0). The existing cases only fed equal values, so the fallback path masked it. One assertion now kills it. No production code changed (no version bump). Gate: **356 unit**, typecheck clean, **428 e2e**. Commit `c1169d7`.
+
 ## Dec 9 — tests: the rest controller's silent paths (test-only)
 
 The same mutation pass over `restctl.js`: removing the tick phase guard makes every 200 ms tick at GO re-emit the whole alarm (vibrate/beep/notify/pushCancel), resuming a non-paused rest re-arms the away push, and the elapsed getter's zero clamp is unguarded. Three tests now kill all three; two other survivors are equivalent mutants (`toIdle` already clears pending; extending an idle machine is a no-op). No production code changed (no version bump). Gate: **356 unit**, typecheck clean, **428 e2e**. Commit `91f1c87`.
