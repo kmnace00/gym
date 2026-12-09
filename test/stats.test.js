@@ -620,6 +620,24 @@ test("calibration: fewer than 3 timed sessions stays silent", () => {
   assert.equal(S.calibration(p, P.DAYS, CAL_OPTS), null);
 });
 
+test("calibration: a session whose day left the program does not count toward the threshold (v382)", () => {
+  const base = 1700000000000;
+  /* a Monday session after switching back to 3-day: its day is no longer in
+     DAYS, so it can contribute no samples — it must not pad the count either */
+  const monSession = (at, warm, resid) => {
+    const s = timedSession(at, warm, resid);
+    s.day = "mon";
+    s.lifts = { "mon:0": s.lifts["fri:0"] };
+    return s;
+  };
+  const p = { sessionLog: [
+    monSession(base, 240, 14),
+    monSession(base + 86400000, 300, 20),
+    timedSession(base + 2 * 86400000, 360, 26)
+  ] };
+  assert.equal(S.calibration(p, P.DAYS, CAL_OPTS), null);
+});
+
 test("calibration: clamps hold the learned values sane", () => {
   const base = 1700000000000;
   const p = { sessionLog: [

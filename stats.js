@@ -579,6 +579,9 @@
     var done = log.filter(function (s) { return s && s.status === "complete" && s.lifts && typeof s.startedAt === "number"; });
     done.sort(function (a, b) { return a.startedAt - b.startedAt; });
     var timed = done.filter(function (s) {
+      /* a session whose day left the program (Monday in 3-day mode) can't
+         calibrate it, so it must not count toward the threshold      */
+      if (!DAYS[s.day]) return false;
       for (var k in s.lifts) {
         var sets = (s.lifts[k] || {}).sets || [];
         for (var i = 0; i < sets.length; i++) if (typeof sets[i].t === "number") return true;
@@ -589,7 +592,6 @@
     var warm = [], over = [];
     timed.forEach(function (s) {
       var day = DAYS[s.day];
-      if (!day) return;
       var firstT = null, firstKey = null;
       Object.keys(s.lifts).forEach(function (k) {
         var sets = (s.lifts[k] || {}).sets || [];
