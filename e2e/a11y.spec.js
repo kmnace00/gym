@@ -1000,6 +1000,21 @@ test("print sheet hides the save/failure bar (U149)", async ({ page }) => {
   expect(r.title).not.toBe("none"); // day title must still print
 });
 
+test("print sheet hides an open overlay (the menu)", async ({ page }) => {
+  await page.goto(url);
+  await page.locator("#menuBtn").click();
+  await expect(page.locator("#modal")).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  const r = await page.evaluate(() => ({
+    overlay: getComputedStyle(document.getElementById("modal")).display,
+    card: document.querySelector(".modal-card").getClientRects().length,
+    title: getComputedStyle(document.getElementById("dayTitle")).display
+  }));
+  expect(r.overlay).toBe("none"); // pre-fix: flex — the menu printed over the day sheet
+  expect(r.card).toBe(0); // its card is hidden with the parent
+  expect(r.title).not.toBe("none"); // day title must still print
+});
+
 test("print sheet hides the deload banner (U148)", async ({ page }) => {
   await page.clock.install({ time: new Date("2026-11-25T10:00:00") });
   await page.goto(url);

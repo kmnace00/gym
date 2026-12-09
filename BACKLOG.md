@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 8 — v378: an open overlay no longer prints over the day sheet (print)
+
+The `@media print` hide list covered the day-view chrome and bars but not the full-screen overlays, so printing while the Menu (or the workout summary) was open put the overlay card on the paper alongside `#dayView` (both compute `display:flex`). Fix: `.modal,.summary` join the print hide list; the now-redundant `box-shadow:none` on print rows was dropped to fund the bytes (the print tokens already zero the shadows). Pinned by a new e2e in `a11y.spec.js`: open the menu, emulate print, assert the overlay computes `none`, its card has no boxes, and the day title still prints — **failed pre-fix** (`flex`), passes now. `program.js` untouched. Gate: **345 unit**, typecheck clean, **424 e2e** (both viewports). `gym-v378`, CACHE-HASH `f02225a86d375c8e`.
+
 ## NEEDS_DESIGN — two tabs open: a stale tab can overwrite the other's logged set
 
 Survey round four finding, verified but not built: `persistNow()` (`app.js`) writes the whole in-memory payload via `Gym.save` (`store.js`) with no storage-event or `savedAt` freshness check, so tab B opened before tab A's Set Done overwrites A's set on its next commit (stepper, day switch). A naive storage-event reload is itself dangerous mid-rest or mid-edit (it would discard unsaved UI state), so the reload/merge timing and what counts as "clean" need a design decision before implementation. Phone-only stays the frame: this matters for iOS Safari tabs sharing one origin.

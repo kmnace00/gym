@@ -753,11 +753,11 @@ input{caret-color:var(--accent)}
   }
   html,body{overflow:visible;height:auto}
   .app{height:auto;max-width:none}
-  .menubtn,.pill,.backbtn,.chev,.daycluster,.mini,.timer,.planbtn,.firstrun,.backupbar,.deloadbar,.savebar,#progressSegs{display:none!important}
+  .modal,.summary,.menubtn,.pill,.backbtn,.chev,.daycluster,.mini,.timer,.planbtn,.firstrun,.backupbar,.deloadbar,.savebar,#progressSegs{display:none!important}
   .view{display:none!important}
   #dayView{display:flex!important}
   .liftlist{flex:none}
-  .liftrow{flex:none;min-height:44px;break-inside:avoid;box-shadow:none}
+  .liftrow{flex:none;min-height:44px;break-inside:avoid}
   .dock{margin:0;padding:0;border:0;background:none}
   h1{font-size:22px}
 }
