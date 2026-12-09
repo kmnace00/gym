@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 9 — tests: analytics contract edges (test-only)
+
+The mutation pass on `stats.js` left seven meaningful survivors: assisted tonnage could go negative when help exceeds bodyweight, an explicit non-bw zero-load set was valued as bodyweight work, a negative set load produced negative tonnage, an entry's assist stamp lost to a now-plain exercise, an empty sets array skipped the legacy `setsDone` fallback, `topSet` flipped to the later of two equal-valued sets, and the current training day read "missed". One contract-edge test now kills all seven; the remaining survivors are equivalent mutants in the app's flow (`deltaPct` unused without a prior week, a negative synthesized count loops zero times). No production code changed (no version bump). Gate: **358 unit**, typecheck clean, **428 e2e**. Commit `a7ec03c`.
+
 ## Dec 9 — tests: progression contract edges (test-only)
 
 The mutation pass on `program.js` left four real survivors the suite masked: a top hit inside the last three sessions must not declare a stall, `planFor` must report the keep action (the day message counts it), `deloadLoad` must step strictly below the input when the snapped 90% lands exactly on it (10 @ step 5), and an assisted lift with few prescribed reps still warms at 3. One contract-edge test now kills all four; a fifth survivor (zero load) is equivalent because `stallLoad`'s later `snapped <= 0` guard already returns null. No production code changed (no version bump). Gate: **357 unit**, typecheck clean, **428 e2e**. Commit `90d954b`.
