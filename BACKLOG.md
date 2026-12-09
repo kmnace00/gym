@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## NEEDS_DESIGN — two tabs open: a stale tab can overwrite the other's logged set
+
+Survey round four finding, verified but not built: `persistNow()` (`app.js`) writes the whole in-memory payload via `Gym.save` (`store.js`) with no storage-event or `savedAt` freshness check, so tab B opened before tab A's Set Done overwrites A's set on its next commit (stepper, day switch). A naive storage-event reload is itself dangerous mid-rest or mid-edit (it would discard unsaved UI state), so the reload/merge timing and what counts as "clean" need a design decision before implementation. Phone-only stays the frame: this matters for iOS Safari tabs sharing one origin.
+
 ## Dec 8 — v377: the salvaged-import marker never persists into the payload (export/import round-trip)
 
 `importRaw`/`importMerge` attach `salvaged: {recovered, dropped}` to the returned payload for the confirmation message, but it was an ordinary enumerable field: the app committed it, the next backup exported it, and re-importing that pristine file still reported "Recovered … from a damaged backup". Fix: both sites attach it with `Object.defineProperty` (non-enumerable), so the app can still read it immediately but `JSON.stringify`/export never sees it and nothing downstream carries it. Pinned by a unit test in `store.test.js`: a truncated import reports the marker, then a clean re-import of its own export has none — **failed pre-fix** (`actual: { recovered: 1, dropped: 0 }`), passes now. Precache funded by tightening three comments around this code. `program.js` untouched. Gate: **345 unit**, typecheck clean, **423 e2e** (both viewports). `gym-v377`, CACHE-HASH `57db58376b1f0376`.
