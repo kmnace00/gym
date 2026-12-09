@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 8 — v379: a leading space no longer smuggles a spreadsheet formula through CSV export (security)
+
+`csvCell` checked only the first character for `= + - @ tab CR`, but spreadsheet apps trim leading whitespace before deciding a cell is a formula, so an imported swap name like `" =2+5"` (kept length-only by the import boundary) survived and executed when the exported CSV was opened. Fix: the guard inspects the whitespace-stripped value and apostrophe-prefixes the original cell text. Pinned by a unit test in `stats.test.js` exporting a `" =2+5"` swap value: the cell must be `"' =2+5"` — **failed pre-fix** (emitted verbatim). Precache funded by tightening two comments instead of raising the ceiling. `program.js` untouched. Gate: **347 unit**, typecheck clean, **424 e2e** (both viewports). `gym-v379`, CACHE-HASH `f4baa45bf096192c`.
+
 ## Dec 8 — push fix: a prep retry can no longer replace the GO banner (worker)
 
 The alarm retried a failed prep row 5 s out with no sibling check. If GO was delivered first (or the schedule was cancelled), the retry still went out later under the same phone tag (`gym-rest`) and replaced the "Rest done — GO" banner with the stale "Rest almost done" one. Fix (`worker/src/worker.js`): a due prep row with no GO sibling is dropped at send time (a prep only exists beside its GO; without one it is a leftover retry), and the retry re-put path is unchanged. Pinned in `test/worker-push.test.js` against the DO shim: prep 500s while GO is not yet due, GO is delivered, then the retry comes due and must send nothing and be deleted — **failed pre-fix** (a second banner was sent). Worker-only: client and precached assets untouched, no `GYM_VERSION` bump (same as the Dec 6 push fix). Not deployed by this commit (`worker/README.md`). `program.js` untouched. Gate: **346 unit**, typecheck clean, **424 e2e** (both viewports).

@@ -658,6 +658,19 @@ test("legacy bodyweight entries on a now-assisted lift keep their bodyweight val
   assert.equal(S.personalRecords(unstamped, DAYS, P.progressMetric)[0].metric, 174);
 });
 
+test("CSV cells with leading whitespace before a formula char are neutralized (v379)", () => {
+  const DAYS = { fri: { ex: [{ id: "x", n: "Squat" }] } };
+  const payload = {
+    liftHistory: {
+      "fri:0": [{ date: "2026-11-01", load: 50, reps: 6, rir: 2, setsDone: 1, swap: " =2+5" }]
+    }
+  };
+  const csv = S.toCsv(payload, DAYS);
+  const cell = csv.split("\n")[1].split(",")[2];
+  assert.ok(cell.startsWith("'"), "a whitespace-led formula is prefixed: got " + cell);
+  assert.equal(cell, "' =2+5", "the original text is preserved behind the apostrophe");
+});
+
 /* ── v135/v136 Apple Health gateway was removed in v137: Health cannot store
    sets/reps/weight or volume, and the Watch already writes the strength-training
    workout. No appleHealthText helper, no tests. */

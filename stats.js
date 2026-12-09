@@ -108,8 +108,7 @@
   }
 
   /**
-   * Valuation flags: an entry's own stamps win over the exercise's current
-   * ones (a bodyweight-era entry on a now-assisted lift stays bodyweight).
+   * An entry's own valuation stamps win over the exercise's current ones.
    * @param {any} e @param {any} ex
    * @returns {{bw:boolean, assist:boolean}}
    */
@@ -381,8 +380,8 @@
   /* ── CSV export (portability) ──────────────────────────────────────────── */
   function csvCell(v) {
     var s = v == null ? "" : String(v);
-    /* formula injection guard: a backup is untrusted input opened in a sheet */
-    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    /* formula injection guard: a leading space still parses as a formula */
+    if (/^[=+\-@\t\r]/.test(s.replace(/^\s+/, ""))) s = "'" + s;
     return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
   /**
