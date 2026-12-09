@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 9 — e2e: the full Monday 4-day workout journey (test-only)
+
+The split spec covered toggling and data routing but never completed a session on the fourth day, so the Monday path (`todayDay`/`actualDay` `"4"`, the `mon` week tab, `finalizeSession`'s day stamp, session coverage, heatmap and Progress) had no regression guard. The new test pins the clock to a Monday, seeds a live 4-day Monday session, logs the first lift's sets through the real rest/skip flow, finishes partial, and asserts the summary title/sets, the saved active day plus the `sessionLog` entry (day `mon`, date `2026-12-07`), and Progress `pDays` 0/4 / heat 1/32. No production code changed (no version bump). Gate: **350 unit**, typecheck clean, **428 e2e**. Commit `4866cf7`.
+
 ## Dec 9 — v382: clock learning no longer counts sessions it can't learn from (calibration)
 
 `Stats.calibration` engages at 3+ timed sessions, but its `timed` filter only required a per-set timestamp while the per-session math skipped sessions whose day is not in the active program (`if (!day) return`). A Monday session survives switching back to 3-day (`validDay` keeps `"mon"`), so the menu could say "Clock learning (from 3 timed sessions)" while the medians came from one. Fix (`stats.js`): day validity moves into the filter (invalid-day sessions neither contribute nor count toward the threshold), and the now-guaranteed guard is removed. Pinned in `test/stats.test.js`: two Monday sessions + one Friday timed session against the 3-day program must return null — **failed pre-fix** (`{sessions:3, warmupSec:360, overheadSec:26}`). `program.js` untouched. Gate: **350 unit**, typecheck clean, **426 e2e** (both viewports). `gym-v382`, CACHE-HASH `63e1ba24fde909ad`. Commit `810b798`.
