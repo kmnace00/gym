@@ -1718,3 +1718,28 @@ test("normalize keeps a valid deloadSince and rejects junk", () => {
   const absent = S.migrate(JSON.stringify({ v: 5, state: {} }));
   assert.equal(absent.deloadSince, null, "additive field defaults to null");
 });
+
+test("corrupt and future bytes stay downloadable when the copy write fails (v376)", () => {
+  /* quota-full is exactly when the user most needs the original bytes: the
+     quarantine/future write failing must not make the download empty.     */
+  const realSet = global.localStorage.setItem;
+  global.localStorage.setItem = (k, v) => {
+    if (k === "gym-tool-v2-corrupt" || k === "gym-tool-v2-future") throw new Error("QuotaExceededError");
+    return realSet(k, v);
+  };
+  try {
+    const corrupt = '{"v":5,"liftHistory":{"fri:0":[{"date":"2026-11-01",';
+    global.localStorage.setItem("gym-tool-v2", corrupt);
+    S.load();
+    assert.equal(S.lastLoadError().kind, "corrupt");
+    assert.equal(S.quarantineRaw(), corrupt, "the original bytes are still served from memory");
+
+    const future = JSON.stringify({ v: 99, liftHistory: {} });
+    global.localStorage.setItem("gym-tool-v2", future);
+    S.load();
+    assert.equal(S.lastLoadError().kind, "future");
+    assert.equal(S.futureRaw(), future, "the newer-version bytes are still served from memory");
+  } finally {
+    global.localStorage.setItem = realSet;
+  }
+});

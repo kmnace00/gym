@@ -617,7 +617,7 @@
     var m = migrate(raw);
     if (!m) {
       /* never overwrite bytes we failed to parse: keep a copy for recovery */
-      write(QUARANTINE, raw);
+      quarantineMem = write(QUARANTINE, raw) ? null : raw;
       var s = salvage(raw);
       if (s.recovered > 0) {
         var saved = emptyPayload();
@@ -631,7 +631,7 @@
       return emptyPayload();
     }
     if (m.__future) {
-      write(STORE + "-future", raw);
+      futureMem = write(STORE + "-future", raw) ? null : raw;
       loadError = { kind: "future" };
       return emptyPayload();
     }
@@ -662,10 +662,12 @@
     if (typeof s.at !== "number" || !isFinite(s.at) || isNaN(new Date(s.at).getTime())) s.at = 0;
     return s;
   }
+  /* v376: a failed quarantine/future write (quota) keeps the bytes here. */
+  var quarantineMem = null, futureMem = null;
   /** The raw bytes quarantined by the last failed load, or null. */
-  function quarantineRaw() { return read(QUARANTINE); }
+  function quarantineRaw() { return read(QUARANTINE) || quarantineMem; }
   /** The raw bytes of the newer-version payload preserved by load(), or null. */
-  function futureRaw() { return read(STORE + "-future"); }
+  function futureRaw() { return read(STORE + "-future") || futureMem; }
 
   /** Serialize a payload for export. */
   function exportPayload(p) { return JSON.stringify(p); }
@@ -1085,10 +1087,9 @@
     return p;
   }
 
-  /* true when the trailing history snapshot mirrors the lift's current sets —
-     i.e. this session banked them. The date fast-path demands an own entry;
-     a signed foreign entry is never banked here (its exact sets could be a
-     deload-toggled coincidence, v366); unsigned legacy keeps the heuristic. */
+  /* true when the trailing entry mirrors the lift's current sets (this
+     session banked them). A signed foreign entry is never banked here (v366);
+     unsigned legacy keeps the sets heuristic. */
   function bankedSnapshot(arr, rec, p) {
     if (!arr || !arr.length || !rec) return false;
     var e = arr[arr.length - 1];
