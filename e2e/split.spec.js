@@ -175,6 +175,52 @@ for (const size of sizes) {
       expect(errors).toEqual([]);
     });
 
+    test("a full Monday workout in 4-day mode banks under Monday and shows in Progress (journey)", async ({ page }) => {
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(String(e)));
+      await page.clock.install({ time: new Date("2026-12-07T10:00:00") }); // Monday
+      await page.goto(url);
+      await page.evaluate(() => {
+        const now = Date.parse("2026-12-07T10:00:00");
+        localStorage.setItem("gym-tool-v2", JSON.stringify({
+          v: 5, cur: "mon", idx: 0, split: "4", state: {}, liftHistory: {},
+          active: { id: "ses_mon", date: "2026-12-07", day: "mon", startedAt: now, endedAt: null, accSec: 0, runningSince: now, status: "active" }
+        }));
+      });
+      await page.reload();
+      await expect(page.locator(".daytab")).toHaveCount(4);
+      await expect(page.locator(".daytab.today")).toHaveAttribute("data-day", "mon");
+      await expect(page.locator("#dayTitle")).toContainText("Lower B · Hinge + Glutes");
+
+      /* log the first lift fully, ending each rest immediately */
+      await page.locator(".liftrow").first().click();
+      const target = parseInt(/of (\d+)/.exec(await page.locator("#setCount").textContent())[1], 10);
+      for (let i = 0; i < target; i++) {
+        await page.locator("#doneBtn").click();
+        await page.clock.runFor(400);
+        await page.locator("#skipRest").click();
+        await page.clock.runFor(400);
+      }
+      await page.locator("#backBtn").click();
+      await page.locator("#finishBtn").click();
+      await expect(page.locator("#sumTitle")).toContainText("Mon — partial, 1 of 6 lifts");
+      await expect(page.locator("#sumSets")).toHaveText(String(target));
+      await page.locator("#sumDone").click();
+
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+      expect(saved.active.day).toBe("mon");
+      expect(saved.active.status).toBe("complete");
+      const last = saved.sessionLog[saved.sessionLog.length - 1];
+      expect(last.day).toBe("mon");
+      expect(last.date).toBe("2026-12-07");
+
+      /* Progress knows about it: one training day lit in the 8-week window */
+      await page.locator("#progressBtn").click();
+      await expect(page.locator("#pDays")).toHaveText("0/4");
+      await expect(page.locator("#pHeatCount")).toHaveText("1/32");
+      expect(errors).toEqual([]);
+    });
+
     test("restoring a snapshot that changes the split repaints the split control at once (v369)", async ({ page }) => {
       const errors = [];
       page.on("pageerror", (e) => errors.push(String(e)));
