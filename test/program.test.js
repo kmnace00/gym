@@ -498,3 +498,17 @@ test("firstOpenLift is unchanged without a target callback", () => {
   /* an explicit target callback is what a deload week passes in */
   assert.equal(P.firstOpenLift("fri", state, 0, (e) => P.deloadSets(e)), 1);
 });
+
+/* Mutation pass (v383): contract edges the existing cases masked. */
+test("contract edges: stall needs a real load and no top hit; plan stays keep; deload is strictly lighter", () => {
+  const miss = (load) => ({ load, reps: 5, rir: 1, hitTop: false });
+  assert.equal(P.stallLoad({ step: 5 }, [miss(100), miss(100), miss(100)]).load, 90);
+  assert.equal(P.stallLoad({ step: 5 }, [miss(100), { load: 100, reps: 8, rir: 2, hitTop: true }, miss(100)]), null);
+  assert.equal(P.stallLoad({ step: 5 }, [miss(0), miss(0), miss(0)]), null);
+  const e = { top: 6, rir: 2, step: 5 };
+  assert.deepEqual(P.planFor(e, [{ load: 100, reps: 6, rir: 2 }, { load: 100, reps: 6, rir: 2 }]), { load: 100, action: "keep" });
+  /* snapped 90% can land exactly on the input (10 → 9 → 10): the guard must step below */
+  assert.equal(P.deloadLoad({ step: 5 }, 10), 5);
+  /* a short-rep assisted lift still warms at 3 reps, never 2 */
+  assert.deepEqual(P.rampFor({ assist: true, r: 4, step: 2.5 }, 45, false), { kind: "warm", secs: 40, steps: [{ load: 67.5, reps: 3 }] });
+});
