@@ -44,9 +44,11 @@ API — check it matches the deployed Pages origin (the default assumes
 
 ```sh
 npx wrangler dev                   # serves http://127.0.0.1:8787
-# in another terminal — subscribe with any shaped subscription:
+# in another terminal — subscribe with a shaped subscription. p256dh must be a
+# real 65-byte P-256 public key (0x04 + 64 bytes); zeros are rejected ("keys"):
+P256DH=$(node -e 'console.log(require("crypto").createECDH("prime256v1").generateKeys().toString("base64url"))')
 curl -s localhost:8787/api/subscribe -H 'Content-Type: application/json' \
-  -d '{"subscription":{"endpoint":"https://fcm.googleapis.com/x","keys":{"p256dh":"'"$(head -c65 /dev/zero | base64)"'","auth":"AAAAAAAAAAAAAAAAAAAAAA"}}}'
+  -d '{"subscription":{"endpoint":"https://fcm.googleapis.com/x","keys":{"p256dh":"'"$P256DH"'","auth":"AAAAAAAAAAAAAAAAAAAAAA"}}}'
 ```
 
 The unit tests in `test/worker-push.test.js` (repo root, `npm run check`)
