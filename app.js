@@ -22,6 +22,19 @@
     DAY_LIFTS = {}; DAY_LABEL = {};
     DAY_KEYS.forEach(function (d) { DAY_LIFTS[d] = DAYS[d].ex.length; DAY_LABEL[d] = DAY_SHORT[d]; });
   }
+  /* active.day must be a day of the active program set: validDay keeps "mon"
+     after switching back to 3-day, but every read indexes DAYS[day] directly.
+     Re-home the session to the new day holding most of its logged lifts. */
+  function rehomeSessionDay() {
+    if (!payload || !payload.active || DAYS[payload.active.day]) return;
+    var best = "", bestN = 0, d, i, n, rec;
+    for (d in DAYS) if (Object.prototype.hasOwnProperty.call(DAYS, d)) {
+      n = 0;
+      for (i = 0; i < DAYS[d].ex.length; i++) { rec = payload.state && payload.state[d + ":" + i]; if (rec && (rec.done || 0) > 0) n++; }
+      if (n > bestN) { bestN = n; best = d; }
+    }
+    payload.active.day = best || Gym.todayDay(splitMode());
+  }
   function dayMins(d, cal) { return Gym.dayMins(d, cal, DAYS); }
   function dayMinsLeft(d, state, cal) { return Gym.dayMinsLeft(d, state, cal, DAYS); }
   function firstOpenLift(d, state, from, target) { return Gym.firstOpenLift(d, state, from, target, DAYS); }
@@ -214,8 +227,7 @@
     saveDirty = false;
     syncSaveBar();
   }
-  /* flush only when there is something to lose — a clean page must never
-     overwrite data that changed outside its in-memory copy (e.g. a restore). */
+  /* flush only when there is something to lose: a clean page must not overwrite data changed outside its copy. */
   function flushSave() { if (saveDirty || saveTimer) persistNow(); }
   function scheduleSave() {
     saveDirty = true;
@@ -346,8 +358,7 @@
     return daysBetween(anchor, today) >= 35 && !loggedThisWeek(today);
   }
 
-  /* N24: header day tabs with weekStatus dots; switchDay keeps chevron
-     semantics (incl. mid-edit reset, B5-05). A11y gets one week sentence. */
+  /* N24: header day tabs with weekStatus dots; switchDay keeps chevron semantics (B5-05). */
   var WEEK_STATE_WORD = { done: "done", today: "today", partial: "partly logged", missed: "missed", upcoming: "upcoming" };
   function renderDayWeek() {
     var wk = Stats.weekStatus(payload, Gym.dateKey(), DAY_LIFTS, DAY_KEYS);
@@ -369,8 +380,7 @@
       var spoken = wk.map(function (w) {
         return DAY_LABEL[w.day] + " " + (WEEK_STATE_WORD[w.state] || w.state);
       }).join(", ");
-      /* N41: mirror the on-screen summary — once any set of the day is logged,
-         the spoken estimate switches from the full-day plan to time left. */
+      /* N41: the spoken estimate mirrors the on-screen summary (time left once a set is logged). */
       var list = DAYS[cur].ex, dDone = 0, di;
       for (di = 0; di < list.length; di++) dDone += Math.min(st(cur, di).done, effSets(list[di]));
       sr.textContent = "This week: " + spoken + ". Viewing " + DAY_LABEL[cur] +
@@ -525,8 +535,7 @@
        hide the line (Prev above is still shown). */
     if (curSt().swapAlt) { line.hidden = true; applyBtn.hidden = true; return; }
     if (!su.last) { line.hidden = true; applyBtn.hidden = true; return; }
-    /* B6-09: while a deload week runs, the suggestion is planFor's load taken
-       10% lighter (snapped to the step), and the line says why. */
+    /* B6-09: in a deload week the suggestion is planFor's load 10% lighter, and the line says why. */
     if (deloadActive(payload)) {
       var dp = planFor(ex(), pri);
       if (dp && typeof dp.load === "number" && (dp.load > 0 || ex().assist)) {
@@ -562,8 +571,7 @@
     line.hidden = false;
   }
   function renderSpark() {
-    /* filter first, window second (as priorEntries does): windowing raw
-       history first lets swapped/deload sessions eat the trend window.    */
+    /* filter first, window second (as priorEntries): swaps/deloads must not eat the trend window. */
     var entries = Gym.series(payload, cur, idx).filter(progressionEntry).slice(-12); // the original lift's trend
     var wrap = document.getElementById("sparkWrap"), svg = document.getElementById("sparkline");
     var toggle = document.getElementById("trendToggle");
@@ -752,8 +760,7 @@
     document.getElementById("exCue").style.display = sw ? "none" : "";
     document.getElementById("tempoLine").style.display = ""; // the cue is the same for every lift
 
-    /* N2: per-side lifts — both sides are one set, then the full rest. The
-       line says so outright; the cue alone ("Per leg.") never settled it. */
+    /* N2: per-side lifts say outright that both sides are one set, then the full rest. */
     var perLine = document.getElementById("perLine");
     if (perLine) {
       var perSide = !sw && e.per === "side";
@@ -935,8 +942,8 @@
     if (appEl.classList.contains("resting")) renderRestView(restCtl.view());
   }
 
-  /* ── rest timer (timestamp-based: honest even if the phone sleeps) ─────── */
-  /* restctl orchestrates; shell paints. rInt ticks 200 ms; rArmT arms finish. */
+  /* ── rest timer (timestamp-based: honest if the phone sleeps) ── */
+  /* restctl orchestrates; shell paints. */
   var rInt = null, rArmT = null, restPrepIdx = -1;
 
   function resetPauseUi() { timerBar.classList.remove("paused"); pauseBtn.textContent = "Pause"; }
@@ -1048,9 +1055,7 @@
     else { timerBar.classList.remove("paused"); pauseBtn.textContent = "Pause"; }
     restClock.textContent = fmt(v.secs);
     restClock.setAttribute("aria-label", v.phase === "paused" ? "Rest paused — " + fmt(v.secs) + " remaining" : "Rest time remaining");
-    // v349: fractional width — whole-% steps made the bar jump ~1% at a
-    // time on long rests; the .25s CSS transition can only smooth what
-    // it is given, and the 200 ms tick supplies plenty of steps.
+    // v349: fractional width feeds the .25s CSS transition fine steps.
     restBarFill.style.width = (v.progress * 100).toFixed(2) + "%";
     restNext.textContent = v.nextText;
     setRestElapsed(v.elapsedSec);
@@ -1327,8 +1332,7 @@
   var MAX_LOAD = 2000, MAX_REPS = 999;
   function clampLoad(v) { return Math.min(MAX_LOAD, Math.max(0, v)); }
   function clampReps(v) { return Math.min(MAX_REPS, Math.max(1, v)); }
-  /* Steppers target any lift: the lift view edits the current one, rest prep
-     its target (B5-02: the next lift once the current one is complete). */
+  /* Steppers target any lift: the lift view the current one, rest prep its target (B5-02). */
   function stepLoad(d, tIdx) {
     if (tIdx === undefined || tIdx < 0) tIdx = idx;
     var s = st(cur, tIdx), e = DAYS[cur].ex[tIdx];
@@ -1465,8 +1469,7 @@
   /* ── set done ──────────────────────────────────────────────────────────── */
   document.getElementById("doneBtn").onclick = function () {
     var e = ex(), s = curSt();
-    /* Day-switch guard (v159): one active session keyed by `cur` but dated by
-       active.date — logging on another day mis-dates the entry; before edits. */
+    /* Day-switch guard (v159): the session is dated by active.date, so logging on another day mis-dates it. */
     var actDay = payload.active && payload.active.day;
     if (actDay && actDay !== cur) {
       hintText = "This is " + (DAY_LABEL[cur] || "another day") + "'s lift, but the session is " +
@@ -1599,8 +1602,7 @@
     if ((s.sets || []).length > 0) return;
     stashSwapLoad(s);
     s.swapAlt = name;
-    /* the alternate's own load: today's memory first, then its last banked
-       session in history, else 0 (step it up, like a fresh swap always did) */
+    /* the alternate's own load: today's memory, then its last banked session, else 0 */
     var mem = s.swapLoads && typeof s.swapLoads[name] === "number" ? s.swapLoads[name] : null;
     var seed = mem !== null ? mem : lastSwapLoad(name);
     s.swapLoad = seed !== null ? seed : 0;
@@ -1670,15 +1672,13 @@
     var list = DAYS[cur].ex, sets = 0, vol = 0, i;
     for (i = 0; i < list.length; i++) {
       var s = st(cur, i);
-      /* value live sets in place like bankLift/stats so extra-set sessions match
-         CSV; a dormant lift contributes 0. Full reasoning: BACKLOG (volumes). */
+      /* value live sets like bankLift/stats so the summary matches CSV; a dormant lift contributes 0 (BACKLOG: volumes). */
       sets += s.done;
       var val = liftValuation(list[i], s);
       vol += Stats.entryVolume({ sets: s.sets || [], load: s.load, reps: s.reps, setsDone: s.done || 0, bw: val.bw, assist: val.assist }, payload.bodyweight);
     }
     vol = Math.round(vol);
-    /* the session's own date, not the wall clock: a workout that started
-       before midnight banks its PRs on the day it began (B3-11).          */
+    /* the session's own date, not the wall clock: a pre-midnight workout banks on its start day (B3-11). */
     var sessionDay = Gym.sessionDate(payload);
     var prs = Stats.personalRecords(payload, DAYS, progressMetric).filter(function (p) { return p.date === sessionDay; }).length;
     var dur = entry && typeof entry.durationSec === "number" ? entry.durationSec : Gym.sessionElapsedSec(payload);
@@ -1771,8 +1771,7 @@
     var left = idx;
     cancelPendingAdvance();
     resetEdit(); view = "day"; commit(); render();
-    /* focus back to the row the user just left — otherwise Tab restarts from
-       the top of the document (the element they were on is now hidden).     */
+    /* focus back to the row the user left, or Tab restarts from the top of the document. */
     var row = liftList.querySelector('.liftrow[data-i="' + left + '"]');
     if (row) row.focus();
   }
@@ -2079,8 +2078,7 @@
   /* Import is a plain button so the keyboard can reach the recovery path;
      it clicks the hidden file input. */
   document.getElementById("importBtn").onclick = function () { document.getElementById("importFile").click(); };
-  /* Import size guard (B3-17): reject oversized files before reading them,
-     so a multi-MB "backup" can never freeze the tab in readAsText/JSON.parse. */
+  /* Import size guard (B3-17): reject before reading, so a multi-MB file can't freeze the tab. */
   var MAX_IMPORT_SIZE = 5000000; // 5 MB
   function rejectOversized(ev) {
     setMsg("File too large — backups must be under 5 MB");
@@ -2102,6 +2100,7 @@
         var snapOk = Gym.snapshot(payload, "pre-restore");
         payload = restored;
         Gym.rollSession(payload, Gym.todayDay(splitMode()));
+        rehomeSessionDay();
         cur = payload.cur; idx = payload.idx;
         if (!DAYS[cur]) cur = "fri";
         if (idx >= DAYS[cur].ex.length) idx = 0;
@@ -2248,8 +2247,7 @@
         });
       };
       return post().then(function (r) {
-        /* 404 = the Worker dropped our subscription (410 upstream, e.g. the
-           app was uninstalled) — stop pretending the toggle still works   */
+        /* 404 = the Worker dropped our subscription (410 upstream) — stop pretending the toggle works */
         if (r.status === 404) {
           clearPushRec();
           /* silent when the user just switched off (its own cancel 404s) —
@@ -2464,6 +2462,7 @@
     payload.split = mode;
     applySplit();
     payload = Gym.reconcile(payload, DAYS);
+    rehomeSessionDay();
     if (!DAYS[cur]) cur = Gym.todayDay(splitMode());
     if (idx >= DAYS[cur].ex.length || idx < 0) idx = 0;
     var open = firstOpen(0);
@@ -2499,6 +2498,7 @@
     applySplit(restored);
     payload = Gym.reconcile(restored, DAYS);
     Gym.rollSession(payload, Gym.todayDay(splitMode()));
+    rehomeSessionDay();
     cur = payload.cur; idx = payload.idx;
     if (!DAYS[cur]) cur = payload.active && payload.active.day ? payload.active.day : "fri";
     if (idx >= DAYS[cur].ex.length || idx < 0) idx = 0;
@@ -2560,6 +2560,7 @@
   if (loadErr && (loadErr.kind === "corrupt" || loadErr.kind === "future" || loadErr.kind === "salvaged")) dataWarn = loadErr.kind;
   /* a session from an earlier date is banked; today starts fresh but keeps loads */
   Gym.rollSession(payload, Gym.todayDay(splitMode()));
+  rehomeSessionDay();
   cur = payload.cur; idx = payload.idx;
   if (!DAYS[cur]) cur = payload.active && payload.active.day ? payload.active.day : "fri";
   if (idx >= DAYS[cur].ex.length || idx < 0) idx = 0;

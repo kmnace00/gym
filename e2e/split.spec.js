@@ -137,6 +137,44 @@ for (const size of sizes) {
       expect(errors).toEqual([]);
     });
 
+    test("a live Monday session survives switching back to 3-day without crashing (v381)", async ({ page }) => {
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(String(e)));
+      await page.goto(url);
+      await page.evaluate(() => {
+        const d = new Date();
+        const today = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        localStorage.setItem("gym-tool-v2", JSON.stringify({
+          v: 5, cur: "mon", idx: 0, split: "4",
+          state: { "mon:0": { done: 1, load: 180, reps: 8, rir: 2, topHits: 0, lastRir: 2, sets: [{ load: 180, reps: 8, rir: 2 }], exId: "sun-leg-press" } },
+          liftHistory: {},
+          active: { id: "ses_mon", date: today, day: "mon", startedAt: Date.now(), endedAt: null, accSec: 60, runningSince: null, status: "active" }
+        }));
+      });
+      await page.reload();
+      await expect(page.locator(".daytab")).toHaveCount(4);
+      await page.locator("#menuBtn").click();
+      await page.locator("#split3Btn").click();
+      await page.locator("#modalClose").click();
+      await expect(page.locator(".daytab")).toHaveCount(3);
+      /* the session day is re-homed into the 3-day program (leg press → Sunday) */
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+      expect(saved.active.day).toBe("sun");
+      /* and the next boot renders the same payload clean (pre-fix: throw forever) */
+      await page.reload();
+      await expect(page.locator(".daytab")).toHaveCount(3);
+      /* the same broken state found at BOOT (a payload saved by the pre-fix
+         build) self-heals through the boot call site too */
+      await page.evaluate(() => {
+        const p = JSON.parse(localStorage.getItem("gym-tool-v2"));
+        p.active.day = "mon";
+        localStorage.setItem("gym-tool-v2", JSON.stringify(p));
+      });
+      await page.reload();
+      await expect(page.locator(".daytab")).toHaveCount(3);
+      expect(errors).toEqual([]);
+    });
+
     test("restoring a snapshot that changes the split repaints the split control at once (v369)", async ({ page }) => {
       const errors = [];
       page.on("pageerror", (e) => errors.push(String(e)));
