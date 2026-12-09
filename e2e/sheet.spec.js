@@ -25,13 +25,18 @@ async function openMenu(page) {
 }
 
 /* pointer path from an element's centre: down, then moves to +dy — one
-   pointermove per step, so release velocity is real */
-async function dragDown(page, locator, dy, steps) {
+   pointermove per step, so release velocity is real. `stepDelayMs` spaces the
+   moves so a deliberately "slow" drag stays slow under parallel load (rapid
+   CDP delivery reads as a flick to the velocity estimator). */
+async function dragDown(page, locator, dy, steps, stepDelayMs) {
   const box = await locator.boundingBox();
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  for (let i = 1; i <= steps; i++) await page.mouse.move(x, y + (dy * i) / steps);
+  for (let i = 1; i <= steps; i++) {
+    if (stepDelayMs) await page.waitForTimeout(stepDelayMs);
+    await page.mouse.move(x, y + (dy * i) / steps);
+  }
   await page.mouse.up();
 }
 
@@ -68,7 +73,7 @@ test("a short slow drag snaps back and keeps the menu open (U153)", async ({ pag
   await page.goto(url);
   await openMenu(page);
 
-  await dragDown(page, page.locator(".grabber"), 40, 6); // under both thresholds
+  await dragDown(page, page.locator(".grabber"), 40, 6, 60); // under both thresholds, slowly
 
   await expect(page.locator("#modal")).toBeVisible();
   const card = page.locator(".modal-card");
