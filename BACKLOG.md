@@ -113,6 +113,14 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 9 — e2e: the short slow drag is actually slow (test-only flake)
+
+U153 drags 40 px and expects a snap-back, but `page.mouse` moves are CDP round-trips: under parallel load they can land milliseconds apart and the sheet's velocity estimator reads a flick (>600 px/s), dismissing the sheet; the test then hung 30 s clicking the hidden `#modalClose` (reproduced 1/20 at `--workers=8` after failing one full-suite run). `dragDown` gains an optional per-move delay and U153 spaces its moves 60 ms, so the release velocity is genuinely low. 20/20 under the same stress; no production code changed (no version bump). Gate: **359 unit**, typecheck clean, **428 e2e**. Commit `ede1fbf`.
+
+## Dec 9 — tests: persistence contract edges (test-only)
+
+The mutation pass on `store.js` left four meaningful survivors: `validDate` accepted a date with trailing junk (`/^.../` without `$`), merge-on-import kept the shorter of two copies of the same session, `reconcile` left a retired lift's record on the day:index key the new lift now occupies (the N20 ghost-read class), and backup age could report negative for a future `lastBackup`. One contract-edge test now kills all four; the two remaining survivors are equivalent (the month round-trip is redundant given the year+day checks). No production code changed (no version bump). Gate: **359 unit**, typecheck clean; that e2e run was 427 passed plus the U153 flake fixed above, **428** after. Commit `ec20007`.
+
 ## Dec 9 — tests: analytics contract edges (test-only)
 
 The mutation pass on `stats.js` left seven meaningful survivors: assisted tonnage could go negative when help exceeds bodyweight, an explicit non-bw zero-load set was valued as bodyweight work, a negative set load produced negative tonnage, an entry's assist stamp lost to a now-plain exercise, an empty sets array skipped the legacy `setsDone` fallback, `topSet` flipped to the later of two equal-valued sets, and the current training day read "missed". One contract-edge test now kills all seven; the remaining survivors are equivalent mutants in the app's flow (`deltaPct` unused without a prior week, a negative synthesized count loops zero times). No production code changed (no version bump). Gate: **358 unit**, typecheck clean, **428 e2e**. Commit `a7ec03c`.
