@@ -683,10 +683,8 @@
   }
 
   /** Parse a backup raw string and save it; throws when it is not valid.
-      B5-06: bytes that fail to migrate are salvaged exactly as load()
-      salvages them at boot — the "dead end" file becomes a partial restore,
-      not a rejection. Returns the payload, plus a
-      `salvaged: {recovered, dropped}` marker when that happened.          */
+      B5-06: bytes that fail to migrate are salvaged exactly as load() does
+      at boot. Returns the payload, plus a `salvaged` marker when it did.  */
   function importRaw(raw) {
     checkImportSize(raw);
     var m = migrate(raw);
@@ -699,7 +697,7 @@
         saved.sessionLog = s.sessionLog;
         saved = normalize(saved);
         save(saved);
-        saved.salvaged = { recovered: s.recovered, dropped: s.dropped };
+        Object.defineProperty(saved, "salvaged", { value: { recovered: s.recovered, dropped: s.dropped }, configurable: true }); // ephemeral (v377)
         return saved;
       }
       throw new Error("Not a valid Gym backup");
@@ -992,8 +990,8 @@
   }
 
   /** Merge a backup into the current payload (never discards current data).
-      B5-06: unparseable bytes are salvaged like importRaw; the recovered
-      entries merge into the base, and the result carries a `salvaged` marker. */
+      B5-06: unparseable bytes salvage like importRaw; the result carries a
+      `salvaged` marker.                                                  */
   function importMerge(base, raw, stats) {
     checkImportSize(raw);
     var m = migrate(raw);
@@ -1007,7 +1005,7 @@
         salvaged = normalize(salvaged);
         var mergedSalv = mergePayload(base, salvaged, stats);
         save(mergedSalv);
-        mergedSalv.salvaged = { recovered: s.recovered, dropped: s.dropped };
+        Object.defineProperty(mergedSalv, "salvaged", { value: { recovered: s.recovered, dropped: s.dropped }, configurable: true });
         return mergedSalv;
       }
       throw new Error("Not a valid Gym backup");

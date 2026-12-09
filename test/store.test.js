@@ -1719,6 +1719,13 @@ test("normalize keeps a valid deloadSince and rejects junk", () => {
   assert.equal(absent.deloadSince, null, "additive field defaults to null");
 });
 
+test("the salvaged marker is ephemeral: a clean re-import carries none (v377)", () => {
+  const raw = '{"v":4,"cur":"fri","idx":0,"state":{},"liftHistory":{"fri:0":[{"date":"2026-11-01","load":50,"reps":6}]},"x":';
+  const p = S.importRaw(raw);
+  assert.ok(p.salvaged, "the import reports what it recovered");
+  assert.equal(S.importRaw(S.exportPayload(p)).salvaged, undefined, "a clean export carries no marker");
+});
+
 test("corrupt and future bytes stay downloadable when the copy write fails (v376)", () => {
   /* quota-full is exactly when the user most needs the original bytes: the
      quarantine/future write failing must not make the download empty.     */

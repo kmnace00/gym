@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 8 — v377: the salvaged-import marker never persists into the payload (export/import round-trip)
+
+`importRaw`/`importMerge` attach `salvaged: {recovered, dropped}` to the returned payload for the confirmation message, but it was an ordinary enumerable field: the app committed it, the next backup exported it, and re-importing that pristine file still reported "Recovered … from a damaged backup". Fix: both sites attach it with `Object.defineProperty` (non-enumerable), so the app can still read it immediately but `JSON.stringify`/export never sees it and nothing downstream carries it. Pinned by a unit test in `store.test.js`: a truncated import reports the marker, then a clean re-import of its own export has none — **failed pre-fix** (`actual: { recovered: 1, dropped: 0 }`), passes now. Precache funded by tightening three comments around this code. `program.js` untouched. Gate: **345 unit**, typecheck clean, **423 e2e** (both viewports). `gym-v377`, CACHE-HASH `57db58376b1f0376`.
+
 ## Dec 8 — v376: corrupt/future bytes stay downloadable even when the copy can't be written (quota)
 
 `load()` quarantines unparseable bytes and preserves newer-version payloads, but ignored `write()` returning false. With storage full (the exact moment a user most needs the original bytes) the copy never landed, so `quarantineRaw()`/`futureRaw()` returned null and the save bar offered a download of an empty file. Fix: the raw bytes are kept in module memory when the write fails, and the getters serve `read(...) || memory`; a later successful write clears the memory. Pinned by a unit test that makes `setItem` throw only for the quarantine/future keys, loads a corrupt and a v99 payload, and asserts both raws come back intact — **failed pre-fix** (`actual: null`), passes now. Precache funded by condensing two comments whose reasoning is recorded here and in v365/v366. `program.js` untouched. Gate: **344 unit**, typecheck clean, **423 e2e** (both viewports). `gym-v376`, CACHE-HASH `77eb41f16fc6bb3a`.
