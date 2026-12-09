@@ -693,3 +693,20 @@ test("CSV cells with leading whitespace before a formula char are neutralized (v
    sets/reps/weight or volume, and the Watch already writes the strength-training
    workout. No appleHealthText helper, no tests. */
 
+/* Mutation pass (v383): analytics contract edges the existing cases masked. */
+test("contract edges: volume stays non-negative, stamps win, empty sets fall back, today is today", () => {
+  /* more machine help than bodyweight clamps to 0, never negative tonnage */
+  assert.equal(S.entryVolume({ assist: true, sets: [{ load: 200, reps: 5 }] }, 165), 0);
+  /* a negative set load contributes 0, not negative tonnage */
+  assert.equal(S.entryVolume({ sets: [{ load: -50, reps: 5 }] }), 0);
+  /* an explicit non-bw zero-load set is not bodyweight work */
+  assert.equal(S.entryVolume({ bw: false, sets: [{ load: 0, reps: 5 }] }, 165), 0);
+  /* an entry's own assist stamp wins over a now-plain exercise */
+  assert.deepEqual(S.metricFlags({ assist: true }, { bw: false, assist: false }), { bw: false, assist: true });
+  /* an empty sets array still falls back to the legacy count */
+  assert.equal(S.entrySets({ sets: [], setsDone: 2, load: 50, reps: 8 }).length, 2);
+  /* topSet keeps the first of equal-valued sets (100×6 and 90×10 both 120) */
+  assert.equal(S.topSet([{ load: 100, reps: 6 }, { load: 90, reps: 10 }], (l, r) => P.epley1rm(l, r)).load, 100);
+  /* the current training day reads today, not missed */
+  assert.equal(S.weekStatus({}, "2026-12-04", { fri: 8, sat: 8, sun: 8 }, ["fri", "sat", "sun"])[0].state, "today");
+});
