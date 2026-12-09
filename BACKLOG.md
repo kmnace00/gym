@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 9 — tests: the rest machine's rounding and clamp contract (test-only)
+
+A mutation pass over `machine.js` found surviving mutants the suite couldn't see: `ceilSec`'s 0 clamp, ceil-vs-floor second display (the last partial second showed 0 instead of 1), `start`'s round-vs-floor on fractional seconds, and a zero-length rest's GO progress. Three contract tests now kill all four; the fifth survivor (the progress clamp) is unreachable through the API because `ceilSec` already keeps `left` within `0..total`, so it stays as defense-in-depth. No production code changed (no version bump). Gate: **353 unit**, typecheck clean, **428 e2e**. Commit `a9d0649`.
+
 ## Dec 9 — worker docs: the "verify without the phone" curl now actually subscribes (docs-only)
 
 The example used 65 zero bytes as `p256dh`, but `subscriptionProblem` requires a real uncompressed P-256 public key (65 bytes, first byte `0x04`), so the documented command always returned 400 `"keys"`. It now generates a real key point with node; the exact snippet was verified to yield `subscriptionProblem` null. No app or worker code changed; no version bump. Gate: **350 unit**, typecheck clean, **428 e2e**. Commit `8ce79ec`.
