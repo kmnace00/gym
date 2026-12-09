@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 9 — worker docs: the "verify without the phone" curl now actually subscribes (docs-only)
+
+The example used 65 zero bytes as `p256dh`, but `subscriptionProblem` requires a real uncompressed P-256 public key (65 bytes, first byte `0x04`), so the documented command always returned 400 `"keys"`. It now generates a real key point with node; the exact snippet was verified to yield `subscriptionProblem` null. No app or worker code changed; no version bump. Gate: **350 unit**, typecheck clean, **428 e2e**. Commit `8ce79ec`.
+
 ## Dec 9 — e2e: the full Monday 4-day workout journey (test-only)
 
 The split spec covered toggling and data routing but never completed a session on the fourth day, so the Monday path (`todayDay`/`actualDay` `"4"`, the `mon` week tab, `finalizeSession`'s day stamp, session coverage, heatmap and Progress) had no regression guard. The new test pins the clock to a Monday, seeds a live 4-day Monday session, logs the first lift's sets through the real rest/skip flow, finishes partial, and asserts the summary title/sets, the saved active day plus the `sessionLog` entry (day `mon`, date `2026-12-07`), and Progress `pDays` 0/4 / heat 1/32. No production code changed (no version bump). Gate: **350 unit**, typecheck clean, **428 e2e**. Commit `4866cf7`.
