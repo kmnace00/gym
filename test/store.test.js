@@ -1760,3 +1760,23 @@ test("corrupt and future bytes stay downloadable when the copy write fails (v376
     global.localStorage.setItem = realSet;
   }
 });
+/* Mutation pass (v383): persistence contract edges the existing cases masked. */
+test("contract edges: junk dates, session union, retired re-home, backup age", () => {
+  /* a date with trailing junk is not a date */
+  assert.equal(S.validDate("2026-01-01junk"), false);
+  /* merging two copies of one session keeps the longer duration */
+  const base = S.emptyPayload();
+  base.sessionLog = [{ id: "ses_x", date: "2026-12-01", day: "fri", status: "complete", durationSec: 60 }];
+  const incoming = S.emptyPayload();
+  incoming.sessionLog = [{ id: "ses_x", date: "2026-12-01", day: "fri", status: "complete", durationSec: 120 }];
+  assert.equal(S.mergePayload(base, incoming).sessionLog[0].durationSec, 120);
+  /* a record for a retired lift moves to old:<id>, never onto the lift that replaced it */
+  const p = S.emptyPayload();
+  p.state = { "fri:0": { done: 1, exId: "retired-lift" } };
+  const DAYS = { fri: { ex: [{ id: "new-lift" }] } };
+  const rec = S.reconcile(p, DAYS).state;
+  assert.equal(rec["fri:0"], undefined);
+  assert.equal(rec["old:retired-lift"].done, 1);
+  /* a lastBackup stamped in the future still reads as age 0, never negative */
+  assert.equal(S.backupAgeDays({ lastBackup: "2999-01-01" }, "2026-12-09"), 0);
+});
