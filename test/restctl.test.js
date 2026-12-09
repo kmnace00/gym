@@ -437,3 +437,27 @@ test("the finish-arm two-tap window freezes the clock without touching the push"
   const done = s.ctl.skip(false);
   assert.deepEqual(done.effects, [{ type: "pushCancel" }, { type: "finishWorkout" }]);
 });
+
+test("ticking at GO never repeats the alarm (v383)", () => {
+  const s = mk({ done: 3, sets: 3, firstOpen: () => 1 });
+  const goOut = toGo(s);
+  assert.equal(goOut.view.phase, "go");
+  assert.ok(goOut.effects.some((e) => e.type === "vibrate"));
+  /* every 200 ms tick at GO must be silent: no second vibrate/beep/notify */
+  assert.deepEqual(s.ctl.tick(s.clock.t + 200).effects, []);
+  assert.deepEqual(s.ctl.tick(s.clock.t + 400).effects, []);
+});
+
+test("resume while not paused emits nothing (v383)", () => {
+  const s = mk();
+  s.ctl.start(90, "L", false, "", "");
+  assert.deepEqual(s.ctl.resume().effects, []); // active: no push re-arm
+  s.ctl.idle("", "");
+  assert.deepEqual(s.ctl.resume().effects, []); // idle
+});
+
+test("elapsed is clamped at zero (v383)", () => {
+  const s = mk({ elapsed: -5 });
+  const out = s.ctl.start(90, "L", false, "", "");
+  assert.equal(out.view.elapsedSec, 0);
+});
