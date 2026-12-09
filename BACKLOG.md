@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 9 — tests: the rest controller's silent paths (test-only)
+
+The same mutation pass over `restctl.js`: removing the tick phase guard makes every 200 ms tick at GO re-emit the whole alarm (vibrate/beep/notify/pushCancel), resuming a non-paused rest re-arms the away push, and the elapsed getter's zero clamp is unguarded. Three tests now kill all three; two other survivors are equivalent mutants (`toIdle` already clears pending; extending an idle machine is a no-op). No production code changed (no version bump). Gate: **356 unit**, typecheck clean, **428 e2e**. Commit `91f1c87`.
+
 ## Dec 9 — tests: the rest machine's rounding and clamp contract (test-only)
 
 A mutation pass over `machine.js` found surviving mutants the suite couldn't see: `ceilSec`'s 0 clamp, ceil-vs-floor second display (the last partial second showed 0 instead of 1), `start`'s round-vs-floor on fractional seconds, and a zero-length rest's GO progress. Three contract tests now kill all four; the fifth survivor (the progress clamp) is unreachable through the API because `ceilSec` already keeps `left` within `0..total`, so it stays as defense-in-depth. No production code changed (no version bump). Gate: **353 unit**, typecheck clean, **428 e2e**. Commit `a9d0649`.
