@@ -12,6 +12,7 @@ test("canAdvance only when the completed lift is still the visible one", () => {
 
 test("nextLift goes forward, wraps to the earliest open lift, and -1 only when the day is done", () => {
   assert.equal(R.nextLift(0, 8, 3, 3), 3);     // an open lift ahead wins
+  assert.equal(R.nextLift(1, 8, 2, 0), 2);     // ...even when an earlier lift is also open
   assert.equal(R.nextLift(6, 8, 7, 7), 7);
   assert.equal(R.nextLift(0, 8, -1, 5), 5);    // nothing open after 0 → wrap
   assert.equal(R.nextLift(7, 8, -1, 2), 2);    // last lift done, lift 3 still open
