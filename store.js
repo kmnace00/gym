@@ -288,7 +288,7 @@
         else p.liftHistory[k][i] = sanitizeEntry(p.liftHistory[k][i]);
       }
       p.liftHistory[k] = p.liftHistory[k].filter(function (e) { return e !== null; });
-      while (p.liftHistory[k].length > HISTORY_MAX) p.liftHistory[k].shift(); // cap like every writer — an uncapped import could outgrow the quota
+      if (p.liftHistory[k].length > HISTORY_MAX) p.liftHistory[k] = p.liftHistory[k].slice(-HISTORY_MAX); // cap like every writer
     }
     if (Array.isArray(p.sessionLog)) {
       for (i = 0; i < p.sessionLog.length; i++) {
@@ -322,7 +322,7 @@
     if (!isObj(p.active)) p.active = emptySession(p.cur);
     sanitizeSession(p.active);
     if (!Array.isArray(p.sessionLog)) p.sessionLog = [];
-    while (p.sessionLog.length > SESSION_MAX) p.sessionLog.shift();
+    if (p.sessionLog.length > SESSION_MAX) p.sessionLog = p.sessionLog.slice(-SESSION_MAX);
     p.v = CURRENT;
     return sanitizePayload(p);
   }
@@ -969,7 +969,7 @@
     });
     out.sessionLog = Object.keys(byId).map(function (id) { return byId[id]; })
       .sort(function (x, y) { return String(x.date || "").localeCompare(String(y.date || "")); });
-    while (out.sessionLog.length > SESSION_MAX) out.sessionLog.shift();
+    if (out.sessionLog.length > SESSION_MAX) out.sessionLog = out.sessionLog.slice(-SESSION_MAX);
 
     /* B6-03: a set local bodyweight wins; adopt the incoming one only while the
        local flag says unset (legacy incoming: derive from ≠ 165). */

@@ -1719,6 +1719,16 @@ test("normalize keeps a valid deloadSince and rejects junk", () => {
   assert.equal(absent.deloadSince, null, "additive field defaults to null");
 });
 
+test("an oversized sessionLog imports in linear time (v380)", () => {
+  /* shift-capping the RAW array (before invalid entries are filtered) is
+     quadratic: 300k entries measured seconds on desktop, minutes on a phone */
+  const raw = JSON.stringify({ v: 5, sessionLog: Array.from({ length: 300000 }, () => ({})) });
+  const t0 = Date.now();
+  S.importRaw(raw);
+  const ms = Date.now() - t0;
+  assert.ok(ms < 2000, "import took " + ms + " ms; capping must be linear");
+});
+
 test("the salvaged marker is ephemeral: a clean re-import carries none (v377)", () => {
   const raw = '{"v":4,"cur":"fri","idx":0,"state":{},"liftHistory":{"fri:0":[{"date":"2026-11-01","load":50,"reps":6}]},"x":';
   const p = S.importRaw(raw);

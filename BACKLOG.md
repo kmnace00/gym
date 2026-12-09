@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 8 — v380: oversized imports stay linear (security / import DoS)
+
+The import boundary capped `sessionLog` and each lift's history with `while (… > MAX) …shift()`, which is quadratic: `shift()` moves the whole array, and on a hostile-but-legal 5 MB backup (300k entries) that ran for seconds on desktop and would freeze or kill a phone tab long before a save. Measured pre-fix: **6047 ms** for a 300k-entry session log in Node. Fix (`store.js`): the three import-path caps (`normalize` sessionLog, `sanitizePayload` per-lift history, `mergePayload` sessionLog) use `slice(-MAX)` instead, keeping exactly the newest entries as before, in linear time. The remaining shift loops operate on already-capped arrays (bounded by a constant), so they are untouched. Pinned by a timing unit test in `store.test.js` (300k entries must import in under 2 s) — **failed pre-fix at 6047 ms**, now ~33 ms. Precache funded by tightening two comments instead of raising the ceiling. `program.js` untouched; the payload semantics are identical. Gate: **348 unit**, typecheck clean, **424 e2e** (both viewports). `gym-v380`, CACHE-HASH `581da277ee8c8640`.
+
 ## Dec 8 — v379: a leading space no longer smuggles a spreadsheet formula through CSV export (security)
 
 `csvCell` checked only the first character for `= + - @ tab CR`, but spreadsheet apps trim leading whitespace before deciding a cell is a formula, so an imported swap name like `" =2+5"` (kept length-only by the import boundary) survived and executed when the exported CSV was opened. Fix: the guard inspects the whitespace-stripped value and apostrophe-prefixes the original cell text. Pinned by a unit test in `stats.test.js` exporting a `" =2+5"` swap value: the cell must be `"' =2+5"` — **failed pre-fix** (emitted verbatim). Precache funded by tightening two comments instead of raising the ceiling. `program.js` untouched. Gate: **347 unit**, typecheck clean, **424 e2e** (both viewports). `gym-v379`, CACHE-HASH `f4baa45bf096192c`.
