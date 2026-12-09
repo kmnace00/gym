@@ -320,6 +320,39 @@ test("Scheduler: alarm fires due rows — the captured body decrypts to the decl
   assert.equal(store.map.get("row:" + json.id + ":go"), undefined, "sent row is deleted");
 });
 
+test("a failed prep retry is dropped once its GO has gone out (v379)", async () => {
+  const store = shimStorage();
+  const s = sched(store, await makeVapidEnv());
+  const sub = await realSubscription();
+  const { json } = await post(s, "/subscribe", sub);
+  const id = json.id;
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  let n = 0;
+  globalThis.fetch = async (url, opts) => {
+    n++;
+    if (n === 1) return { ok: false, status: 500 }; // prep is sent first, and fails
+    sent.push(opts);
+    return { ok: true, status: 200 };
+  };
+  try {
+    store.map.set("row:" + id + ":go", { id, kind: "go", at: Date.now() + 10000, lift: "", attempts: 0 });
+    store.map.set("row:" + id + ":prep", { id, kind: "prep", at: Date.now() - 200, lift: "", attempts: 0 });
+    await s.alarm(); // prep 500s and is retried 5 s out; GO is not due yet
+    const prep = store.map.get("row:" + id + ":prep");
+    assert.ok(prep, "the failed prep is pending a retry");
+    store.map.get("row:" + id + ":go").at = Date.now() - 1;
+    await s.alarm(); // GO is delivered
+    assert.equal(store.map.get("row:" + id + ":go"), undefined, "GO was sent");
+    prep.at = Date.now() - 1; // the prep retry comes due after the GO banner
+    store.map.set("row:" + id + ":prep", prep);
+    const before = sent.length;
+    await s.alarm();
+    assert.equal(sent.length, before, "the stale prep must not replace the GO banner");
+    assert.equal(store.map.get("row:" + id + ":prep"), undefined, "the superseded retry is dropped, not re-queued");
+  } finally { globalThis.fetch = realFetch; }
+});
+
 test("Scheduler: a 410 (uninstalled/expired) drops the row and the subscription; transient errors retry with a cap", async () => {
   const store = shimStorage();
   const s = sched(store, await makeVapidEnv());

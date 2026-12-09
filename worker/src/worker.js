@@ -122,6 +122,13 @@ export class Scheduler {
     for (const row of due) {
       const sub = await this.state.storage.get("sub:" + row.id);
       if (!sub) { await this.state.storage.delete("row:" + row.id + ":" + row.kind); continue; }
+      /* a prep with no GO sibling is a leftover retry after GO went out (or
+         the whole schedule was cancelled): both share the phone's tag, so
+         sending it would replace the GO banner. Drop it. */
+      if (row.kind === "prep" && !(await this.state.storage.get("row:" + row.id + ":go"))) {
+        await this.state.storage.delete("row:" + row.id + ":prep");
+        continue;
+      }
       try {
         await this.send(sub, row);
         await this.state.storage.delete("row:" + row.id + ":" + row.kind);

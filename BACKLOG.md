@@ -113,6 +113,10 @@
 - **decisions / parked (waiting on Khang)**: none new; existing NEEDS DECISION items below still stand.
 - **CRITIQUE_PENDING**: none.
 
+## Dec 8 — push fix: a prep retry can no longer replace the GO banner (worker)
+
+The alarm retried a failed prep row 5 s out with no sibling check. If GO was delivered first (or the schedule was cancelled), the retry still went out later under the same phone tag (`gym-rest`) and replaced the "Rest done — GO" banner with the stale "Rest almost done" one. Fix (`worker/src/worker.js`): a due prep row with no GO sibling is dropped at send time (a prep only exists beside its GO; without one it is a leftover retry), and the retry re-put path is unchanged. Pinned in `test/worker-push.test.js` against the DO shim: prep 500s while GO is not yet due, GO is delivered, then the retry comes due and must send nothing and be deleted — **failed pre-fix** (a second banner was sent). Worker-only: client and precached assets untouched, no `GYM_VERSION` bump (same as the Dec 6 push fix). Not deployed by this commit (`worker/README.md`). `program.js` untouched. Gate: **346 unit**, typecheck clean, **424 e2e** (both viewports).
+
 ## Dec 8 — v378: an open overlay no longer prints over the day sheet (print)
 
 The `@media print` hide list covered the day-view chrome and bars but not the full-screen overlays, so printing while the Menu (or the workout summary) was open put the overlay card on the paper alongside `#dayView` (both compute `display:flex`). Fix: `.modal,.summary` join the print hide list; the now-redundant `box-shadow:none` on print rows was dropped to fund the bytes (the print tokens already zero the shadows). Pinned by a new e2e in `a11y.spec.js`: open the menu, emulate print, assert the overlay computes `none`, its card has no boxes, and the day title still prints — **failed pre-fix** (`flex`), passes now. `program.js` untouched. Gate: **345 unit**, typecheck clean, **424 e2e** (both viewports). `gym-v378`, CACHE-HASH `f02225a86d375c8e`.
