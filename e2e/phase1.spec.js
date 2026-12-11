@@ -38,8 +38,8 @@ test("per-side lifts say both sides = 1 set, then the full rest", async ({ page 
   await expect(page.locator("#perLine")).toBeVisible();
   await expect(page.locator("#perLine")).toHaveText("Both sides = 1 set · then rest 2:30");
   await page.locator("#backBtn").click();
-  await page.locator(".liftrow").nth(6).click(); // Cable lateral raise (90s + low-RIR 30s)
-  await expect(page.locator("#perLine")).toHaveText("Both sides = 1 set · then rest 2:00");
+  await page.locator(".liftrow").nth(6).click(); // Machine lateral raise (90s) — bilateral, no per-line since Dec 11
+  await expect(page.locator("#perLine")).toBeHidden();
   await page.locator("#backBtn").click();
   await page.locator(".liftrow").nth(0).click(); // Smith squat — not per-side
   await expect(page.locator("#perLine")).toBeHidden();

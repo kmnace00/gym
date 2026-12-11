@@ -28,7 +28,14 @@
       { id: "fri-incline-db", n: "Incline DB press", alts: ["Barbell incline press", "Smith incline press", "Machine incline press"], s: 3, r: 7, top: 8, load: 52.5, step: 2.5, rest: 120, rir: 2, cue: "Lower to a stretch, don't drift wide." },
       { id: "fri-pec-deck", n: "Pec deck fly", alts: ["Incline DB fly", "Cable fly", "DB fly"], s: 3, r: 8, top: 10, load: 100, step: 5, rest: 90, rir: 1, partial: 1, cue: "Handles at mid-chest, elbows fixed." },
       { id: "fri-leg-ext", n: "Leg extension", alts: ["Sissy squat (assisted, hold a rack)", "Heels-elevated goblet squat", "Walking lunge"], s: 3, r: 12, top: 15, load: null, step: 2.5, rest: 90, rir: 1, partial: 1, cue: "Start light, log the stack." },
-      { id: "fri-cable-lat", n: "Cable lateral raise", alts: ["DB lateral raise", "Machine lateral raise"], per: "side", s: 3, r: 10, top: 12, load: 10, step: 1, rest: 90, rir: 1, partial: 1, cue: "Per side. Arm across body, lead with elbow." },
+      /* Dec 11 (Khang): the lateral-raise machine is back at his gym, so
+         Friday's lateral slot is machine-primary again. New id because the
+         logged number changes meaning (cable lb → stack lb): the cable
+         history re-homes to old:fri-cable-lat (volume/CSV only, never a
+         ghost PR). 70 lb is his old sun-lat-pec stack pin; cable/DB stay
+         as alternates with their own remembered loads. Bilateral, so no
+         per:"side". Sets/reps/rest inherited from the cable row. */
+      { id: "fri-machine-lat", n: "Machine lateral raise", alts: ["Cable lateral raise", "DB lateral raise"], s: 3, r: 10, top: 12, load: 70, step: 5, rest: 90, rir: 1, partial: 1, cue: "Seat pivot at shoulder. Lead with elbows, stop at shoulder height." },
       { id: "fri-weighted-dip", n: "Assisted dip", alts: ["Close-grip bench press", "Machine dip", "Bench dip"], s: 3, r: 6, top: 8, load: 45, step: 2.5, rest: 120, rir: 2, assist: true, cue: "Machine assist — the number is help: lower = harder." }
     ] },
     sat: { label: "Saturday — Pull + Hinge", ex: [
@@ -58,26 +65,15 @@
          earn no ramp-up.                                                      */
       { id: "sun-pullups", n: "Assisted pull-up", alts: ["Lat pulldown", "Band-assisted pull-up"], s: 3, r: 6, top: 6, load: 0, step: 2.5, rest: 120, rir: 2, bw: true, assist: true, cue: "Assist = help: 0 is bodyweight, less help is harder." },
       { id: "sun-machine-ohp", n: "Machine overhead press", alts: ["Seated DB overhead press", "Standing barbell overhead press", "Smith overhead press"], s: 3, r: 7, top: 9, load: 80, step: 5, rest: 120, rir: 2, cue: "Only overhead press this week." },
-      /* Nov 15 (Khang): the cable stack is gone from Sunday — this is an
-         incline dumbbell fly now. New id, because cable and dumbbell loads do
-         not transfer: the retired sun-cable-fly history re-homes to
-         old:sun-cable-fly (kept for volume/CSV, never a ghost PR).           */
-      /* Dec 6 (Khang's flag): retiring the impossible lateral superset left
-         Sunday without direct side-delt work (machine OHP only). The fly row
-         now carries it — fly ↔ DB lateral raise is a true antagonist pair
-         (pec adduction ↔ delt abduction) at the same bench and rack, and
-         Larsen 2025 found DB and cable laterals grow the lateral delt the
-         same. The logged number is still the fly's, so the id — and its
-         banked history and Friday guess-anchor — keep their meaning.        */
+      /* Nov 15: cable fly retired for this DB fly (new id; old:sun-cable-fly
+         kept for volume/CSV). Dec 6: the row also carries Sunday's laterals
+         as a superset (antagonist pair, same rack; Larsen 2025: DB ≈ cable).
+         Id unchanged — the logged number is still the fly's.                 */
       { id: "sun-incline-db-fly", n: "Incline DB fly ↔ DB lateral raise", alts: ["Flat DB fly", "Pec deck fly", "Machine chest fly"], s: 3, r: 12, top: 15, load: null, step: 2.5, rest: 90, rir: 1, partial: 1, cue: "Superset. Fly, then laterals ×12 — lighter pair, same rack. Bench ~30°, soft elbows. One rest after pair." },
       { id: "sun-seated-row", n: "Machine seated row", alts: ["Barbell bent-over row", "One-arm DB row", "Cable seated row"], s: 3, r: 8, top: 8, load: 130, step: 5, rest: 120, rir: 2, cue: "Chest-supported. Pull to ribs." },
-      /* Dec 6 (Khang): the lateral ↔ reverse-pec superset is not possible —
-         the pec deck is ONE interchangeable machine (fly ↔ reverse), so the
-         only superset the deck supports is its own two movements. New id,
-         because the logged number changes meaning (lateral lb → fly lb): the
-         old superset's history re-homes to old:sun-lat-pec (kept for
-         volume/CSV, never a ghost PR). The fly seeds at Friday's pec deck
-         100 — same machine, same movement, so that number transfers.        */
+      /* Dec 6: the lateral ↔ reverse-pec superset is impossible (one deck,
+         two movements). New id (number changes meaning): old:sun-lat-pec
+         kept for volume/CSV. Fly seeds at Friday's pec deck 100.            */
       { id: "sun-pec-reverse", n: "Pec deck fly ↔ Reverse pec deck", alts: ["DB fly + bent-over DB reverse fly", "Cable fly + cable rear-delt fly"], s: 3, r: 10, top: 12, load: 100, step: 5, rest: 120, rir: 1, partial: 1, cue: "Superset. Fly 100, then reverse ×12. Same machine — flip the handles. One rest after pair." },
       { id: "sun-oh-ext", n: "Overhead cable extension", alts: ["Single-arm DB overhead extension", "EZ-bar skullcrusher", "DB overhead extension (two-hand)"], s: 3, r: 12, top: 15, load: null, step: 2.5, rest: 90, rir: 1, partial: 1, cue: "Elbows by head, lower behind head." },
       { id: "sun-calf-raise", n: "Calf press", alts: ["Standing calf raise", "Single-leg DB calf raise on a step", "Seated calf raise", "Smith calf raise"], s: 3, r: 15, top: 20, load: null, step: 5, rest: 90, rir: 0, partial: 1, cue: "Pause 1s in stretch. Alt weeks: hip abduction 2×12 · 205." }
@@ -108,7 +104,7 @@
          (crossover + the fly deck's reverse). The crossover rides Upper A
          instead — same weekly sets, two rear-delt sessions a week, warmed
          up by the seated row. */
-      "fri-weighted-dip", "fri-cable-lat", "sun-seated-row", "sat-rear-delt"
+      "fri-weighted-dip", "fri-machine-lat", "sun-seated-row", "sat-rear-delt"
     ]) },
     sat: { label: "Saturday — Lower A · Quads + Biceps", ex: liftsOf([
       "fri-smith-squat", "fri-bulgarian", "fri-leg-ext", "sat-calf-raise",

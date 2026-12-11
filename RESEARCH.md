@@ -534,3 +534,30 @@ Applied (program.js — no new ids, no loads changed):
 - **Left alone on purpose:** 4-day Friday lands exactly at the 90-min cap
   (still under the 3-day Friday's 105); the shared fly row gives the 4-day
   Sunday a direct lateral too — symmetric with Friday, not a duplication.
+
+## Research pass Dec 11, 2026 — machine lateral raise returns as Friday primary
+
+Khang found the lateral-raise machine at his gym again and asked for the
+placement to be researched rather than just restored:
+
+- **No primary growth trial puts machine > cable/DB.** The best lateral-
+  raise hypertrophy evidence remains Larsen 2025 (DB ≈ cable, above). The
+  "machine EMG beats dumbbell" claim circulating in training guides cites
+  PMID 28486337 — verified Dec 11 via Europe PMC: that is Schoenfeld 2017's
+  concentric-vs-eccentric meta-analysis, not a machine-vs-DB trial. No
+  machine-vs-cable/DB hypertrophy RCT was found. Confidence: medium (the
+  negative was searched, not proven absent).
+- **The case is logistics, not superiority:** a seated machine needs no
+  cable-station setup, guides both arms on a fixed path (less torso-swing
+  cheating at RIR 1), and keeps tension through the bottom third where a
+  dumbbell's moment arm vanishes. The cable and DB raises stay one tap
+  away as alternates with their own remembered loads — Larsen says the
+  tool choice doesn't change the growth outcome, so the machine being
+  primary costs nothing evidence-wise.
+- **Placement (Khang's choice, Dec 11):** Friday's lateral slot becomes
+  machine-primary (`fri-machine-lat`, bilateral, 3×10–12, rest 90, RIR 1,
+  stack 70 lb — the old `sun-lat-pec` pin). New id per the Dec 6 rule: the
+  logged number changes meaning (cable lb → stack lb), so cable history
+  re-homes to `old:fri-cable-lat` (volume/CSV only). Sunday's DB-lateral
+  superset half is untouched — direct laterals stay Fri + Sun in both
+  splits. Day minutes verified unchanged (105 / 98 / 100; 4-day 90).

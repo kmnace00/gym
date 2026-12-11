@@ -176,6 +176,27 @@ test("Sunday: the lateral↔reverse-pec superset retires for a fly-deck superset
    8 wk, ultrasound) found DB and cable laterals grow the lateral delt the
    same. The id does NOT retire: the logged number is still the fly's, so
    banked history and the Friday guess-anchor keep their meaning. */
+/* Dec 11 (Khang): the lateral-raise machine is back at his gym. Friday's
+   lateral slot goes machine-primary: new id fri-machine-lat seeded at his
+   old sun-lat-pec stack pin (70 lb), bilateral (no per:"side"), cable/DB
+   as alternates with their own remembered loads. The cable id retires —
+   its history re-homes to old:fri-cable-lat, never onto the machine
+   number (different machines, different numbers; Dec 6 / Nov 15 rule). */
+test("Friday: machine lateral raise is the primary lateral (Dec 11)", () => {
+  const all = ["fri", "sat", "sun"].flatMap((d) => P.DAYS[d].ex);
+  assert.ok(!all.some((e) => e.id === "fri-cable-lat"), "the cable id no longer schedules");
+  const lat = P.DAYS.fri.ex.find((e) => e.id === "fri-machine-lat");
+  assert.ok(lat, "the machine lateral exists on Friday");
+  assert.equal(lat.n, "Machine lateral raise");
+  assert.equal(lat.load, 70); // his old sun-lat-pec stack pin
+  assert.equal(lat.step, 5);
+  assert.ok(!lat.per, "a machine raise is bilateral — no per-side line");
+  assert.equal(lat.s, 3); assert.equal(lat.rest, 90); // inherited from the cable row
+  assert.deepEqual(lat.alts, ["Cable lateral raise", "DB lateral raise"]);
+  assert.ok(P.DAYS4.fri.ex.some((e) => e.id === "fri-machine-lat"), "Upper A carries it too");
+  assert.ok(!P.DAYS4.fri.ex.some((e) => e.id === "fri-cable-lat"), "no cable id in the 4-day either");
+});
+
 test("Sunday: the fly row carries the direct lateral work as its superset", () => {
   const fly = P.DAYS.sun.ex.find((e) => e.id === "sun-incline-db-fly");
   assert.equal(fly.id, "sun-incline-db-fly", "no retire — the fly's number never changed meaning");

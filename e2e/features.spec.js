@@ -237,7 +237,7 @@ test("summary close restores focus to a sensible control (U24)", async ({ page }
       "fri:3": { load: 35, reps: 10, rir: 2, done: 3, topHits: 0, lastRir: 2, exId: "fri-incline-db", sets: [{ load: 35, reps: 10, rir: 2 }, { load: 35, reps: 10, rir: 2 }, { load: 35, reps: 10, rir: 2 }] },
       "fri:4": { load: 45, reps: 8, rir: 2, done: 3, topHits: 0, lastRir: 2, exId: "fri-pec-deck", sets: [{ load: 45, reps: 8, rir: 2 }, { load: 45, reps: 8, rir: 2 }, { load: 45, reps: 8, rir: 2 }] },
       "fri:5": { load: 40, reps: 10, rir: 1, done: 3, topHits: 0, lastRir: 1, exId: "fri-leg-ext", sets: [{ load: 40, reps: 10, rir: 1 }, { load: 40, reps: 10, rir: 1 }, { load: 40, reps: 10, rir: 1 }] },
-      "fri:6": { load: 10, reps: 10, rir: 1, done: 3, topHits: 0, lastRir: 1, exId: "fri-cable-lat", sets: [{ load: 10, reps: 10, rir: 1 }, { load: 10, reps: 10, rir: 1 }, { load: 10, reps: 10, rir: 1 }] },
+      "fri:6": { load: 10, reps: 10, rir: 1, done: 3, topHits: 0, lastRir: 1, exId: "fri-machine-lat", sets: [{ load: 10, reps: 10, rir: 1 }, { load: 10, reps: 10, rir: 1 }, { load: 10, reps: 10, rir: 1 }] },
       "fri:7": { load: 15, reps: 12, rir: 2, done: 3, topHits: 0, lastRir: 2, exId: "fri-weighted-dip", sets: [{ load: 15, reps: 12, rir: 2 }, { load: 15, reps: 12, rir: 2 }, { load: 15, reps: 12, rir: 2 }] }
     },
     active: { date: "2026-11-20", status: "active", startedAt: 1763654400000, elapsedSec: 0, runningSince: 1763654400000 },
@@ -337,7 +337,7 @@ test("finishing the workout abandons a set edit (U20)", async ({ page }) => {
         sets: [{ load: 45, reps: 8, rir: 2 }, { load: 45, reps: 8, rir: 2 }, { load: 45, reps: 8, rir: 2 }] },
       "fri:5": { load: 40, reps: 10, rir: 1, done: 3, topHits: 0, lastRir: 1, exId: "fri-leg-ext",
         sets: [{ load: 40, reps: 10, rir: 1 }, { load: 40, reps: 10, rir: 1 }, { load: 40, reps: 10, rir: 1 }] },
-      "fri:6": { load: 10, reps: 10, rir: 1, done: 3, topHits: 0, lastRir: 1, exId: "fri-cable-lat",
+      "fri:6": { load: 10, reps: 10, rir: 1, done: 3, topHits: 0, lastRir: 1, exId: "fri-machine-lat",
         sets: [{ load: 10, reps: 10, rir: 1 }, { load: 10, reps: 10, rir: 1 }, { load: 10, reps: 10, rir: 1 }] },
       "fri:7": { load: 15, reps: 12, rir: 2, done: 2, topHits: 0, lastRir: 2, exId: "fri-weighted-dip",
         sets: [{ load: 15, reps: 12, rir: 2 }, { load: 15, reps: 12, rir: 2 }] }
@@ -881,7 +881,7 @@ test("notify toggle clears stale denied permission on init (U32)", async ({ page
 test("finish arm clears on navigation and does not skip-finish (U33)", async ({ page }) => {
   const date = await page.evaluate(() => { const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); });
   const state = {};
-  for (let i=0;i<8;i++) state["fri:"+i] = { load:60,reps:6,rir:2,done:i<7?3:2,topHits:0,lastRir:2,exId:["fri-smith-squat","fri-smith-incline","fri-bulgarian","fri-incline-db","fri-pec-deck","fri-leg-ext","fri-cable-lat","fri-weighted-dip"][i],sets:Array(i<7?3:2).fill({load:60,reps:6,rir:2}) };
+  for (let i=0;i<8;i++) state["fri:"+i] = { load:60,reps:6,rir:2,done:i<7?3:2,topHits:0,lastRir:2,exId:["fri-smith-squat","fri-smith-incline","fri-bulgarian","fri-incline-db","fri-pec-deck","fri-leg-ext","fri-machine-lat","fri-weighted-dip"][i],sets:Array(i<7?3:2).fill({load:60,reps:6,rir:2}) };
   await seed(page, { v:5, cur:"fri", idx:7, bodyweight:165, bodyweightSet:false, state, liftHistory:{}, sessionLog:[],
     active:{ id:"s1", date, day:"fri", startedAt:Date.now()-600000, accSec:600, runningSince:null, status:"active" } });
   await page.locator('[data-i="7"]').click();
