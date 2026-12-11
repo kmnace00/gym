@@ -2158,7 +2158,7 @@
     setMsg("Clock learning reset — starter values until 3 new timed sessions.");
   };
   /* use the SW registration for notifications (iOS rejects the constructor);
-     the 10 s heads-up and GO share `gym-rest`, closed after 30 s (v204). */
+     the 15 s heads-up and GO share `gym-rest`, closed after 30 s (v204). */
   var restEndEst = 0, notifyCloseT = null;
   var NOTIFY_TTL_MS = 30000;
   function closeRestNotification(handle) {
@@ -2268,7 +2268,7 @@
   function applyPushEffect(e) {
     if (e.type === "pushSchedule") {
       pushIntent = { goAt: e.goAt, prepAt: e.prepAt || 0, lift: pushLiftLine() };
-      /* visible: only the GO is armed — the 10 s heads-up joins at
+      /* visible: only the GO is armed — the 15 s heads-up joins at
          visibilitychange, so an on-app rest never banners (v204 guard) */
       pushPost("/api/schedule", {
         goAt: e.goAt + PUSH_GO_DELAY,

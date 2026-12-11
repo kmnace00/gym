@@ -3,7 +3,7 @@
    code silently never fired on an iPhone. Served over HTTP (file:// has no
    SW); the registration is stubbed so the test captures exactly what the
    app asks it to show, when it must stay silent, and when it auto-closes.
-   Nov 20: a silent 10 s heads-up now precedes the GO banner. */
+   Nov 20: a silent heads-up now precedes the GO banner (10 s; 15 s since v384). */
 const { test, expect } = require("@playwright/test");
 const http = require("http");
 const fs = require("fs");
@@ -75,13 +75,13 @@ async function startRest(page) {
   await expect(page.locator("#timerBar")).toHaveClass(/active/);
 }
 
-test("a 10 s heads-up precedes GO; both route through the SW registration", async ({ page }) => {
+test("a 15 s heads-up precedes GO; both route through the SW registration", async ({ page }) => {
   await armedPage(page);
   await startRest(page);
-  await page.clock.runFor(169000); // 11 s left — still quiet
+  await page.clock.runFor(164000); // 16 s left — still quiet
   expect(await page.evaluate(() => window.__shown.length)).toBe(0);
 
-  await page.clock.runFor(1000); // 10 s left -> silent heads-up
+  await page.clock.runFor(1000); // 15 s left -> silent heads-up
   let shown = await page.evaluate(() => window.__shown);
   expect(shown.length).toBe(1);
   expect(shown[0][0]).toBe("Rest almost done — get ready");
@@ -90,7 +90,7 @@ test("a 10 s heads-up precedes GO; both route through the SW registration", asyn
   await page.clock.runFor(5000); // still active — no repeat on 200 ms ticks
   expect(await page.evaluate(() => window.__shown.length)).toBe(1);
 
-  await page.clock.runFor(6000); // rest expires -> GO -> second banner
+  await page.clock.runFor(16000); // rest expires -> GO -> second banner
   shown = await page.evaluate(() => window.__shown);
   expect(shown.length).toBe(2);
   expect(shown[1][0]).toBe("Rest done — GO");
@@ -101,7 +101,7 @@ test("GO notification body says Up now, matching the in-app rest line (U137)", a
   await armedPage(page);
   await startRest(page);
   await expect(page.locator("#restNext")).toContainText("Up next —");
-  await page.clock.runFor(181000); // heads-up at 170 s, GO at 180 s
+  await page.clock.runFor(181000); // heads-up at 165 s, GO at 180 s
   await expect(page.locator("#restNext")).toContainText("Up now —"); // in-app already right
   const shown = await page.evaluate(() => window.__shown);
   expect(shown[1][0]).toBe("Rest done — GO");
@@ -113,7 +113,7 @@ test("GO notification body says Up now, matching the in-app rest line (U137)", a
 test("each banner auto-closes 30 s after it appears (GO replaces the heads-up timer)", async ({ page }) => {
   await armedPage(page);
   await startRest(page);
-  await page.clock.runFor(181000); // heads-up at 170 s, GO at 180 s
+  await page.clock.runFor(181000); // heads-up at 165 s, GO at 180 s
   expect(await page.evaluate(() => window.__shown.length)).toBe(2);
   expect(await page.evaluate(() => window.__live.length)).toBe(1);
 
@@ -238,10 +238,10 @@ test("a rest schedules the away push with a sanitized lift line; GO cancels it",
   expect(posts[0].path, "boot cancels any rows a dead page left behind").toBe("/api/cancel");
   await startRest(page);
   await expect.poll(() => posts.length).toBe(2);
-  /* hidden page: the 10 s heads-up push is armed alongside GO (+4 s late) */
+  /* hidden page: the 15 s heads-up push is armed alongside GO (+4 s late) */
   expect(posts[1].path).toBe("/api/schedule");
   expect(posts[1].body.goAt).toBe(F0 + 184000);
-  expect(posts[1].body.prepAt).toBe(F0 + 170000);
+  expect(posts[1].body.prepAt).toBe(F0 + 165000);
   expect(posts[1].body.lift, "uncapped from the client — the Worker caps it").toMatch(/^Set 2 of 3 · 6 reps/);
   expect(posts[1].body.id).toBe(CAP_ID);
   expect(posts[1].body.seq).toBe(2);
@@ -269,7 +269,7 @@ test("pause cancels the push and resume re-arms it from the resume moment", asyn
   await expect.poll(() => posts.length).toBe(4);
   expect(posts[3].path).toBe("/api/schedule");
   expect(posts[3].body.goAt, "resume at F0+240 s: 60 s rest + 4 s delay").toBe(F0 + 304000);
-  expect(posts[3].body.prepAt).toBe(F0 + 290000, "prep rides the machine's end (F0+300 s) minus 10 s");
+  expect(posts[3].body.prepAt).toBe(F0 + 285000, "prep rides the machine's end (F0+300 s) minus 15 s");
 });
 
 test("hiding the page mid-rest arms the heads-up push; returning cancels it", async ({ page }) => {
@@ -283,7 +283,7 @@ test("hiding the page mid-rest arms the heads-up push; returning cancels it", as
   await setHidden(page, true);
   await expect.poll(() => posts.length).toBe(3);
   expect(posts[2].path).toBe("/api/schedule");
-  expect(posts[2].body.prepAt, "the heads-up joins when the page hides").toBe(F0 + 170000);
+  expect(posts[2].body.prepAt, "the heads-up joins when the page hides").toBe(F0 + 165000);
 
   await setHidden(page, false);
   await expect.poll(() => posts.length).toBe(4);

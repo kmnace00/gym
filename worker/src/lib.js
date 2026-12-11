@@ -164,7 +164,7 @@ function subscriptionProblem(sub) {
 }
 
 const GO_DELAY_MS = 4000;      // GO push fires after the in-app GO so a live page can cancel first
-const PREP_BEFORE_MS = 10000;  // mirror of restctl's PRE_NOTIFY_SEC heads-up
+const PREP_BEFORE_MS = 15000;  // mirror of restctl's PRE_NOTIFY_SEC heads-up (v384; unused — the client owns prepAt)
 
 /**
  * Validate one schedule request's timing payload.

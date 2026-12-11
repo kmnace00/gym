@@ -69,7 +69,7 @@ runs — everything except the actual delivery to a push service.
 - **Timing**: the GO push fires 4 s *after* the in-app GO time. A live page
   cancels its own push at GO (its tick beats the alarm by ~3.5 s); a
   suspended page can't, and gets the banner — which is the entire point.
-  The 10 s heads-up push is only armed when the page actually goes hidden
+  The 15 s heads-up push is only armed when the page actually goes hidden
   (`visibilitychange`), so an on-app rest never banners.
 - **Accepted races**: delivery lags the alarm by ~1–3 s; skipping a rest on
   the app while the alarm is already firing may still deliver a truthful

@@ -237,7 +237,7 @@ registered on `window.Gym`, `module.exports` for tests). It owns:
   `setTimeout` injected via deps (`schedule` / `clearSchedule`) so tests
   can drive it with a fake clock. No real `setTimeout` in unit tests.
 - Audio / vibration / notification triggers as effects, not direct calls:
-  the controller emits `beep`, `vibrate`, `notifyPrep` (10 s heads-up) and
+  the controller emits `beep`, `vibrate`, `notifyPrep` (15 s heads-up) and
   `notify` (GO) effects; `app.js` performs them (it already owns `beepGo`,
   `notifyRestDone`, `navigator.vibrate`).
 
@@ -360,7 +360,7 @@ Rules (each one is today's app.js behaviour, preserved byte for byte):
   and `"Tap again to finish"` while armed. `nextText` at GO is `ctx.nextText.replace("Up next —", "Up now —")`.
 - `skip(true)` ignores a tap within 400 ms of `goAtMs` (the timer-surface shortcut);
   `skip(false)` is the button itself and is never guarded.
-- Once per rest at 10 s left: `notifyPrep` (silent heads-up, no buzz). Both
+- Once per rest at 15 s left: `notifyPrep` (silent heads-up, no buzz). Both
   banners share the `gym-rest` tag (GO replaces the heads-up) and auto-close
   after 30 s. Effect order at GO: `vibrate(200)`, `beep`, `notify`.
   At next-lift: `advanceTo`, `commit`, `render`.
