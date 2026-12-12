@@ -1,5 +1,9 @@
 # BACKLOG — ranked improvement ideas
 
+## Dec 12 — survey round 2 (post-v387): queue honestly empty
+
+Fresh-angle sweep (Ember), every claim verified in code with live probes: worker/push lifecycle (seq, alarm races, GC), timer/rest machine boundaries, DST date math (probed under `TZ=America/New_York` across both 2026 transitions), large-payload perf (`progressSnapshot` 9 ms / `reconcile` 19 ms at max payload), first-run empty states, cross-module contract drift (125 exports, zero dupes), SW update/push paths, and the v386/v387 seams (roll-after-finalize snapshot truthful, swap+partial+deload stamps correct, split-toggle roll banks under the re-homed slot). **0 genuine T1 items.** Remaining open work is exactly the parked set: week-strip all-partial "done" (NEEDS_DECISION below), two-tab staleness (NEEDS_DESIGN), swap+Plan dormant-load (scoped out), v383-window unstamped partials (documented residual). Loop stops here per rule — no invented work. Gate at stop: **369 unit**, typecheck clean, **432 e2e**; tree clean, 2 local commits ahead of origin, nothing pushed.
+
 ## NEEDS_DECISION — an all-partial day reads "done" in the week strip (survey item 3, Dec 12)
 
 `weekStatus` counts any banked entry per lift (`weekLiftIndex`, `stats.js:296`), so a day where all 8 lifts were partial (1 set each) reads **done** — day tab, sr summary ("Friday done"), and Progress `pDays` 1/3 — while the finish summary honestly says "partial, 0 of 8 lifts". The zero-lift case is pinned honest (v386); the all-lifts-partial boundary is not. DESIGN.md (v386) explicitly decided weekStatus "untouched on purpose… a partial is real work and still counts there" — counting work ≠ reading *done*, but overturning that call is Khang's. If agreed: track done-lifts (non-partial) vs any-lifts; `done` requires done-lifts ≥ need, `partial` if any > 0 (~+100 B). Test sketch: extend the `stats.test.js` v386 pin.
