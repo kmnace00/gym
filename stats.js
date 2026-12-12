@@ -93,15 +93,7 @@
     return best;
   }
 
-  /**
-   * The bodyweight in force for an entry: the banked `bwKg` when it is a sane
-   * positive number, else `fallback` (usually the payload's current scalar),
-   * else 165. One rule, four call sites (B3-35) — `app.js bwFor` and the three
-   * places in this module that used to inline the same ternary.
-   * @param {{bwKg?:number}} [entry]
-   * @param {number} [fallback]
-   * @returns {number}
-   */
+  /** Banked `bwKg` wins, else fallback, else 165 (B3-35). */
   function resolveBodyweight(entry, fallback) {
     if (entry && typeof entry.bwKg === "number" && isFinite(entry.bwKg) && entry.bwKg > 0) return entry.bwKg;
     return typeof fallback === "number" && isFinite(fallback) && fallback > 0 ? fallback : 165;
@@ -117,16 +109,7 @@
     return { bw: !!(ex && ex.bw), assist: !!(ex && ex.assist) };
   }
 
-  /**
-   * Tonnage for one history entry: sum of load × reps across its sets.
-   * Bodyweight work (explicit `bw`, or legacy load 0) is valued at
-   * `bodyweight + added load` per rep, so adding a plate never lowers tonnage.
-   * An entry's own `bwKg` (the weight in force when it was banked) wins over
-   * the `bwLb` argument, so editing the scalar never rewrites past tonnage.
-   * @param {{load?:number,reps?:number,setsDone?:number,sets?:any[],bw?:boolean,assist?:boolean,bwKg?:number}} e
-   * @param {number} [bwLb] bodyweight in lb (default 165)
-   * @returns {number}
-   */
+  /** One entry's tonnage; banked `bwKg` wins over the current scalar. */
   function entryVolume(e, bwLb) {
     if (!e) return 0;
     var bw = resolveBodyweight(e, bwLb);
@@ -291,8 +274,11 @@
   }
 
   /* ── week strip: Fri/Sat/Sun of the current training week ────────────────
-     `state` is done (all program lifts logged), partial (some), missed (past,
-     none), today (today, none yet) or upcoming. Adherence lives here.       */
+     `state` is done (all program lifts completed), partial (some work),
+     missed (past, none), today (today, none yet) or upcoming. A partial
+     entry is performed work, so it counts toward `lifts`/partial; only a
+     non-partial entry counts toward the completed set that can make a day
+     done (v388). Adherence lives here.                                      */
   function weekLiftIndex(payload) {
     var lh = (payload && payload.liftHistory) || {}, idx = Object.create(null), k, arr, i, e;
     for (k in lh) if (Object.prototype.hasOwnProperty.call(lh, k)) {
@@ -300,8 +286,9 @@
       for (i = 0; i < arr.length; i++) {
         e = arr[i];
         if (!e || !e.date) continue;
-        if (!idx[e.date]) idx[e.date] = {};
-        idx[e.date][k] = 1;
+        if (!idx[e.date]) idx[e.date] = { any: {}, done: {} };
+        idx[e.date].any[k] = 1;
+        if (!isPartialEntry(e)) idx[e.date].done[k] = 1;
       }
     }
     return idx;
@@ -364,12 +351,17 @@
     for (i = 0; i < names.length; i++) {
       var dt = new Date(fri0); dt.setDate(fri0.getDate() + (offs[names[i]] || 0));
       var key = keyOf(dt);
-      var n = lifts[key] ? Object.keys(lifts[key]).length : 0;
-      /* an off-day session that banked this day counts it too, once */
+      var n = lifts[key] ? Object.keys(lifts[key].any).length : 0;
+      var doneN = lifts[key] ? Object.keys(lifts[key].done).length : 0;
+      /* B6-02 coverage remains the coarse off-day attribution signal: it can
+         raise both work and completed counts. Same-day history is where the
+         v386 partial stamp is authoritative, so partial entries contribute
+         to work (n) but never to doneN (v388). */
       if (covered[key] > n) n = covered[key];
+      if (covered[key] > doneN) doneN = covered[key];
       var need = dayLens && typeof dayLens[names[i]] === "number" && dayLens[names[i]] > 0 ? dayLens[names[i]] : 8;
       var state = dt > today ? "upcoming"
-        : n >= need ? "done"
+        : doneN >= need ? "done"
         : n > 0 ? "partial"
         : key === nowKey ? "today" : "missed";
       out.push({ day: names[i], date: key, state: state, lifts: n });

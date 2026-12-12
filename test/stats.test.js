@@ -609,6 +609,59 @@ test("weekStatus: a zero-lift partial finish reads partial, not today (v386)", (
   assert.equal(w[0].lifts, 1);
 });
 
+/* v388 (Khang-approved): performed partial work counts as work, but a day
+   is done only when every scheduled lift has a completed (non-partial)
+   banked entry that date. `.lifts` remains the distinct work count. */
+test("weekStatus: an all-partial day is partial, not done (v388)", () => {
+  const liftHistory = {};
+  for (let i = 0; i < 8; i++) {
+    liftHistory["fri:" + i] = [{ date: "2026-11-06", load: 50, reps: 6, rir: 2, setsDone: 1, partial: true }];
+  }
+  const p = { liftHistory, sessionLog: [] };
+  const w = S.weekStatus(p, "2026-11-09", { fri: 8, sat: 8, sun: 8 }, ["fri", "sat", "sun"]);
+  assert.equal(w[0].state, "partial");
+  assert.equal(w[0].lifts, 8);
+  const snap = S.progressSnapshot(p, P.DAYS, P.progressMetric, "2026-11-09", { fri: 8, sat: 8, sun: 8 }, ["fri", "sat", "sun"]);
+  assert.equal(snap.weekDone, 0);
+});
+
+test("weekStatus: one completed lift among partials still leaves the day partial (v388)", () => {
+  const liftHistory = {};
+  for (let i = 1; i < 8; i++) {
+    liftHistory["fri:" + i] = [{ date: "2026-11-06", load: 50, reps: 6, rir: 2, setsDone: 1, partial: true }];
+  }
+  liftHistory["fri:0"] = [{ date: "2026-11-06", load: 50, reps: 6, rir: 2, setsDone: 3 }];
+  const w = S.weekStatus({ liftHistory, sessionLog: [] }, "2026-11-09", { fri: 8, sat: 8, sun: 8 }, ["fri", "sat", "sun"]);
+  assert.equal(w[0].state, "partial");
+  assert.equal(w[0].lifts, 8);
+});
+
+test("weekStatus: any completed entry completes that lift key that date (v388)", () => {
+  const liftHistory = {};
+  for (let i = 1; i < 8; i++) {
+    liftHistory["fri:" + i] = [{ date: "2026-11-06", load: 50, reps: 6, rir: 2, setsDone: 3 }];
+  }
+  liftHistory["fri:0"] = [
+    { date: "2026-11-06", load: 45, reps: 6, rir: 2, setsDone: 1, partial: true, sid: "ses_a" },
+    { date: "2026-11-06", load: 50, reps: 6, rir: 2, setsDone: 3, sid: "ses_b" }
+  ];
+  const w = S.weekStatus({ liftHistory, sessionLog: [] }, "2026-11-09", { fri: 8, sat: 8, sun: 8 }, ["fri", "sat", "sun"]);
+  assert.equal(w[0].state, "done");
+  assert.equal(w[0].lifts, 8);
+});
+
+test("weekStatus: B6-02 off-day coverage still attributes a completed session (v388)", () => {
+  /* Off-day session snapshots carry no partial stamp/effective target in
+     stats.js; their established B6-02 attribution semantics are unchanged.
+     v388 only makes same-day partial-stamped history stop counting as done. */
+  const lifts = {};
+  for (let i = 0; i < 8; i++) lifts["fri:" + i] = { done: 1, sets: [{ load: 50, reps: 6, rir: 2 }] };
+  const p = { liftHistory: {}, sessionLog: [{ date: "2026-11-04", day: "fri", status: "complete", lifts }] };
+  const w = S.weekStatus(p, "2026-11-09", { fri: 8, sat: 8, sun: 8 }, ["fri", "sat", "sun"]);
+  assert.equal(w[0].state, "done");
+  assert.equal(w[0].lifts, 8);
+});
+
 /* ── N10: self-calibrating clock ─────────────────────────────────────────── */
 const CAL_OPTS = {
   setSecs: P.SET_SECS, setupSeed: P.SETUP_SECS,

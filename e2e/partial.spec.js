@@ -127,3 +127,44 @@ test("Prev names the partial session actually done last (v387)", async ({ page }
   await expect(page.locator("#suggestText")).toContainText("keep 50");
   expect(errors, "no console errors").toEqual([]);
 });
+
+/* v388: banking every lift partially is performed work, but the week strip
+   must not call the day done. One completed lift among seven partials is
+   still a partial day; Progress counts no completed week day. */
+test("an all-partial Friday reads partly logged, not done (v388)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
+  await page.goto(url);
+  await page.evaluate(() => {
+    const liftHistory = {};
+    for (let i = 0; i < 8; i++) {
+      liftHistory["fri:" + i] = [{
+        date: "2026-11-06", load: 50, reps: 6, rir: 2,
+        hitTop: false, setsDone: 1, partial: true,
+        sets: [{ load: 50, reps: 6, rir: 2 }]
+      }];
+    }
+    liftHistory["fri:0"] = [{
+      date: "2026-11-06", load: 50, reps: 6, rir: 2,
+      hitTop: false, setsDone: 3,
+      sets: [
+        { load: 50, reps: 6, rir: 2 },
+        { load: 50, reps: 6, rir: 2 },
+        { load: 50, reps: 6, rir: 2 }
+      ]
+    }];
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: "fri", idx: 0, split: "3", state: {}, liftHistory, sessionLog: []
+    }));
+  });
+  await page.reload();
+  await expect(page.locator(".daytab[data-day='fri']")).toHaveClass(/partial/);
+  await expect(page.locator(".daytab[data-day='fri']")).not.toHaveClass(/done/);
+  await expect(page.locator(".daytab[data-day='fri']")).toHaveAttribute("aria-label", /partly logged/);
+  await expect(page.locator("#dayWeekSummary")).toContainText("Fri partly logged");
+  await page.locator("#progressBtn").click();
+  await expect(page.locator("#pDays")).toHaveText("0/3");
+  expect(errors, "no console errors").toEqual([]);
+});

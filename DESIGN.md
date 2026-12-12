@@ -52,10 +52,18 @@ one shared predicate.
      line + Apply), Plan today (`planFor`), and the sparkline window.
    - `stats.js personalRecords` — skip `e.partial` beside swap/deload.
    - `stats.js topMovers` — boundary sequences exclude partials.
-4. **Untouched on purpose:** volume/tonnage, CSV, `weekStatus`, progress
-   counts, session coverage — a partial is real work and still counts there
-   (v383's contract). The live PR hint (`doneBtn`) reads `priorEntries()`, so
-   it follows the same exclusion automatically.
+4. **Untouched on purpose:** volume/tonnage, CSV, progress counts, session
+   coverage — a partial is real work and still counts there (v383's
+   contract). The live PR hint (`doneBtn`) reads `priorEntries()`, so it
+   follows the same exclusion automatically. **Week-status amendment
+   (Khang-approved Dec 12, v388):** counting a partial as work is not the
+   same as calling the day done. `weekStatus` now tracks distinct completed
+   lifts (any non-partial same-day entry for the lift key) separately from
+   distinct worked lifts; `done` requires the completed count to reach the
+   day's lift count, while any work reads `partial`. B6-02 off-day coverage
+   remains the coarse attribution signal for sessions logged on another
+   calendar day; it is not redefined here because `stats.js` has no
+   effective-target/deload evidence for those snapshots.
 
 ### Consequences (all intended)
 
