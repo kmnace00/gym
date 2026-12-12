@@ -573,6 +573,42 @@ test("a deload week cannot become a personal record (B6-09)", () => {
   assert.equal(fri.load, 55, "the deload 100 lb session is not this lift's PR");
 });
 
+/* v386: isPartialEntry is the one partial-marker rule, literal true only —
+   a foreign "false" string must not exclude a real session. */
+test("isPartialEntry is the one partial-marker rule (v386)", () => {
+  assert.equal(S.isPartialEntry(null), false);
+  assert.equal(S.isPartialEntry({}), false);
+  assert.equal(S.isPartialEntry({ partial: true }), true);
+  assert.equal(S.isPartialEntry({ partial: false }), false);
+  assert.equal(S.isPartialEntry({ partial: "true" }), false);
+  assert.equal(S.isPartialEntry({ partial: 1 }), false);
+});
+
+/* v386: a partial session is real work (volume still counts it) but never a
+   PR and never a topMovers boundary. */
+test("a partial session is invisible to PRs and top movers but still counts volume (v386)", () => {
+  const p = sample();
+  p.liftHistory["fri:0"].push({ date: "2026-11-22", load: 100, reps: 8, rir: 2, setsDone: 1, partial: true });
+  const out = S.personalRecords(p, P.DAYS, P.progressMetric);
+  const fri = out.find((r) => r.key === "fri:0");
+  assert.equal(fri.load, 55, "the partial 100 lb session is not this lift's PR");
+  /* the performed set still counts toward tonnage */
+  assert.equal(S.entryVolume(p.liftHistory["fri:0"][2], undefined), 100 * 8 * 1);
+  /* and the movers boundary reads the completed sessions, not the partial */
+  const m = S.topMovers(p, P.DAYS, P.progressMetric);
+  const mover = m.find((x) => x.name === P.DAYS.fri.ex[0].n);
+  assert.equal(mover.delta, 6); // 66 − 60, partial 121-ish excluded
+});
+
+/* v386: weekStatus pins the v383 behaviour — a partial finish's banked
+   history counts the day as partial (work was done), never "today". */
+test("weekStatus: a zero-lift partial finish reads partial, not today (v386)", () => {
+  const p = { liftHistory: { "fri:0": [{ date: "2026-11-06", load: 60, reps: 6, rir: 2, setsDone: 1, partial: true }] } };
+  const w = S.weekStatus(p, "2026-11-06", { fri: 8, sat: 8, sun: 8 }, ["fri", "sat", "sun"]);
+  assert.equal(w[0].state, "partial");
+  assert.equal(w[0].lifts, 1);
+});
+
 /* ── N10: self-calibrating clock ─────────────────────────────────────────── */
 const CAL_OPTS = {
   setSecs: P.SET_SECS, setupSeed: P.SETUP_SECS,

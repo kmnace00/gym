@@ -21,9 +21,8 @@
     DAY_LIFTS = {}; DAY_LABEL = {};
     DAY_KEYS.forEach(function (d) { DAY_LIFTS[d] = DAYS[d].ex.length; DAY_LABEL[d] = DAY_SHORT[d]; });
   }
-  /* active.day must be a day of the active program set: validDay keeps "mon"
-     after switching back to 3-day, but every read indexes DAYS[day] directly.
-     Re-home the session to the new day holding most of its logged lifts. */
+  /* active.day must be a day of the active program set (validDay keeps
+     "mon" after switching back, but reads index DAYS[day] directly). */
   function rehomeSessionDay() {
     if (!payload || !payload.active || DAYS[payload.active.day]) return;
     var best = "", bestN = 0, d, i, n, rec;
@@ -104,9 +103,10 @@
   function rampText(ramp) {
     return (ramp.kind === "full" ? "Ramp: " : ramp.kind === "feeler" ? "Feeler: " : "Warm-up: ") + ramp.steps.map(function (s2) { return s2.load + "×" + s2.reps; }).join(" · ");
   }
-  /* B6-10: the one progression-read filter — excludes swaps (B6-06) and
-     deload sessions (B6-09); volume/completion reads deliberately skip it. */
-  function progressionEntry(e) { return countsForProgression(e) && !e.deload; }
+  /* B6-10: the one progression-read filter — excludes swaps (B6-06),
+     deload sessions (B6-09) and partials (v386); volume/completion reads
+     deliberately skip it. */
+  function progressionEntry(e) { return countsForProgression(e) && !e.deload && !Stats.isPartialEntry(e); }
 
   /* bodyweight-aware metric: total system weight, so adding a plate to a dip
      always moves the number up. */
@@ -138,39 +138,21 @@
     }
     return Stats.topSet(sets, function (l, r) { return metricFor(e, l, r); });
   }
-  /* Bank the whole set array — source for tonnage, PRs, CSV and the nudge. */
+  /* Bank the whole set array — source for tonnage, PRs, CSV and the nudge.
+     v386: entry construction lives in store.bankEntry (one builder, shared
+     with the roll path); this keeps bankLift's mid-session bail semantics —
+     without force, an incomplete lift banks nothing (finish forces it). */
+  function bankDeps() { return { progressMetric: progressMetric, topSet: Stats.topSet, deloadSets: deloadSets }; }
   function bankLift(d, i, force) {
     var e = DAYS[d].ex[i], s = st(d, i);
     if (!s.sets || !s.sets.length || (!force && s.done < effSets(e))) return;
-    var val = liftValuation(e, s);
-    /* the top set is valued exactly like the sets are banked (B6-07/v148):
-       a swapped lift's plain external load must not be inverted by the
-       original's bodyweight/assist flags. Matches volume/PR's rule. */
-    var top = Stats.topSet(s.sets, function (l, r) {
-      return progressMetric(l, r, { bw: val.bw, assist: val.assist, bodyweight: payload && payload.bodyweight });
-    }) || s.sets[s.sets.length - 1];
-    var hit = false;
-    for (var j = 0; j < s.sets.length; j++) {
-      if (s.sets[j].reps >= e.top && s.sets[j].rir >= e.rir) hit = true;
-    }
-    var entry = {
-      date: Gym.sessionDate(payload), load: top.load, reps: top.reps, rir: top.rir,
-      hitTop: hit, setsDone: s.sets.length,
-      sets: s.sets.map(function (x) {
-        var o = { load: x.load, reps: x.reps, rir: x.rir };
-        if (typeof x.t === "number") o.t = x.t; // N10: timestamps ride into history too
-        if (x.edited) o.edited = true;
-        return o;
-      }),
-      bw: val.bw, exId: e.id
-    };
-    if (val.assist) entry.assist = true; // N15: the banked load is assistance — stats value it as bodyweight minus load
-    if ((val.bw || val.assist) && payload && typeof payload.bodyweight === "number" && payload.bodyweight > 0) entry.bwKg = payload.bodyweight;
-    if (s.swapAlt) entry.swap = s.swapAlt; // B6-06: logged under an alternate — excluded from progression/PRs
-    if (deloadActive(payload)) entry.deload = true; // B6-09: banked during a deload week
-    if (payload.active) entry.sid = payload.active.id; // v365: owning-session stamp (see upsertHistory)
-    Gym.upsertHistory(payload, d, i, entry);
+    var entry = Gym.bankEntry(payload, e, s, bankDeps());
+    if (entry) Gym.upsertHistory(payload, d, i, entry);
   }
+  /* v386: the bundle rollSession needs to bank a stale session at boot /
+     restore / snapshot-restore — resolved at call time (store.js loads
+     before stats.js, so nothing may be captured at factory load). */
+  function rollBank() { return { DAYS: DAYS, deps: bankDeps() }; }
 
   /* immediate saves; steppers coalesce writes during press-and-hold */
   var saveTimer = null, saveDirty = false, saveFailed = false, dataWarn = null, saveBarMsg = "";
@@ -610,18 +592,14 @@
     var t = loadLabel(load, e);
     return (t === "light" || t === "BW" || t === "—") ? t : t + " lb";
   }
-  /* B6-07: swapped load is the alternate's plain added weight (0 = start
-     light); bodyweight rules don't apply. Stored in swapLoad while swapped,
-     else `load`. Full reasoning: BACKLOG B6-07. */
+  /* B6-07: swapped load is the alternate's plain added weight (BACKLOG). */
   function workingLoad(s) { return s.swapAlt ? (typeof s.swapLoad === "number" ? s.swapLoad : 0) : s.load; }
   /* swapped sets use the alternate's real external weight (bw:false,
      assist:false), never bodyweight-minus-help; bankLift/showSummary share this rule. */
   function liftValuation(e, s) {
     return (s && s.swapAlt) ? { bw: false, assist: false } : { bw: !!e.bw, assist: !!e.assist };
   }
-  /* N14: per-alternate load memory for the day — swapLoad stays the ACTIVE
-     alternate's load; swapLoads remembers each alternate's own, so swapping
-     away and back restores it instead of carrying the last-used load over. */
+  /* N14: swapLoads remembers each alternate's load (BACKLOG N14). */
   function stashSwapLoad(s) {
     if (!s.swapAlt || typeof s.swapLoad !== "number") return;
     if (!s.swapLoads || typeof s.swapLoads !== "object") s.swapLoads = {};
@@ -654,8 +632,7 @@
       : complete ? "All " + effSets(e) + " sets done" + (s.done > effSets(e) ? " · " + (s.done - effSets(e)) + " extra" : "")
         : "Set " + (s.done + 1) + " of " + effSets(e);
   }
-  /* Light path (B5-20): hold fires 70 ms; patch readouts/row in place and
-     render on release. */
+  /* Light path (B5-20): hold fires 70 ms; patch in place, render on release. */
   function updateLiftReadouts() {
     var e = ex(), s = curSt();
     var wl = workingLoad(s);
@@ -1144,8 +1121,7 @@
     if (ph === "paused") apply(restCtl.resume());
     else if (ph === "active") apply(restCtl.pause());
   };
-  /* at GO the timer surface is the advance button (guarded against the tap
-     that just finished the rest) */
+  /* at GO the timer surface is the advance button */
   timerBar.addEventListener("click", function (ev) {
     if (!timerBar.classList.contains("go")) return;
     if (ev.target.closest("button")) return;
@@ -1580,10 +1556,7 @@
   }
   resetLiftBtn.onclick = function () { twoTap(this, "Tap again to restart", doRestartLift); };
 
-  /* B6-07 + N14: one swap control on the lift view. Unswapped, it opens the
-     alternatives chooser (program.js lists 2–3 per lift); swapped, it undoes
-     back to the programmed lift. Once sets exist it locks — the banked
-     entry carries the marker, so the mode must not change mid-set. */
+  /* B6-07 + N14: one swap control; locks once sets exist (entry marker). */
   function lastSwapLoad(name) {
     var hist = (payload.liftHistory || {})[cur + ":" + idx] || [];
     for (var i = hist.length - 1; i >= 0; i--) {
@@ -1714,8 +1687,9 @@
     if (payload.active && payload.active.day !== cur) { cur = payload.active.day; idx = 0; }
     timerIdle("", "Workout complete — nice work."); // a live rest must not outlive the workout
     if (sInt) pauseSession();
-    /* a partial workout still performed its sets: bank every lift with sets */
-    for (var fi = 0; fi < DAYS[cur].ex.length; fi++) bankLift(cur, fi, true);
+    /* a partial workout still performed its sets: bank every lift with sets
+       (v386: through the shared session banker, so finish and roll agree) */
+    Gym.bankSessionLifts(payload, DAYS, bankDeps());
     var entry = Gym.finalizeSession(payload);
     commit();
     render(); syncClock();
@@ -1756,9 +1730,7 @@
   /* ── navigation ── */
   /* Manual lift switches cancel pending auto-advance (no surprise GO jumps). */
   function cancelPendingAdvance() { restCtl.cancelPendingAdvance(); }
-  /* leaving mid-edit: applySetEdit() already applied the set's value live, so
-     just restore the working load/reps/RIR — the next set must not inherit
-     the edited set's numbers. */
+  /* leaving mid-edit: restore working values so the next set starts clean. */
   function resetEdit() {
     disarmTwoTap();
     var s = curSt();
@@ -1771,7 +1743,7 @@
     var left = idx;
     cancelPendingAdvance();
     resetEdit(); view = "day"; commit(); render();
-    /* focus back to the row the user left, or Tab restarts from the top of the document. */
+    /* focus the row the user left */
     var row = liftList.querySelector('.liftrow[data-i="' + left + '"]');
     if (row) row.focus();
   }
@@ -1831,10 +1803,8 @@
   var lastFocus = null;
   var mqSheet = window.matchMedia("(max-width:560px)");
   var mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-  /* ── phone sheet drag (U126): the grabber/head row drags the card down.
-     Transform tracks the finger 1:1; release dismisses past 35% of the card
-     or on a flick, else snaps back on the Vaul curve (reasoning: BACKLOG
-     v360 — transitions, not keyframes, so the gesture can catch mid-flight). */
+  /* ── phone sheet drag (U126, BACKLOG v360): finger tracks 1:1; dismiss
+     past 35% or on flick, else snap back (transitions, not keyframes). */
   var drag = null, sheetSeq = 0, sheetPendingBack = null;
   function sheetCard() { return /** @type {HTMLElement} */ (modal.querySelector(".modal-card")); }
   function sheetDim(p) { modal.style.background = p >= 1 ? "rgba(0,0,0,0)" : "rgba(0,0,0," + (0.6 * (1 - p)).toFixed(3) + ")"; }
@@ -2067,10 +2037,7 @@
     } else { setMsg("Share not available"); }
   }; /* shareSummary */
 
-  /* Restore (replace) is destructive: same two-tap arm as Reset day/Clear
-     (B3-22); the second tap opens the picker. The arm check compares function
-     identity, so the action is a stable reference — an inline literal would
-     be a new function on every tap. */
+  /* Restore (replace) is destructive (B3-22 two-tap arm, stable reference). */
   var replaceBtn = document.getElementById("replaceBtn"), replaceFile = document.getElementById("replaceFile");
   var openReplacePicker = function () { replaceFile.click(); };
   replaceBtn.onclick = function () { twoTap(this, "Tap again to replace", openReplacePicker); };
@@ -2098,7 +2065,7 @@
         resetEdit(); planMsg = ""; timerIdle("", "");
         var snapOk = Gym.snapshot(payload, "pre-restore");
         payload = restored;
-        Gym.rollSession(payload, Gym.todayDay(splitMode()));
+        Gym.rollSession(payload, Gym.todayDay(splitMode()), null, rollBank());
         rehomeSessionDay();
         cur = payload.cur; idx = payload.idx;
         if (!DAYS[cur]) cur = "fri";
@@ -2438,13 +2405,8 @@
     setMsg("Deload week ended — normal targets restored." + saveResult(true));
     var s = document.getElementById("deloadStart"); if (s && s.getClientRects().length) s.focus();
   };
-  /* Nov 26, 2026: the split toggle swaps the whole program set in one tap;
-     reconcile() re-homes every record and history entry by lift id, so
-     loads, PRs and progression follow and nothing resets (an in-progress
-     session keeps its day when the new split has it). Decisions:
-     DECISIONS.md "4-day split toggle". */
-  /* v347: the split is a segmented control — both options visible, the
-     highlighted one is the split in use. */
+  /* Nov 26: split toggle (reconcile re-homes by id — DECISIONS.md). */
+  /* v347: the split is a segmented control (DECISIONS.md). */
   function renderSplit() {
     var is4 = splitMode() === "4";
     var b3 = document.getElementById("split3Btn"), b4 = document.getElementById("split4Btn");
@@ -2496,7 +2458,7 @@
     var snapOk = Gym.snapshot(payload, "pre-snapshot-restore");
     applySplit(restored);
     payload = Gym.reconcile(restored, DAYS);
-    Gym.rollSession(payload, Gym.todayDay(splitMode()));
+    Gym.rollSession(payload, Gym.todayDay(splitMode()), null, rollBank());
     rehomeSessionDay();
     cur = payload.cur; idx = payload.idx;
     if (!DAYS[cur]) cur = payload.active && payload.active.day ? payload.active.day : "fri";
@@ -2558,7 +2520,7 @@
   var loadErr = Gym.lastLoadError();
   if (loadErr && (loadErr.kind === "corrupt" || loadErr.kind === "future" || loadErr.kind === "salvaged")) dataWarn = loadErr.kind;
   /* a session from an earlier date is banked; today starts fresh but keeps loads */
-  Gym.rollSession(payload, Gym.todayDay(splitMode()));
+  Gym.rollSession(payload, Gym.todayDay(splitMode()), null, rollBank());
   rehomeSessionDay();
   cur = payload.cur; idx = payload.idx;
   if (!DAYS[cur]) cur = payload.active && payload.active.day ? payload.active.day : "fri";

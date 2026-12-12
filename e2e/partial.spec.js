@@ -44,3 +44,58 @@ test("finishing a partial lift writes its sets to history and Progress", async (
   await expect(page.locator("#pSub")).toContainText("1 workout");
   expect(errors).toEqual([]);
 });
+
+/* v386: a partial session is performed work (it banks, above) but must not
+   drive progression — feeding suggestLoad/stallLoad/2-for-2 misreads a
+   truncated session as a completed one. Pin the two failure shapes: a
+   partial between two qualifying sessions must not break the 2-for-2 chain,
+   and a partial newest entry must not become the suggestion's "last". */
+test("a partial session does not break the 2-for-2 chain (v386)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.clock.install({ time: new Date("2026-11-10T10:00:00") });
+  await page.goto(url);
+  await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
+    v: 5, cur: "fri", idx: 0, state: {},
+    liftHistory: {
+      "fri:0": [
+        { date: "2026-10-20", load: 60, reps: 8, rir: 2, hitTop: true, setsDone: 3 },
+        { date: "2026-10-27", load: 45, reps: 8, rir: 2, hitTop: true, setsDone: 1, partial: true },
+        { date: "2026-11-03", load: 60, reps: 8, rir: 2, hitTop: true, setsDone: 3 }
+      ]
+    }
+  })));
+  await page.reload();
+  await page.locator(".liftrow").first().click();
+  await expect(page.locator("#suggestText")).toContainText("(hit top twice) → try 62.5");
+  await expect(page.locator("#suggestText")).not.toContainText("45");
+  expect(errors, "no console errors").toEqual([]);
+});
+
+test("the roll path banks a stale session's sets into history (v386)", async ({ page }) => {
+  /* Closing the app without Finish left the sets only in the sessionLog
+     snapshot — Progress/CSV/PRs (liftHistory readers) under-counted them,
+     the same gap v383 fixed for the finish path. Reopening a day later must
+     bank them. */
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.clock.install({ time: new Date("2026-12-05T10:00:00") }); // Saturday
+  await page.goto(url);
+  await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
+    v: 5, cur: "fri", idx: 0, split: "3",
+    state: { "fri:0": { done: 1, load: 60, reps: 6, rir: 2, exId: "fri-smith-squat", sets: [{ load: 60, reps: 6, rir: 2 }] } },
+    liftHistory: {},
+    active: { id: "ses_old", date: "2026-12-04", day: "fri", startedAt: Date.parse("2026-12-04T10:00:00"), endedAt: null, accSec: 600, runningSince: null, status: "active" },
+    sessionLog: []
+  })));
+  await page.reload();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  const entry = saved.liftHistory["fri:0"] && saved.liftHistory["fri:0"][0];
+  expect(entry, "the stale session's set is banked").toBeTruthy();
+  expect(entry.setsDone).toBe(1);
+  expect(entry.partial).toBe(true);
+  expect(entry.date).toBe("2026-12-04");
+  expect(errors, "no console errors").toEqual([]);
+});

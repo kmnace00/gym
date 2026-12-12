@@ -80,16 +80,8 @@
     ] }
   };
 
-  /* ── 4-day split (Khang's ask, Nov 26, 2026) ─────────────────────────────
-     An Upper/Lower ×2 week built from the SAME lift objects as the 3-day
-     program: DAYS4 lists each lift by id and reuses the object, so loads,
-     reps, rests and cues can never drift between modes, and store.reconcile()
-     re-homes every record/history entry by `exId` when the user toggles —
-     nothing is lost in either direction. Weekly volume is the 3-day volume
-     (same sets per muscle) spread over four shorter days; the one addition
-     is hip abduction, which already existed as Sunday's alt-week slot in
-     the sun-calf-raise cue (2×12 · 205) and is now a weekly Lower B lift.
-     Evidence + design: RESEARCH.md "Research pass Nov 26, 2026".          */
+  /* ── 4-day split (Nov 26): same lift objects by id — loads never drift;
+     reconcile re-homes by exId on toggle. Evidence: RESEARCH.md Nov 26. ── */
   var LIFT_BY_ID = {};
   Object.keys(DAYS).forEach(function (d) {
     DAYS[d].ex.forEach(function (e) { LIFT_BY_ID[e.id] = e; });

@@ -435,7 +435,7 @@
       isBw = !!(ex && ex.bw);
       isAssist = !!(ex && ex.assist);
       for (i = 0; i < arr.length; i++) {
-        e = arr[i]; if (!e || !countsForProgression(e) || e.deload) continue; // B6-06/B6-09: neither a swap nor a deload week can be a PR
+        e = arr[i]; if (!e || !countsForProgression(e) || e.deload || isPartialEntry(e)) continue; // B6-06/B6-09/v386: neither a swap, a deload week, nor a partial session can be a PR
         sets = entrySets(e);
         if (!sets.length && (e.load !== undefined || e.reps !== undefined)) sets = [{ load: e.load, reps: e.reps }]; // flat fallback (toCsv's)
         for (j = 0; j < sets.length; j++) {
@@ -457,6 +457,13 @@
      ORIGINAL lift's progression (suggestions, Plan today, sparkline, PRs)
      iff it was not logged under an alternate. Volume/tonnage ignores this. */
   function countsForProgression(e) { return !!e && !e.swap; }
+
+  /* v386: a partial entry (fewer sets than the effective target when banked)
+     is real work — volume/CSV/counts include it — but it must not drive
+     progression: three partials are not three stalled sessions, and a
+     one-set "hit top twice" is not a completed session. Only the literal
+     `true` stamp counts (sanitizeEntry coerces the same way). */
+  function isPartialEntry(e) { return !!e && e.partial === true; }
 
   /** Compact tonnage label for the Progress view: 1234 → "1.2k", 999 → "999". */
   function compactVol(v) { v = Math.round(v || 0); return v >= 1000 ? (v / 1000).toFixed(1) + "k" : String(v); }
@@ -489,7 +496,7 @@
       var seq = [], en;
       for (var gj = 0; gj < arr.length; gj++) {
         en = arr[gj];
-        if (en && countsForProgression(en) && !en.deload) seq.push(en);
+        if (en && countsForProgression(en) && !en.deload && !isPartialEntry(en)) seq.push(en);
       }
       if (seq.length < 2) continue;
       first = topSet(entrySets(seq[0]), metric, optsFor(seq[0])) || seq[0];
@@ -553,27 +560,8 @@
   }
   function clampN(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-  /**
-   * N10: self-calibrating clock inputs, learned from the finished-session
-   * log — rules and medians, not ML, all on-device. Reads the last 6
-   * sessions whose sets carry timestamps (`t`, ms at Set Done) and engages
-   * only with >= 3 of them. Two components:
-   *  - warmupSec: median of (first set's t − session start) minus the
-   *    modeled lead-in (first lift's ramp + one set + the setup seed) —
-   *    what is left is the stretch/warm-up block he actually takes.
-   *  - overheadSec: median of same-lift set-to-set gap residuals
-   *    (gap − set time − prescribed rest). Honestly a per-set overhead,
-   *    not a pure "setup": it also absorbs set-time error, which the two
-   *    cannot be separated from gap data alone. Cross-lift gaps are
-   *    excluded (they contain transitions and machine setup by design).
-   * Records without `t` are treated as unknown and skipped throughout.
-   * @param {any} payload
-   * @param {any} DAYS program data (passed in; this module stays data-free)
-   * @param {{setSecs:number, setupSeed:number,
-   *          restSecs:(e:any, prevSet:any)=>number,
-   *          rampSecs:(e:any, load:number, isFirst:boolean)=>number}} opts
-   * @returns {null | {sessions:number, warmupSec:number|null, overheadSec:number|null}}
-   */
+  /** N10: self-calibrating clock (medians; engages at >=3 timed sessions).
+   *  @returns {null | {sessions:number, warmupSec:number|null, overheadSec:number|null}} */
   function calibration(payload, DAYS, opts) {
     var log = (payload && payload.sessionLog) || [];
     var done = log.filter(function (s) { return s && s.status === "complete" && s.lifts && typeof s.startedAt === "number"; });
@@ -635,7 +623,7 @@
     setsRecorded: setsRecorded, entrySets: entrySets, topSet: topSet,
     resolveBodyweight: resolveBodyweight, metricFlags: metricFlags,
     entryVolume: entryVolume, totalVolume: totalVolume, sessionVolumes: sessionVolumes,
-    countsForProgression: countsForProgression,
+    countsForProgression: countsForProgression, isPartialEntry: isPartialEntry,
     recentVolume: recentVolume, volumeByDay: volumeByDay,
     workoutDates: workoutDates, weekStatus: weekStatus,
     weekOverWeek: weekOverWeek, personalRecords: personalRecords,

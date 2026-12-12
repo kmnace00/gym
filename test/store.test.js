@@ -1780,3 +1780,77 @@ test("contract edges: junk dates, session union, retired re-home, backup age", (
   /* a lastBackup stamped in the future still reads as age 0, never negative */
   assert.equal(S.backupAgeDays({ lastBackup: "2999-01-01" }, "2026-12-09"), 0);
 });
+
+/* v386: the shared entry builder + session banker. One builder for finish
+   and roll — a second builder would drift stamps and silently mis-value
+   tonnage/PRs. Pins: partial iff sets < effective (deload-aware) target,
+   complete (incl. extras) unstamped, swap/deload/bw/assist stamps,
+   deload judged at the SESSION date, old:/exId guards, roll idempotency. */
+const bankDeps = () => ({ progressMetric: P.progressMetric, topSet: St.topSet, deloadSets: P.deloadSets });
+test("bankEntry stamps partial only below the effective target (v386)", () => {
+  const p = S.emptyPayload();
+  const e = P.DAYS.fri.ex[0]; // smith squat, 3 sets
+  const one = S.bankEntry(p, e, { done: 1, sets: [{ load: 60, reps: 6, rir: 2 }] }, bankDeps());
+  assert.equal(one.partial, true);
+  assert.equal(one.setsDone, 1);
+  const full = S.bankEntry(p, e, { done: 3, sets: [{ load: 60, reps: 6, rir: 2 }, { load: 60, reps: 6, rir: 2 }, { load: 60, reps: 6, rir: 2 }] }, bankDeps());
+  assert.equal(Object.prototype.hasOwnProperty.call(full, "partial"), false, "complete entries carry no stamp");
+  const extra = S.bankEntry(p, e, { done: 4, sets: [{ load: 60, reps: 6, rir: 2 }, { load: 60, reps: 6, rir: 2 }, { load: 60, reps: 6, rir: 2 }, { load: 60, reps: 6, rir: 2 }] }, bankDeps());
+  assert.equal(Object.prototype.hasOwnProperty.call(extra, "partial"), false, "extra sets are complete work");
+  assert.equal(S.bankEntry(p, e, { done: 0, sets: [] }, bankDeps()), null);
+  assert.equal(S.bankEntry(p, e, { done: 1, sets: [{ load: 60, reps: 6, rir: 2 }] }, null), null, "deps are required — no silent degraded bank");
+});
+
+test("bankEntry: deload is judged at the session date, deload target is complete (v386)", () => {
+  const p = S.emptyPayload();
+  p.active.date = "2026-11-06";
+  p.deloadSince = "2026-11-05"; // active on Nov 6, expired by Nov 13
+  const e = P.DAYS.fri.ex[0]; // 3 sets → deload target 2
+  const two = S.bankEntry(p, e, { done: 2, sets: [{ load: 60, reps: 6, rir: 2 }, { load: 60, reps: 6, rir: 2 }] }, bankDeps());
+  assert.equal(two.deload, true);
+  assert.equal(Object.prototype.hasOwnProperty.call(two, "partial"), false, "2 sets meet the deload target");
+  const one = S.bankEntry(p, e, { done: 1, sets: [{ load: 60, reps: 6, rir: 2 }] }, bankDeps());
+  assert.equal(one.partial, true);
+  assert.equal(one.deload, true);
+});
+
+test("bankSessionLifts banks every lift with sets, skipping old:/exId mismatches (v386)", () => {
+  const p = S.emptyPayload();
+  p.active.date = "2026-11-06";
+  p.state = {
+    "fri:0": { done: 1, exId: P.DAYS.fri.ex[0].id, sets: [{ load: 60, reps: 6, rir: 2 }] },
+    "fri:1": { done: 3, exId: "someone-else", sets: [{ load: 45, reps: 6, rir: 2 }] },
+    "old:retired": { done: 2, exId: "retired", sets: [{ load: 10, reps: 6, rir: 2 }] }
+  };
+  const n = S.bankSessionLifts(p, P.DAYS, bankDeps());
+  assert.equal(n, 1, "only the matching lift banks");
+  assert.equal(p.liftHistory["fri:0"][0].partial, true);
+  assert.equal(p.liftHistory["fri:1"], undefined, "exId mismatch never banks onto the slot");
+  assert.equal(p.liftHistory["old:retired"], undefined);
+});
+
+test("rollSession with a bank bundle banks the stale session, idempotently (v386)", () => {
+  const fri = new Date(2026, 10, 6, 10).getTime();
+  const sun = new Date(2026, 10, 8, 10).getTime();
+  const p = S.emptyPayload();
+  p.active.date = "2026-11-06";
+  p.active.day = "fri";
+  p.active.id = "ses_roll";
+  p.state = { "fri:0": { done: 1, load: 60, reps: 6, rir: 2, exId: P.DAYS.fri.ex[0].id, sets: [{ load: 60, reps: 6, rir: 2 }] } };
+  S.rollSession(p, "sun", sun, { DAYS: P.DAYS, deps: bankDeps() });
+  assert.equal(p.liftHistory["fri:0"].length, 1);
+  assert.equal(p.liftHistory["fri:0"][0].partial, true);
+  assert.equal(p.liftHistory["fri:0"][0].date, "2026-11-06");
+  assert.equal(p.liftHistory["fri:0"][0].sid, "ses_roll");
+  assert.equal(p.active.date, "2026-11-08", "today's session started after the bank");
+  /* a finish-bank of the same session, then a roll: same sid upserts in
+     place — never a duplicate */
+  const q = S.emptyPayload();
+  q.active.date = "2026-11-06";
+  q.active.day = "fri";
+  q.active.id = "ses_roll";
+  q.state = { "fri:0": { done: 1, load: 60, reps: 6, rir: 2, exId: P.DAYS.fri.ex[0].id, sets: [{ load: 60, reps: 6, rir: 2 }] } };
+  S.bankSessionLifts(q, P.DAYS, bankDeps()); // the finish bank
+  S.rollSession(q, "sun", sun, { DAYS: P.DAYS, deps: bankDeps() }); // then the roll
+  assert.equal(q.liftHistory["fri:0"].length, 1, "finish-then-roll replaces, never duplicates");
+});

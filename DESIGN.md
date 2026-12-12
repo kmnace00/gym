@@ -2,6 +2,103 @@
 
 Date: 2026-11-08 · Lead: deepseek/deepseek-flash · Scope: UX friction, product evolution, tech debt.
 
+## Partial-entry progression exclusion (Dec 12, 2026) — v386
+
+Status: DESIGN → BUILD (this session; Khang authorized design-spec edits and the
+recursive improvement loop on Dec 11).
+
+### Problem
+
+v383 (Dec 9) banks every lift with logged sets at finish, including partial
+lifts (fewer sets than `effSets(e)`), and stamps **no partial marker**. Every
+progression reader then treats a partial as a completed session:
+
+1. Three one-set partials at the same load read as three stalled sessions →
+   `stallLoad` prescribes a ~10% reset.
+2. Two one-set partials whose last (only) set cleared top+2 at target RIR fire
+   the 2-for-2 rule → a load increase.
+3. After a partial finish, the suggestion line reads the partial as "last
+   session"; its representative set is the top set of a truncated session —
+   typically a first-set/easy number — and Apply overwrites the working load
+   with it.
+
+These are the three follow-ups the v383 critic flagged (BACKLOG "Critique
+pending"). The volume/CSV side of v383 is correct and untouched: the sets were
+performed, so they count everywhere a performed set counts.
+
+### Decision
+
+Stamp partials at bank time; exclude them from every progression read through
+one shared predicate.
+
+1. **Stamp in `bankLift` (`app.js`).** An entry is `partial: true` iff
+   `s.sets.length < effSets(e)` at bank time. `effSets` is deload-aware, so a
+   deload session with its reduced target is complete (and carries `deload`
+   anyway). Extra-set sessions (`sets.length > effSets`) are complete — the
+   prescribed work was done. The stamp is written only when true (the
+   `deload`/`swap` precedent: complete entries stay byte-identical).
+2. **Boundary coercion in `sanitizeEntry` (`store.js`).** `e.partial =
+   e.partial === true` when the key is present — the v181 `deload` rule,
+   identically: a foreign `"false"` string is not a marker. Absent stays
+   absent, so pre-v386 entries read as complete. Bounded residual: entries
+   banked during the v383 window (Dec 9–11) are unstamped partials and keep
+   feeding progression exactly as they did before — no worse than today, and
+   only a few days of sessions exist by then.
+3. **One shared predicate in `stats.js`.**
+   `isPartialEntry(e) = !!e && e.partial === true`, exported. It joins the two
+   existing exclusion rules at three sites:
+   - `app.js progressionEntry(e)` — `countsForProgression(e) && !e.deload &&
+     !isPartialEntry(e)`. This one filter feeds `priorEntries()` (suggestion
+     line + Apply), Plan today (`planFor`), and the sparkline window.
+   - `stats.js personalRecords` — skip `e.partial` beside swap/deload.
+   - `stats.js topMovers` — boundary sequences exclude partials.
+4. **Untouched on purpose:** volume/tonnage, CSV, `weekStatus`, progress
+   counts, session coverage — a partial is real work and still counts there
+   (v383's contract). The live PR hint (`doneBtn`) reads `priorEntries()`, so
+   it follows the same exclusion automatically.
+
+### Consequences (all intended)
+
+- After a partial finish, the suggestion falls back to the last *completed*
+  session — "keep L" or the 2-for-2 read from completed sessions only.
+- A fresh lifter whose only sessions are partials sees no suggestion line
+  (no qualifying last session) — honest, since nothing has completed yet.
+- `rollSession` (below) banks through the same `bankLift` path, so rolled
+  entries carry the stamp too.
+
+### Companion fix in the same item: the roll path (v383 scope gap)
+
+`rollSession` finalizes a stale session into `sessionLog` but never banks
+`liftHistory` (banking is app-only), so closing the app without Finish loses
+partial sets from Progress/CSV/PRs — the same under-count v383 fixed for the
+finish path. Fix: a shared `bankSessionLifts(payload, DAYS)` in `store.js`
+(extract `bankLift`'s entry construction into `store.js` so both the app and
+the roll path call one implementation), invoked from `rollSession` before
+`finalizeSession` when the stale session has data. `finishWorkout` keeps
+banking through the same helper. `sid`-stamped upserts make the roll bank
+idempotent against a partial-finish bank of the same session (same sid,
+same sets → upsert replaces, never duplicates).
+
+### Verification
+
+- Unit: `isPartialEntry` matrix; PR/mover exclusion; `sanitizeEntry` coercion
+  (`"false"` → false, absent stays absent); `bankSessionLifts` stamps partial
+  vs complete vs extra correctly and carries swap/deload/bw/assist stamps;
+  `rollSession` banks a stale partial session's sets into `liftHistory`.
+- E2E (fails pre-fix): seed two completed qualifying sessions + finish a
+  one-set partial at a back-off load → the suggestion reads the completed
+  sessions ("hit top twice → try …"), not the partial; Apply writes that
+  load. And: seed a stale active session with one logged set, reopen a day
+  later → the set is in `liftHistory` (Progress counts it).
+- Gate: `npm run check`, `npm run typecheck`, `npm run e2e` (both viewports).
+
+### Risks / non-goals
+
+- No schema version bump (additive optional field, like `deloadSince`).
+- No `program.js` change (no number moves).
+- No change to what v383 decided about extras (banked complete).
+- Rollback: one revert; the stamp is additive so old builds ignore it.
+
 ## Triage
 
 **T2.** The pass touches a concurrent state machine (rest timer), real persisted

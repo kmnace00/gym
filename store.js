@@ -225,6 +225,7 @@
     if (own(e, "setsDone")) e.setsDone = clampCount(e.setsDone, SETS_MAX);
     if (Object.prototype.hasOwnProperty.call(e, "hitTop")) e.hitTop = !!e.hitTop;
     if (Object.prototype.hasOwnProperty.call(e, "deload")) e.deload = e.deload === true; // literal true only — a foreign "false" string is truthy
+    if (Object.prototype.hasOwnProperty.call(e, "partial")) e.partial = e.partial === true; // v386: same rule — only literal true marks a partial session
     if (Object.prototype.hasOwnProperty.call(e, "bw")) e.bw = !!e.bw;
     if (Object.prototype.hasOwnProperty.call(e, "assist")) e.assist = !!e.assist; // N15: banked assistance marker
     if (own(e, "bwKg")) {
@@ -276,8 +277,7 @@
     stripUnsafeKeys(p.state);
     stripUnsafeKeys(p.liftHistory);
     for (k in p.state) if (own(p.state, k)) {
-      /* a null / non-object record is dropped, so getLift() injects defaults
-         on the next read exactly as it would for a lift never touched.       */
+      /* a null / non-object record drops (getLift injects defaults). */
       if (!isObj(p.state[k])) delete p.state[k];
       else sanitizeRecord(p.state[k]);
     }
@@ -731,6 +731,66 @@
     while (arr.length > HISTORY_MAX) arr.shift();
     return arr;
   }
+  /* v386: the ONE banked-entry builder — finish (app.js) and the roll path
+     both call it, so a rolled session banks byte-identically (a second
+     builder would drift stamps and silently mis-value tonnage/PRs). Deps are
+     injected per call (store.js loads before stats.js — the restctl seam):
+     progressMetric + topSet from the app, deloadSets from program.js.
+     Deload is judged at the SESSION's date, never the wall clock (a roll
+     banks yesterday). A lift with fewer sets than its effective target is
+     stamped partial (progression excludes it; volume keeps it). */
+  function bankEntry(p, e, s, deps) {
+    if (!p || !e || !s || !Array.isArray(s.sets) || !s.sets.length) return null;
+    if (!deps || !deps.progressMetric || !deps.topSet || !deps.deloadSets) return null;
+    var sessDate = sessionDate(p), bw = p.bodyweight;
+    var deload = deloadActive(p, sessDate);
+    var target = deload ? deps.deloadSets(e) : e.s;
+    var val = s.swapAlt ? { bw: false, assist: false } : { bw: !!e.bw, assist: !!e.assist };
+    var top = deps.topSet(s.sets, function (l, r) {
+      return deps.progressMetric(l, r, { bw: val.bw, assist: val.assist, bodyweight: bw });
+    }) || s.sets[s.sets.length - 1];
+    var hit = false, j, x;
+    for (j = 0; j < s.sets.length; j++) if (s.sets[j].reps >= e.top && s.sets[j].rir >= e.rir) hit = true;
+    var entry = {
+      date: sessDate, load: top.load, reps: top.reps, rir: top.rir,
+      hitTop: hit, setsDone: s.sets.length,
+      sets: s.sets.map(function (x2) {
+        var o = { load: x2.load, reps: x2.reps, rir: x2.rir };
+        if (typeof x2.t === "number") o.t = x2.t;
+        if (x2.edited) o.edited = true;
+        return o;
+      }),
+      bw: val.bw, exId: e.id
+    };
+    if (val.assist) entry.assist = true;
+    if ((val.bw || val.assist) && typeof bw === "number" && bw > 0) entry.bwKg = bw;
+    if (s.swapAlt) entry.swap = s.swapAlt;
+    if (deload) entry.deload = true;
+    if (p.active) entry.sid = p.active.id;
+    if (typeof target === "number" && s.sets.length < target) entry.partial = true;
+    return entry;
+  }
+  /* Bank every lift of a closing session (finish + roll share this). Iterates
+     the payload's state keys — always reconciled before a call — skipping
+     retired "old:" keys and slot/exId mismatches so a retired lift's sets
+     never land on whatever now occupies its slot. Same-sid upserts make a
+     finish-then-roll re-bank replace in place, never duplicate. */
+  function bankSessionLifts(p, DAYS, deps) {
+    var n = 0;
+    if (!p || !DAYS || !p.state) return 0;
+    for (var k in p.state) if (Object.prototype.hasOwnProperty.call(p.state, k)) {
+      var parts = k.split(":"), ex, rec;
+      if (parts.length !== 2) continue;
+      var d = parts[0], i = parseInt(parts[1], 10);
+      if (!DAYS[d] || !DAYS[d].ex[i]) continue;
+      ex = DAYS[d].ex[i]; rec = p.state[k];
+      if (!rec || rec.exId !== ex.id) continue;
+      var entry = bankEntry(p, ex, rec, deps);
+      if (!entry) continue;
+      upsertHistory(p, d, i, entry); n++;
+    }
+    return n;
+  }
   /** True when the lift's newest history entry is today's and ownable. */
   function hasTodayEntry(p, d, i) {
     return ownToday(p.liftHistory && p.liftHistory[d + ":" + i], p);
@@ -841,11 +901,14 @@
     p.cur = d; p.idx = 0;
     return p.active;
   }
-  /** On a new calendar day, close the old session and start today's. */
-  function rollSession(p, day, now) {
+  /** On a new calendar day, close the old session and start today's.
+      `bank` {DAYS, deps} (v386) banks the stale session's sets into
+      liftHistory first; without it the roll behaves exactly as before. */
+  function rollSession(p, day, now, bank) {
     var ts = now || Date.now(), today = dateKey(new Date(ts));
     if (!p.active) { p.active = emptySession(day || p.cur || todayDay(), today); return p; }
     if (p.active.date !== today) {
+      if (bank && bank.DAYS && bank.deps && (p.active.status !== "complete" || activeHasData(p))) bankSessionLifts(p, bank.DAYS, bank.deps);
       if (p.active.status !== "complete" || activeHasData(p)) finalizeSession(p, ts);
       startSession(p, validDay(day) ? day : todayDay(), ts);
       /* B6-09: a deload is a 7-day mode — once it has run its course the
@@ -1149,7 +1212,7 @@
     emptyPayload: emptyPayload, emptySession: emptySession, migrate: migrate, load: load, save: save,
     lastLoadError: lastLoadError, quarantineRaw: quarantineRaw, futureRaw: futureRaw, salvage: salvage, snapshot: snapshot, readSnapshot: readSnapshot,
     exportPayload: exportPayload, importRaw: importRaw,
-    pushHistory: pushHistory, upsertHistory: upsertHistory, hasTodayEntry: hasTodayEntry,
+    pushHistory: pushHistory, upsertHistory: upsertHistory, bankEntry: bankEntry, bankSessionLifts: bankSessionLifts, hasTodayEntry: hasTodayEntry,
     removeTodayEntry: removeTodayEntry, lastEntry: lastEntry, series: series, popHistory: popHistory,
     activeHasData: activeHasData, startSessionClock: startSessionClock, pauseSessionClock: pauseSessionClock,
     sessionElapsedSec: sessionElapsedSec,
