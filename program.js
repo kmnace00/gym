@@ -119,11 +119,8 @@
      grip, brace) — both are SEEDS: once enough timed sessions exist, the
      learned calibration (stats.js) replaces them (see app.js calOpts).     */
   var STRETCH_SECS = 300, SETUP_SECS = 15;
-  /* ramp-up time: a full ramp (3 light sets) before the day's first lift,
-     one feeler set before later heavy lifts (rest >= 150 s marks heavy), and
-     a single warm-up set (N21) before every other lift that carries a working
-     load. RAMP_WARM_SECS is the N21 one-warm-up allowance: 40s added to the
-     day-time estimate — the self-calibrating clock learns the real number. */
+  /* ramp-up time: full ramp first lift, feeler before heavy (rest >= 150),
+     one warm-up (N21) before other loaded lifts (BACKLOG N6/N7/N21). */
   var RAMP_FULL_SECS = 270, RAMP_FEELER_SECS = 75, RAMP_FEELER_MIN_REST = 150, RAMP_WARM_SECS = 40;
 
   /* N22: every day ends with a display-only Zone 2 finisher (not a lift — no
@@ -166,12 +163,7 @@
     return { kind: "warm", secs: RAMP_WARM_SECS, steps: [{ load: snapStep(load * 0.5, e.step), reps: Math.round(e.r / 2) }] };
   }
 
-  /* N8: starting-load guesses for lifts whose programme load is blank. One
-     hand-checked anchor only — the Sunday incline DB fly from Friday's
-     incline DB press (same dumbbells, so the loads do transfer; a fly moves
-     roughly half the press per hand, the plan's flagged lowest-confidence
-     entry). Deliberately NOT a ratio table: machine loads do not transfer,
-     so everything else stays blank.                                          */
+  /* N8: one hand-checked starting guess (Sun DB fly ← Fri incline DB ×0.5). */
   var LOAD_GUESS_FACTOR = { "sun-incline-db-fly": 0.5 };
   /* Which lift anchors each guess (the factor's input), by stable lift id. */
   var LOAD_GUESS_FROM = { "sun-incline-db-fly": "fri-incline-db" };

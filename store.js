@@ -647,6 +647,17 @@
     p.savedAt = Date.now();
     return write(STORE, JSON.stringify(p));
   }
+  /** v389: the persisted write stamp of a raw payload string, or null when
+      absent/junk — a pure read for the app's two-tab freshness guard. */
+  function savedAtOf(raw) {
+    if (typeof raw !== "string" || !raw) return null;
+    try {
+      var p = JSON.parse(raw);
+      return p && typeof p.savedAt === "number" && isFinite(p.savedAt) ? p.savedAt : null;
+    } catch (e) { return null; }
+  }
+  /** The currently stored payload's write stamp (fresh read), or null. */
+  function storedSavedAt() { return savedAtOf(read(STORE)); }
 
   /** Snapshot the current payload before a destructive action. */
   function snapshot(p, label) {
@@ -776,11 +787,8 @@
     if (typeof target === "number" && s.sets.length < target) entry.partial = true;
     return entry;
   }
-  /* Bank every lift of a closing session (finish + roll share this). Iterates
-     the payload's state keys — always reconciled before a call — skipping
-     retired "old:" keys and slot/exId mismatches so a retired lift's sets
-     never land on whatever now occupies its slot. Same-sid upserts make a
-     finish-then-roll re-bank replace in place, never duplicate. */
+  /* Bank every lift of a closing session (finish + roll share this);
+     skips old:/exId mismatches; same-sid upserts stay idempotent. */
   function bankSessionLifts(p, DAYS, deps) {
     var n = 0;
     if (!p || !DAYS || !p.state) return 0;
@@ -1084,11 +1092,8 @@
     return merged;
   }
 
-  /* ── stable identity: re-home day:index records after a program reorder ────
-     Records and history entries stamp `exId`: a program edit that moves a
-     lift takes its data along instead of silently binding it to whatever
-     now sits there. No-op for the current program (and legacy records with
-     no exId).                                                                */
+  /* ── stable identity: re-home day:index records after a program reorder ──
+     (records follow their stamped exId; BACKLOG N20).                         */
   function reconcile(p, DAYS) {
     if (!p || !DAYS) return p;
     var idKey = Object.create(null), d, i, list, e, k, hk, arr, j, target, en;
@@ -1228,6 +1233,6 @@
     mergePayload: mergePayload, importMerge: importMerge, reconcile: reconcile,
     deloadActive: deloadActive,
     todayDay: todayDay, actualDay: actualDay, validDay: validDay, validDate: validDate,
-    dateKey: dateKey, sessionDate: sessionDate
+    dateKey: dateKey, sessionDate: sessionDate, savedAtOf: savedAtOf, storedSavedAt: storedSavedAt
   };
 });

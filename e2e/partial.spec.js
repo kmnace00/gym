@@ -131,6 +131,84 @@ test("Prev names the partial session actually done last (v387)", async ({ page }
 /* v388: banking every lift partially is performed work, but the week strip
    must not call the day done. One completed lift among seven partials is
    still a partial day; Progress counts no completed week day. */
+/* v389: a stale second tab must not overwrite the fresher tab's logged set.
+   Page B opens first (clean); page A logs a set; B's next commit is refused
+   with the honest stale message and A's set survives in storage. Pre-fix B
+   silently overwrote A. */
+test("a stale second tab cannot overwrite a fresher tab's set (v389)", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const errors = [];
+  const mk = async () => {
+    const p = await ctx.newPage();
+    p.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    p.on("pageerror", (e) => errors.push(String(e)));
+    await p.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
+    return p;
+  };
+  const stale = await mk();
+  await stale.goto(url);
+  await stale.evaluate(() => localStorage.clear());
+  await stale.reload(); // B boots empty; its stamp is the empty payload's
+
+  const fresh = await mk();
+  await fresh.goto(url);
+  await fresh.reload();
+  /* A logs one set on the first lift and flushes it */
+  await fresh.locator(".liftrow").first().click();
+  await fresh.locator("#doneBtn").click();
+  await fresh.waitForTimeout(50);
+  await fresh.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+
+  /* B was clean at A's storage event: it adopted A's data in place... */
+  await stale.waitForTimeout(300);
+  /* ...so B logging now writes legitimately on top of A's payload — A's set
+     is in B's adopted state and survives either way. */
+  await stale.locator(".liftrow").nth(1).click();
+  await stale.locator("#doneBtn").click();
+  await stale.waitForTimeout(300);
+  const afterAdopt = await fresh.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(afterAdopt.state["fri:0"] && afterAdopt.state["fri:0"].done, "A's set survives through adoption").toBe(1);
+
+  /* A BUSY stale tab: C opens before D writes, starts a rest (not clean),
+     so the storage event does nothing; C's next commit must refuse with the
+     honest stale message instead of clobbering D. */
+  const busy = await mk();
+  await busy.goto(url);
+  await busy.reload();
+  await busy.locator(".liftrow").first().click();
+  await busy.locator("#doneBtn").click(); // rest starts — page is busy
+  await busy.waitForTimeout(50);
+  const writer = await mk();
+  await writer.goto(url);
+  await writer.reload();
+  await writer.locator(".liftrow").nth(2).click();
+  await writer.locator("#doneBtn").click();
+  await writer.waitForTimeout(50);
+  await writer.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  /* Each page installs its own frozen clock, so wall-clock stamps do not
+     order across pages in the harness (they do on a real device). Force the
+     ordering the guard reads: D's stored write is newer than C's. */
+  await busy.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem("gym-tool-v2"));
+    raw.savedAt = Date.now() + 60000;
+    localStorage.setItem("gym-tool-v2", JSON.stringify(raw));
+  });
+  await busy.waitForTimeout(300);
+  /* C ends its rest and taps the load stepper — a definite commit through
+     the guarded persist path (rest-advance alone does not re-persist). */
+  await busy.locator("#skipRest").click();
+  await busy.waitForTimeout(200);
+  await busy.locator("#loadUp").click();
+  await busy.waitForTimeout(400);
+
+  const saved = await fresh.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(saved.state["fri:2"] && saved.state["fri:2"].done, "D's set survives C's stale commit").toBe(1);
+  await expect(busy.locator("#saveBar")).toBeVisible();
+  await expect(busy.locator("#saveBarText")).toContainText("Another tab saved newer data");
+  await ctx.close();
+  expect(errors, "no console errors").toEqual([]);
+});
+
 test("an all-partial Friday reads partly logged, not done (v388)", async ({ page }) => {
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });

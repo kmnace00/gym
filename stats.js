@@ -1,8 +1,4 @@
-/* ── progress analytics (pure) ──────────────────────────────────────────────
-   Aggregates the per-lift history ring buffer for the Progress view. No DOM,
-   no calendar "now" dependency, so results are deterministic and testable.
-   Input shape: the persisted payload ({ state, liftHistory, … }).
-   Browser global (window.Gym) + Node module.                                */
+/* ── progress analytics (pure, deterministic; window.Gym + Node) ───────── */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else {
@@ -273,12 +269,7 @@
     return out;
   }
 
-  /* ── week strip: Fri/Sat/Sun of the current training week ────────────────
-     `state` is done (all program lifts completed), partial (some work),
-     missed (past, none), today (today, none yet) or upcoming. A partial
-     entry is performed work, so it counts toward `lifts`/partial; only a
-     non-partial entry counts toward the completed set that can make a day
-     done (v388). Adherence lives here.                                      */
+  /* ── week strip (v388: worked vs completed counts; BACKLOG v388) ─────── */
   function weekLiftIndex(payload) {
     var lh = (payload && payload.liftHistory) || {}, idx = Object.create(null), k, arr, i, e;
     for (k in lh) if (Object.prototype.hasOwnProperty.call(lh, k)) {
@@ -392,11 +383,7 @@
         : (arr.length && arr[0] && typeof arr[0].exId === "string" ? arr[0].exId : k);
       for (i = 0; i < arr.length; i++) {
         e = arr[i]; if (!e) continue;
-        /* per-set rows agree with every other history reader (volume/PR/top
-           mover all use entrySets): a legacy entry without a set array counts
-           its setsDone copies, not a single flat row. An entry with no sets and
-           no known count but a flat set field keeps that one row rather than
-           vanishing; a truly empty entry exports nothing, like every reader. */
+        /* per-set rows via entrySets, like every other reader (v155). */
         sets = entrySets(e);
         if (!sets.length && (e.load !== undefined || e.reps !== undefined || e.rir !== undefined)) sets = [{ load: e.load, reps: e.reps, rir: e.rir }];
         rowName = typeof e.swap === "string" && e.swap ? e.swap : name; // a swapped session exports under the lift actually performed

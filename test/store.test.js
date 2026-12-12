@@ -1871,6 +1871,25 @@ test("bankEntry tolerates null/foreign set rows without throwing (v387)", () => 
   assert.equal(n, 2, "both lifts bank; the corrupt row does not abort the session");
 });
 
+/* v389: the two-tab freshness reader — pure, total, fail-open (null ⇒ the
+   app proceeds exactly as before the guard existed). */
+test("savedAtOf/storedSavedAt read write stamps, junk reads null (v389)", () => {
+  assert.equal(S.savedAtOf(JSON.stringify({ savedAt: 424242 })), 424242);
+  assert.equal(S.savedAtOf(JSON.stringify({ savedAt: 0 })), 0);
+  assert.equal(S.savedAtOf(JSON.stringify({})), null);
+  assert.equal(S.savedAtOf(JSON.stringify({ savedAt: "soon" })), null);
+  assert.equal(S.savedAtOf(JSON.stringify({ savedAt: null })), null);
+  assert.equal(S.savedAtOf("not json{"), null);
+  assert.equal(S.savedAtOf(""), null);
+  assert.equal(S.savedAtOf(null), null);
+  assert.equal(S.savedAtOf(undefined), null);
+  assert.equal(S.storedSavedAt(), null, "empty storage reads null (fail-open)");
+  const p = S.emptyPayload();
+  assert.equal(S.save(p), true);
+  assert.equal(typeof p.savedAt, "number");
+  assert.equal(S.storedSavedAt(), p.savedAt, "a saved payload's stamp is readable back");
+});
+
 test("rollSession with a bank bundle banks the stale session, idempotently (v386)", () => {
   const fri = new Date(2026, 10, 6, 10).getTime();
   const sun = new Date(2026, 10, 8, 10).getTime();

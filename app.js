@@ -113,11 +113,7 @@
   function metricFor(e, load, reps) {
     return progressMetric(load, reps, { bw: !!(e && e.bw), assist: !!(e && e.assist), bodyweight: payload && payload.bodyweight });
   }
-  /* swap-aware metric for LIVE sets: a swapped lift's sets carry the
-     alternate's own external load, so they're valued as plain weight
-     (bw:false, assist:false) — the liftValuation/bankLift rule — never
-     bodyweight-minus-help. The doneBtn PR hint reads live sets, so it
-     must agree with how sets are banked elsewhere. */
+  /* swap-aware metric for LIVE sets (liftValuation rule; BACKLOG v151). */
   function metricForLive(e, s, load, reps) {
     var val = liftValuation(e, s);
     return progressMetric(load, reps, { bw: val.bw, assist: val.assist, bodyweight: payload && payload.bodyweight });
@@ -151,6 +147,12 @@
 
   /* immediate saves; steppers coalesce writes during press-and-hold */
   var saveTimer = null, saveDirty = false, saveFailed = false, dataWarn = null, saveBarMsg = "";
+  /* v389: two-tab freshness — `lastSavedAt` is OUR stamp (updated only on a
+     successful persist); storage newer than it means another page wrote. */
+  var lastSavedAt = 0, staleSaved = false;
+  function adoptStoredStamp() { lastSavedAt = Gym.storedSavedAt() || 0; }
+  /* true when storage carries a newer write than ours (refuse the write) */
+  function storageNewer() { var s = Gym.storedSavedAt(); return s !== null && s > lastSavedAt; }
   function syncSaveBar() {
     if (!saveBar) return;
     /* one-shot note lives here — the backup bar is day-only */
@@ -161,7 +163,7 @@
       return;
     }
     /* a live write failure outranks load warnings; salvage counts are folded
-       into its copy (B5-11) */
+       into its copy (B5-11). A refused stale write (v389) sits below it. */
     if (saveFailed || dataWarn === "save") {
       var le = dataWarn === "salvaged" ? (Gym.lastLoadError() || {}) : null;
       saveBar.hidden = false;
@@ -170,6 +172,13 @@
       saveBarAction.hidden = false;
       saveBarAction.textContent = "Export";
       saveBarDownload.hidden = !le;
+    } else if (staleSaved) {
+      /* v389: another tab wrote newer data; our writes are refused until we reload */
+      saveBar.hidden = false;
+      saveBarText.textContent = "Another tab saved newer data — reload to see it";
+      saveBarAction.hidden = false;
+      saveBarAction.textContent = "Reload";
+      saveBarDownload.hidden = true;
     } else if (dataWarn === "salvaged") {
       var se = Gym.lastLoadError() || {};
       saveBar.hidden = false;
@@ -198,7 +207,11 @@
   function persistNow() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     payload.cur = cur; payload.idx = idx;
+    /* v389: refuse to overwrite a fresher tab's write — compare BEFORE
+       save() re-stamps; our stamp advances only on success. */
+    if (storageNewer()) { staleSaved = true; saveFailed = false; syncSaveBar(); return; }
     saveFailed = !Gym.save(payload);
+    if (!saveFailed) { lastSavedAt = payload.savedAt || lastSavedAt; staleSaved = false; }
     saveDirty = false;
     syncSaveBar();
   }
@@ -210,7 +223,10 @@
     if (saveTimer) return;
     saveTimer = setTimeout(function () {
       saveTimer = null; payload.cur = cur; payload.idx = idx;
-      saveFailed = !Gym.save(payload); saveDirty = false; syncSaveBar();
+      if (storageNewer()) { staleSaved = true; saveFailed = false; saveDirty = false; syncSaveBar(); return; }
+      saveFailed = !Gym.save(payload);
+      if (!saveFailed) { lastSavedAt = payload.savedAt || lastSavedAt; staleSaved = false; }
+      saveDirty = false; syncSaveBar();
     }, 250);
   }
   function commit() { saveDirty = true; persistNow(); }
@@ -451,11 +467,7 @@
   function priorEntries() {
     var entries = Gym.series(payload, cur, idx).filter(progressionEntry); // swaps and deload weeks don't feed progression
     var s = curSt();
-    /* only drop the newest filtered entry when it IS this session's banked
-       entry (dated today). After a swap/deload completion today's raw entry
-       is filtered out, so the last filtered one is a REAL prior session and
-       must be kept — dropping it would discard genuine history, reading two
-       sessions back. */
+    /* drop the newest only when it IS today's banked entry (v153). */
     var last = entries.length ? entries[entries.length - 1] : null;
     var skip = last && s.done >= effSets(ex()) && last.date === Gym.sessionDate(payload);
     return skip ? entries.slice(0, entries.length - 1) : entries;
@@ -503,11 +515,7 @@
     var stall = stallLoad(ex(), pri);
     var su = suggestLoad(ex(), last, prior);
     renderPrev(su);
-    /* B6-07: the suggestion is the ORIGINAL lift's next load from its own
-       progression (swapped entries excluded — suggestions / P11). While
-       swapped, the alternate's load lives in swapLoad/swapLoads, so the
-       original's nudge is noise and Apply would write a dormant field —
-       hide the line (Prev above is still shown). */
+    /* B6-07: while swapped, hide the original's nudge (Prev still shown). */
     if (curSt().swapAlt) { line.hidden = true; applyBtn.hidden = true; return; }
     if (!su.last) { line.hidden = true; applyBtn.hidden = true; return; }
     /* B6-09: in a deload week the suggestion is planFor's load 10% lighter, and the line says why. */
@@ -786,10 +794,7 @@
     btn.removeAttribute("aria-pressed");
     btn.setAttribute("aria-label", editSet >= 0 ? "Done editing — finish editing this set" : complete ? "All sets done. Tap to add an extra set." : "Set Done");
 
-    /* N5: on a finished lift the primary action is moving on — the earliest
-       still-open lift, the same target GO picks (B3-34). "Add extra set"
-       stays one tap below it. With the day complete it routes to the day
-       view, where Finish lives. */
+    /* N5: finished lift's primary action moves on (B3-34 target). */
     var goBtn = document.getElementById("goNextBtn");
     if (goBtn) {
       var openIdx = complete && editSet < 0 ? nxIdx : -1;
@@ -1395,10 +1400,7 @@
       curSt().reps = clampReps(Math.round(v)); if (editSet >= 0) applySetEdit(); commit(); render(); renderRestPrep(restCtl.view()); syncRestNext();
     });
   }
-  /* No aria-label on these zones: the visible text IS the name
-     ("Load (lb) 135"). A fixed "Edit load" label fails Label-in-Name
-     the moment the value changes — the name would stop containing
-     the text on screen. Content-as-name stays true at every value. */
+  /* No aria-label: visible text is the name (Label-in-Name, v353). */
   [{id:"loadVal",fn:editLoad},{id:"repVal",fn:editReps}].forEach(function(x){
     var m=/** @type {HTMLElement} */ (document.getElementById(x.id).parentNode);
     m.tabIndex=0; m.setAttribute("role","button");
@@ -1887,10 +1889,7 @@
     if (sheetPendingBack !== null) { lastFocus = sheetPendingBack; sheetPendingBack = null; } // caught mid-close
     drag = { id: ev.pointerId, startY: ev.clientY, baseY: baseY, dy: 0, lastY: ev.clientY, lastT: ev.timeStamp || Date.now(), vel: 0, card: card };
     sheetSeq++; // any pending settle callback is now stale
-    /* freeze at the grabbed spot: the inline transform still holds the settle's
-       TARGET (off-screen on a close, rest on an entrance) — write the computed
-       position back before dropping the transition class, or the card snaps
-       there for a frame and the first move jumps it again */
+    /* freeze at the grabbed spot before dropping the transition (v360). */
     card.style.transform = "translateY(" + baseY + "px)";
     card.classList.remove("sheet-settle", "sheet-snap");
     card.classList.add("dragging");
@@ -2045,7 +2044,7 @@
     setMsg("File too large — backups must be under 5 MB");
     ev.target.value = "";
   }
-  function saveResult(snapOk) { return saveFailed ? " — NOT saved — storage full; export now" : " ✓" + (snapOk ? "" : " (no undo copy — storage full)"); }
+  function saveResult(snapOk) { return saveFailed ? " — NOT saved — storage full; export now" : staleSaved ? " — not saved (another tab is newer; reload)" : " ✓" + (snapOk ? "" : " (no undo copy — storage full)"); }
   function ent(n) { return n === 1 ? "entry" : "entries"; }
   function pl(n, w) { return w + (n === 1 ? "" : "s"); }
   replaceFile.addEventListener("change", function (ev) {
@@ -2059,6 +2058,7 @@
         var restored = Gym.reconcile(imported, DAYS);
         resetEdit(); planMsg = ""; timerIdle("", "");
         var snapOk = Gym.snapshot(payload, "pre-restore");
+        adoptStoredStamp(); /* v389: user-intended replace wins over storage */
         payload = restored;
         Gym.rollSession(payload, Gym.todayDay(splitMode()), null, rollBank());
         rehomeSessionDay();
@@ -2083,6 +2083,7 @@
         var merged = Gym.importMerge(payload, String(reader.result), stats);
         resetEdit(); planMsg = ""; timerIdle("", "");
         var snapOk = Gym.snapshot(payload, "pre-merge");
+        adoptStoredStamp(); /* v389: user-intended replace wins over storage */
         payload = Gym.reconcile(merged, DAYS); cur = payload.cur; idx = payload.idx;
         if (!DAYS[cur]) cur = "fri";
         if (idx >= DAYS[cur].ex.length) idx = 0;
@@ -2304,11 +2305,7 @@
   loadPushRec();
   if (pushRec && pushRec.id) pushPost("/api/cancel", {});
 
-  /* two-tap confirm for destructive actions. v367: the arm saves the button's
-     child nodes + aria-label; restore re-appends the SAME nodes (textContent
-     flattened the pill's #elapsed span) and undoes the arm's
-     aria-label=confirmText so screen readers hear the armed state. Text-only
-     buttons keep the data-label fallback. */
+  /* two-tap confirm (v367: arm saves child nodes + aria-label; BACKLOG). */
   var armedFn = null, armedUntil = 0, armedBtn = null, armedT = null, armedNodes = null, armedAria = null;
   function restoreArmed() {
     if (!armedBtn) return;
@@ -2355,6 +2352,7 @@
   function doClearAll() {
     resetEdit(); planMsg = ""; timerIdle("", "");
     var snap = Gym.snapshot(payload, "pre-clear");
+    adoptStoredStamp(); /* v389: user-intended replace wins over storage */
     payload = Gym.emptyPayload(); cur = payload.cur; idx = 0; view = "day";
     applySplit(payload);
     clearUndo(); render(); syncClock(); commit(); updateFoot();
@@ -2451,6 +2449,7 @@
     if (!restored || restored.__future) { setMsg("Snapshot is not readable."); return; }
     resetEdit(); planMsg = ""; timerIdle("", "");
     var snapOk = Gym.snapshot(payload, "pre-snapshot-restore");
+    adoptStoredStamp(); /* v389: user-intended replace wins over storage */
     applySplit(restored);
     payload = Gym.reconcile(restored, DAYS);
     Gym.rollSession(payload, Gym.todayDay(splitMode()), null, rollBank());
@@ -2467,10 +2466,11 @@
      offer the preserved copy; failed save → export now */
   saveBarAction.onclick = function () {
     if (saveFailed) { openModal(); return; }   /* "Export" — the write is failing, not the load */
+    if (staleSaved) { reloadFromStorage(); return; }   /* v389: "Reload" — explicit consent */
     if (dataWarn === "salvaged") {
       /* the recovered payload lives in memory only — save it explicitly */
       persistNow();
-      if (saveFailed) { setMsg("Couldn't save — export now"); }
+      if (saveFailed || staleSaved) { setMsg("Couldn't save — export now"); }
       else { dataWarn = null; saveBarMsg = "Recovered log kept ✓"; syncSaveBar(); var ft = menuBtn.getClientRects().length ? menuBtn : document.getElementById("skipRest"); if (ft && ft.getClientRects().length) ft.focus(); }
     } else if (dataWarn === "corrupt") {
       downloadText(Gym.quarantineRaw() || "", "gym-quarantine-" + Gym.dateKey() + ".json", "application/json");
@@ -2483,6 +2483,37 @@
   saveBarDownload.onclick = function () {
     downloadText(Gym.quarantineRaw() || "", "gym-quarantine-" + Gym.dateKey() + ".json", "application/json");
   };
+
+  /* v389: reload the payload from storage in place (the boot sequence minus
+     one-shot wiring). The explicit Reload action is user consent; the
+     storage-event path calls it only when the page is provably clean. */
+  function reloadFromStorage() {
+    resetEdit(); planMsg = ""; timerIdle("", "");
+    var loaded = Gym.load();
+    applySplit(loaded);
+    payload = Gym.reconcile(loaded, DAYS);
+    var loadErr = Gym.lastLoadError();
+    if (loadErr && (loadErr.kind === "corrupt" || loadErr.kind === "future" || loadErr.kind === "salvaged")) dataWarn = loadErr.kind;
+    else dataWarn = null;
+    Gym.rollSession(payload, Gym.todayDay(splitMode()), null, rollBank());
+    rehomeSessionDay();
+    cur = payload.cur; idx = payload.idx;
+    if (!DAYS[cur]) cur = payload.active && payload.active.day ? payload.active.day : "fri";
+    if (idx >= DAYS[cur].ex.length || idx < 0) idx = 0;
+    view = "day";
+    lastSavedAt = payload.savedAt || 0; staleSaved = false;
+    clearUndo();
+    render(); syncClock();
+    if (!dataWarn) { saveBarMsg = "Updated in another tab ✓"; syncSaveBar(); }
+  }
+  /* storage events fire only in OTHER documents — a clean page adopts fresh
+     data; a busy page does nothing here and refuses honestly at write time. */
+  window.addEventListener("storage", function (ev) {
+    if (!ev || ev.key !== Gym.STORE) return;
+    var incoming = Gym.savedAtOf(ev.newValue || "");
+    if (incoming === null || incoming <= lastSavedAt) return;
+    if (!saveDirty && !saveTimer && restCtl.view().phase === "idle" && editSet < 0 && modal.hidden && summary.hidden) reloadFromStorage();
+  });
 
   /* ── boot ──────────────────────────────────────────────────────────────── */
   /* Home-Screen mode on iOS can under-report the dynamic viewport height, so
@@ -2517,6 +2548,7 @@
   /* a session from an earlier date is banked; today starts fresh but keeps loads */
   Gym.rollSession(payload, Gym.todayDay(splitMode()), null, rollBank());
   rehomeSessionDay();
+  lastSavedAt = payload.savedAt || 0; /* v389: our stamp = the bytes we just read */
   cur = payload.cur; idx = payload.idx;
   if (!DAYS[cur]) cur = payload.active && payload.active.day ? payload.active.day : "fri";
   if (idx >= DAYS[cur].ex.length || idx < 0) idx = 0;

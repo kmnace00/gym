@@ -2,6 +2,129 @@
 
 Date: 2026-11-08 · Lead: deepseek/deepseek-flash · Scope: UX friction, product evolution, tech debt.
 
+## Two-tab staleness guard (Dec 12, 2026) — v389
+
+Status: DESIGN → BUILD (this session; Khang approved the parked
+NEEDS_DESIGN item with "go" on Dec 12). Tier-2 review **BLOCK**ed the first
+draft on three pinning gaps; amended below with the reviewer's required pins
+(stamp ownership/order + per-callsite policy; named stale-bar state;
+enumerated reload sequence).
+
+### Problem
+
+`persistNow()`/`scheduleSave()` (`app.js`) write the whole in-memory payload
+via `Gym.save` (`store.js`) with no freshness check and no `storage` event
+listener. Tab B opened before tab A logs a set will overwrite A's set on its
+next commit (stepper, day switch, any `commit()`): silent loss of logged
+data across two live pages sharing one origin (iOS Safari tabs). The
+`flushSave` comment already states the intent — "a clean page must not
+overwrite data changed outside its copy" — but nothing enforces it.
+
+### Decision
+
+**Freshness check at write time; reload only when provably clean.** No merge,
+no `savedAt` schema field, no reload-during-work.
+
+1. **Guard placement & stamp order (app.js owns the check).**
+   `store.save()` keeps today's stamp-then-write (line 647) untouched — the
+   guard MUST compare *before* that re-stamp, so it lives in `app.js` at the
+   two choke points (`persistNow()` and `scheduleSave()`'s timer), never
+   after `save()` stamps (that ordering is a silent no-op: `savedAt` would
+   always be `now`). One owner of "our stamp": `lastSavedAt` in `app.js`,
+   updated **only on successful persist** (never on a failed/quota write —
+   today's mint-on-failure at store.js:647 makes `p.savedAt` unsafe as the
+   comparator). `store.js` gains only a pure reader: `savedAtOf(raw)` →
+   stored stamp or null (parse errors swallowed; null ⇒ proceed ≡ today).
+   - **Initialization:** `lastSavedAt = payload.savedAt || 0` at boot
+     (after `load()`), refreshed after every successful persist and after
+     every wholesale payload replacement (below).
+   - **Intentional replaces bypass by user intent.** Restore (replace),
+     merge import, snapshot undo, and Clear-all swap `payload` wholesale and
+     are user-initiated fresh writes: each sets
+     `lastSavedAt = savedAtOf(stored raw) || 0` *before* its `commit()`, so
+     the guard adopts storage's current stamp and the write proceeds (then
+     `save()` mints a newer one). Set-split mutates in place (stamp intact —
+     no reset needed). The internal `save()` calls inside
+     `importRaw`/`importMerge` (store.js) stay unguarded by design: they run
+     only from those user-initiated handlers, which adopt-then-commit
+     through the guarded path immediately after. Absent own stamps
+     (`emptyPayload`, salvaged payloads, `migrateV2`) read as 0 ⇒ proceed,
+     exactly as today.
+2. **Named stale-bar state (`staleSaved`).** A refused write sets
+   `staleSaved = true` (distinct from `saveFailed`); a successful persist
+   clears it. Precedence in `syncSaveBar`: live write failure
+   (`saveFailed`) first, then `staleSaved`, then `dataWarn` states.
+   - Copy: "Another tab saved newer data — reload to see it"; the save-bar
+     action becomes **Reload** (in-place reload per (3), or a plain
+     `location.reload()` if the page cannot prove clean — the button is the
+     user's explicit consent either way).
+   - `saveResult()` gains the stale branch: refusals never append the false
+     "storage full" suffix.
+   - **Salvage wedge guarded:** "Keep recovered log" checks `staleSaved`
+     alongside `saveFailed` before declaring success or clearing
+     `dataWarn`.
+   - `saveBarAction` precedence: `saveFailed` → Export (today);
+     `staleSaved` → Reload; salvaged/corrupt/future unchanged.
+3. **Storage-event reload, enumerated sequence.** Listen for `storage`
+   events filtered to `ev.key === Gym.STORE`. Reload only when the incoming
+   stamp is newer than `lastSavedAt` **and the page is clean**:
+   `!saveDirty && !saveTimer && restCtl.view().phase === "idle"` (pinned:
+   `phase`, NOT `!ticking` — paused/GO carry live state) `&& editSet < 0 &&
+   modal.hidden && summary.hidden`. The reload sequence is extracted from
+   boot, excluding one-shot wiring (viewport listeners, SW registration,
+   `initTheme`/`initNotify`):
+   `resetEdit()` → `timerIdle("", "")` (defensive; gate already implies
+   idle) → `loaded = Gym.load()` → `applySplit` → `reconcile` →
+   `rollSession(..., rollBank())` → `rehomeSessionDay()` →
+   `cur`/`idx` clamp → `lastSavedAt = payload.savedAt || 0` →
+   `syncClock()` (the guarded interval owner — never boot's raw
+   `setInterval`) → `render()` → one-shot save-bar note
+   "Updated in another tab ✓". Landing on the day view is UX-only loss;
+   uncommitted text-field keystrokes may be discarded by a clean reload
+   (no logged sets affected — stated). If the page is **not clean** on the
+   event, do nothing: the next write attempt refuses via (1)/(2) and the
+   user reloads explicitly. Never auto-discard mid-work UI state.
+4. **Boot is unchanged.** A page that loads after another page's writes
+   already reads the freshest bytes via `load()`; its boot `commit()`
+   compares equal stamps and proceeds (the ms-load/commit race fails safe:
+   refusal, not clobber).
+
+### Why not merge / full reload?
+
+- Merge-on-write (the import path) unions history but resolves live `state`
+  by progress score — wrong tool for two tabs racing on the *same* live
+  session: the fresher page's sets would be silently re-scored.
+- Unconditional reload on `storage` discards unsaved UI state (mid-rest
+  countdown, mid-edit working values) — the exact danger the parked item
+  flagged. The clean-page gate makes reload safe by construction: clean
+  means there is nothing to lose.
+- The common case (second tab left open, first tab used) resolves itself:
+  the stale tab's next write is refused with an honest message instead of
+  silently eating the fresher tab's sets.
+
+### Verification
+
+- Unit (`test/store.test.js`): `savedAtOf` matrix (valid stamp, missing,
+  junk, non-object); `save` refuses when storage is newer (seed a newer
+  `savedAt`, attempt save with an older-stamped payload → false, storage
+  bytes untouched); save proceeds when storage is older/equal/absent.
+- E2E (fails pre-fix): two pages on one context — page A logs a set and
+  finishes; page B (opened before A's set, clean) shows the updated data
+  without reload, or at minimum its own next commit is refused with the
+  honest message and A's set survives in storage. Playwright two-page
+  fixture on `file://` (same origin, shared localStorage).
+- Gate: `npm run check`, `npm run typecheck`, `npm run e2e` (both viewports).
+
+### Risks / non-goals
+
+- Two tabs *both* actively logging: the fresher writer wins; the loser's
+  in-memory sets since its last save are refused with a message, not
+  silently merged — honest, and the phone-single-tab reality makes this
+  the rare path. No live merge (non-goal).
+- `savedAt` is wall-clock: two pages could tie at ms resolution. Ties pass
+  the guard (equal = ours) — bounded, same class as the existing seq max.
+- Rollback: one revert; no schema change (`savedAt` already persisted).
+
 ## Partial-entry progression exclusion (Dec 12, 2026) — v386
 
 Status: DESIGN → BUILD (this session; Khang authorized design-spec edits and the
