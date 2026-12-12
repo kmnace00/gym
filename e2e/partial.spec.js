@@ -99,3 +99,31 @@ test("the roll path banks a stale session's sets into history (v386)", async ({ 
   expect(entry.date).toBe("2026-12-04");
   expect(errors, "no console errors").toEqual([]);
 });
+
+/* v387: Prev names the session actually done last. A newest partial entry
+   fell through to the older completed session (suggestion's fallback), so
+   the line he loads the bar from showed sets he didn't do last — the same
+   lie v185 fixed for deload. The suggestion still falls back (v386). */
+test("Prev names the partial session actually done last (v387)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.clock.install({ time: new Date("2026-11-13T10:00:00") }); // Friday
+  await page.goto(url);
+  await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
+    v: 5, cur: "fri", idx: 0, state: {},
+    liftHistory: {
+      "fri:0": [
+        { date: "2026-10-30", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 3, sets: [{ load: 50, reps: 6, rir: 2 }, { load: 50, reps: 6, rir: 2 }, { load: 50, reps: 6, rir: 2 }] },
+        { date: "2026-11-06", load: 45, reps: 6, rir: 2, hitTop: false, setsDone: 1, partial: true, sets: [{ load: 45, reps: 6, rir: 2 }] }
+      ]
+    }
+  })));
+  await page.reload();
+  await page.locator(".liftrow").first().click();
+  await expect(page.locator("#prevLine")).toContainText("Prev (partial): 45×6");
+  await expect(page.locator("#prevLine")).not.toContainText("50×6");
+  /* the suggestion still reads the last COMPLETED session (v386) */
+  await expect(page.locator("#suggestText")).toContainText("keep 50");
+  expect(errors, "no console errors").toEqual([]);
+});

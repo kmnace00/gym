@@ -1829,6 +1829,48 @@ test("bankSessionLifts banks every lift with sets, skipping old:/exId mismatches
   assert.equal(p.liftHistory["old:retired"], undefined);
 });
 
+/* v387 mutation pins (survey item 2): the uniform-set fixtures above let
+   last-set mutants survive — these kill them. Representative = topSet pick;
+   hitTop = ANY set cleared top at target RIR (stallLoad reads it). */
+test("bankEntry representative is the top set, hitTop is any-set (v387)", () => {
+  const p = S.emptyPayload();
+  const e = { id: "test-lift", s: 3, top: 10, rir: 2, bw: false, assist: false };
+  /* epley: 60×6=72.0 > 55×9=71.5 > 50×4=56.7 — top is set 1, last is set 3 */
+  const a = S.bankEntry(p, e, { done: 3, sets: [{ load: 60, reps: 6, rir: 2 }, { load: 55, reps: 9, rir: 2 }, { load: 50, reps: 4, rir: 0 }] }, bankDeps());
+  assert.equal(a.load, 60);
+  assert.equal(a.reps, 6);
+  /* set 2 clears top 10? no — 9 < 10; set 1 is 6 < 10. Use a hit in set 1 only. */
+  const b = S.bankEntry(p, e, { done: 3, sets: [{ load: 60, reps: 11, rir: 2 }, { load: 55, reps: 6, rir: 2 }, { load: 50, reps: 4, rir: 0 }] }, bankDeps());
+  assert.equal(b.hitTop, true, "a top hit in set 1 counts even when the last set misses");
+  const c = S.bankEntry(p, e, { done: 3, sets: [{ load: 60, reps: 6, rir: 2 }, { load: 55, reps: 6, rir: 2 }, { load: 50, reps: 11, rir: 2 }] }, bankDeps());
+  assert.equal(c.hitTop, true, "a top hit in the last set counts too");
+  const d = S.bankEntry(p, e, { done: 3, sets: [{ load: 60, reps: 6, rir: 2 }, { load: 55, reps: 11, rir: 1 }, { load: 50, reps: 4, rir: 0 }] }, bankDeps());
+  assert.equal(d.hitTop, false, "reaching top below target RIR does not count");
+});
+
+/* v387 (survey item 4): a corrupt null set row must not throw out of the
+   builder — the throw propagated through bankSessionLifts (skipping later
+   good lifts) and rollSession (boot crash). Unreachable via the sanitize
+   boundary today; the pure function must still be total. */
+test("bankEntry tolerates null/foreign set rows without throwing (v387)", () => {
+  const p = S.emptyPayload();
+  p.active.date = "2026-11-06";
+  const e = P.DAYS.fri.ex[0];
+  const a = S.bankEntry(p, e, { done: 1, sets: [null] }, bankDeps());
+  assert.ok(a, "a null-only record still banks (placeholder row)");
+  assert.equal(a.setsDone, 1);
+  const b = S.bankEntry(p, e, { done: 2, sets: [null, { load: 60, reps: 6, rir: 2 }] }, bankDeps());
+  assert.equal(b.load, 60, "the real set is the representative");
+  assert.equal(b.setsDone, 2);
+  /* and the session banker keeps going past the corrupt lift */
+  p.state = {
+    "fri:0": { done: 1, exId: e.id, sets: [null] },
+    "fri:1": { done: 3, exId: P.DAYS.fri.ex[1].id, sets: [{ load: 45, reps: 6, rir: 2 }, { load: 45, reps: 6, rir: 2 }, { load: 45, reps: 6, rir: 2 }] }
+  };
+  const n = S.bankSessionLifts(p, P.DAYS, bankDeps());
+  assert.equal(n, 2, "both lifts bank; the corrupt row does not abort the session");
+});
+
 test("rollSession with a bank bundle banks the stale session, idempotently (v386)", () => {
   const fri = new Date(2026, 10, 6, 10).getTime();
   const sun = new Date(2026, 10, 8, 10).getTime();

@@ -138,10 +138,7 @@
     }
     return Stats.topSet(sets, function (l, r) { return metricFor(e, l, r); });
   }
-  /* Bank the whole set array — source for tonnage, PRs, CSV and the nudge.
-     v386: entry construction lives in store.bankEntry (one builder, shared
-     with the roll path); this keeps bankLift's mid-session bail semantics —
-     without force, an incomplete lift banks nothing (finish forces it). */
+  /* Bank the whole set array (v386: store.bankEntry builds; finish forces). */
   function bankDeps() { return { progressMetric: progressMetric, topSet: Stats.topSet, deloadSets: deloadSets }; }
   function bankLift(d, i, force) {
     var e = DAYS[d].ex[i], s = st(d, i);
@@ -149,9 +146,7 @@
     var entry = Gym.bankEntry(payload, e, s, bankDeps());
     if (entry) Gym.upsertHistory(payload, d, i, entry);
   }
-  /* v386: the bundle rollSession needs to bank a stale session at boot /
-     restore / snapshot-restore — resolved at call time (store.js loads
-     before stats.js, so nothing may be captured at factory load). */
+  /* v386: rollSession's bank bundle — resolved at call time. */
   function rollBank() { return { DAYS: DAYS, deps: bankDeps() }; }
 
   /* immediate saves; steppers coalesce writes during press-and-hold */
@@ -482,11 +477,11 @@
       el.hidden = false;
       return;
     }
-    if (newest && newest.deload) {
+    if (newest && (newest.deload || Stats.isPartialEntry(newest))) {
       var de = ex(), dtxt;
       if (newest.sets && newest.sets.length) dtxt = newest.sets.map(function (st) { return loadLabel(st.load, de) + "×" + st.reps; }).join(" · ");
       else dtxt = loadLabel(newest.load, de) + "×" + newest.reps + " × " + (newest.setsDone || 1) + ((newest.setsDone || 1) === 1 ? " set" : " sets");
-      el.textContent = "Prev (deload): " + dtxt;
+      el.textContent = "Prev (" + (newest.deload ? "deload" : "partial") + "): " + dtxt;
       el.hidden = false;
       return;
     }

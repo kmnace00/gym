@@ -748,13 +748,19 @@
     var val = s.swapAlt ? { bw: false, assist: false } : { bw: !!e.bw, assist: !!e.assist };
     var top = deps.topSet(s.sets, function (l, r) {
       return deps.progressMetric(l, r, { bw: val.bw, assist: val.assist, bodyweight: bw });
-    }) || s.sets[s.sets.length - 1];
-    var hit = false, j, x;
-    for (j = 0; j < s.sets.length; j++) if (s.sets[j].reps >= e.top && s.sets[j].rir >= e.rir) hit = true;
+    });
+    if (!isObj(top)) top = s.sets[s.sets.length - 1];
+    if (!isObj(top)) top = {};
+    var hit = false, j;
+    for (j = 0; j < s.sets.length; j++) {
+      var st = isObj(s.sets[j]) ? s.sets[j] : { reps: 0, rir: 0 };
+      if (st.reps >= e.top && st.rir >= e.rir) hit = true;
+    }
     var entry = {
       date: sessDate, load: top.load, reps: top.reps, rir: top.rir,
       hitTop: hit, setsDone: s.sets.length,
       sets: s.sets.map(function (x2) {
+        x2 = isObj(x2) ? x2 : {};
         var o = { load: x2.load, reps: x2.reps, rir: x2.rir };
         if (typeof x2.t === "number") o.t = x2.t;
         if (x2.edited) o.edited = true;
