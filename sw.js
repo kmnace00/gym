@@ -1,13 +1,9 @@
-/* Gym service worker:
-   - navigation requests: network-first, offline falls back to the app shell
-   - static assets: stale-while-revalidate (instant from cache, refreshed behind)
-   A failed script request must never return index.html — that surfaced as a
-   parse error in the gym basement. Only navigations get the shell.          */
-/* B3-31: CACHE and CACHE-HASH move together — tools/check-sw-cache.js hashes
-   the ASSETS contents and fails when the recorded hash no longer matches, so a
-   changed asset can't ship without a version bump.                         */
+/* Gym service worker: navigations network-first (offline → app shell);
+   static assets stale-while-revalidate. A failed script request must never
+   return index.html (parse error in the gym basement) — only navigations
+   get the shell. B3-31: CACHE/CACHE-HASH move together (check-sw-cache.js). */
 importScripts("./version.js");          // single source for the deploy tag (B3-33)
-const CACHE = GYM_VERSION; // CACHE-HASH: 870936c98f6932a3
+const CACHE = GYM_VERSION; // CACHE-HASH: dfdcf6f5e76ec681
 const ASSETS = [
   "./", "./index.html", "./version.js", "./style.css",
   "./program.js", "./store.js", "./timer.js", "./machine.js", "./stats.js", "./rest.js", "./restctl.js", "./app.js",
@@ -26,15 +22,11 @@ self.addEventListener("activate", (e) => {
   );
 });
 
-/* P2: rest banners when the phone is locked. The Worker (worker/README.md)
-   sends one JSON body shaped for both delivery paths: Safari 18.4+ reads the
-   declarative {"web_push":8030, notification} form and shows it without
-   waking this worker at all; iOS 16.4–18.3 and the other browsers fall back
-   to this handler. The handler must always end in exactly one
-   showNotification — a push that shows nothing gets the subscription
-   revoked on iOS. (On Safari 18.4+ this handler never runs: the
-   declarative body is shown by the browser itself.) Same tag as the
-   in-app banners, so the paths replace each other instead of stacking.  */
+/* P2: rest banners when locked. One JSON body serves both paths: Safari
+   18.4+ shows the declarative {"web_push":8030} form without waking this
+   worker; iOS 16.4–18.3 and other browsers fall back here. The handler must
+   always end in exactly one showNotification — a no-show gets the iOS
+   subscription revoked. Same tag as in-app, so paths replace, not stack.  */
 self.addEventListener("push", (e) => {
   e.waitUntil((async () => {
     let n = null;
@@ -45,7 +37,13 @@ self.addEventListener("push", (e) => {
       if (d && d.notification && typeof d.notification.title === "string" && d.notification.title) n = d.notification;
     } catch (err) { /* corrupt body — still show something, never no-show */ }
     if (!n) n = { title: "Gym", body: "Rest update" };
-    await self.registration.showNotification(n.title, n);
+    try {
+      await self.registration.showNotification(n.title, n);
+    } catch (err) {
+      /* a rejected showNotification is still a no-show on iOS — minimal
+         fallback so the push always lands                              */
+      await self.registration.showNotification("Gym", { body: "Rest update", tag: n.tag || "gym-rest" });
+    }
   })());
 });
 

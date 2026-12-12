@@ -172,7 +172,7 @@ async function captureWorker(page, failPlan) {
 
 async function pushArmedPage(page, opts) {
   const o = opts || {};
-  await page.addInitScript(({ key, id, seq, hidden, notify, permission }) => {
+  await page.addInitScript(({ key, id, seq, hidden, notify, permission, revoked }) => {
     if (key) localStorage.setItem("gym-push-vapid", key);
     localStorage.setItem("gym-push-api", "https://push.test");
     localStorage.setItem("gym-notify", notify ? "1" : "0"); // the tap must grant, then subscribe
@@ -189,7 +189,8 @@ async function pushArmedPage(page, opts) {
           window.__subs.push(so);
           return Promise.resolve({ toJSON: () => ({ endpoint: "https://fcm.googleapis.com/fcm/send/e2e", keys: { p256dh: "k", auth: "a" } }) });
         },
-        getSubscription: () => Promise.resolve({ unsubscribe: () => { window.__unsubs++; return Promise.resolve(true); } })
+        /* revoked: iOS silently dropped the subscription (getSubscription null) */
+        getSubscription: () => Promise.resolve(revoked ? null : { unsubscribe: () => { window.__unsubs++; return Promise.resolve(true); } })
       }
     };
     Object.defineProperty(navigator, "serviceWorker", {
@@ -198,7 +199,7 @@ async function pushArmedPage(page, opts) {
     });
     window.Notification = { permission: permission, requestPermission: () => Promise.resolve(permission) };
     Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-  }, { key: o.key === undefined ? PUSH_KEY : o.key, id: o.id, seq: o.seq, hidden: !!o.hidden, notify: !!o.notify, permission: o.permission || "granted" });
+  }, { key: o.key === undefined ? PUSH_KEY : o.key, id: o.id, seq: o.seq, hidden: !!o.hidden, notify: !!o.notify, permission: o.permission || "granted", revoked: !!o.revoked });
   await page.clock.install({ time: new Date(T0) });
   await page.goto(base);
   /* install ticks in real time; freeze at F0 so goAt/prepAt assertions are exact */
@@ -350,6 +351,25 @@ test("a 5xx on the schedule gets exactly one retry at the same seq", async ({ pa
   expect(posts[1].path).toBe("/api/schedule");
   expect(posts[2].path, "one immediate retry — a lost schedule costs one banner").toBe("/api/schedule");
   expect(posts[2].body.seq, "same seq: a double-apply is stale-dropped by the DO").toBe(posts[1].body.seq);
+});
+
+test("a revoked iOS subscription is healed at launch without a toggle tap", async ({ page }) => {
+  const posts = await captureWorker(page);
+  /* opt-in on, permission granted, a stored record — but iOS silently dropped
+     the real subscription (getSubscription null). Pre-fix nothing re-subscribed,
+     so away pushes could never arrive again while the toggle read "On". */
+  await pushArmedPage(page, { id: CAP_ID, seq: 5, hidden: true, notify: true, revoked: true });
+  await expect.poll(() => page.evaluate(() => window.__subs.length)).toBe(1);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("gym-push") || "null")?.id)).toBe(CAP_ID);
+  await expect.poll(() => posts.filter((p) => p.path === "/api/subscribe").length).toBe(1);
+});
+
+test("a live subscription is left alone at launch (no resubscribe)", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { id: CAP_ID, seq: 5, hidden: true, notify: true });
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => window.__subs.length)).toBe(0);
+  expect(posts.filter((p) => p.path === "/api/subscribe").length).toBe(0);
 });
 
 test("without a Worker URL nothing is ever sent (dormant path)", async ({ page }) => {
