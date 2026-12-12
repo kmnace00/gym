@@ -119,6 +119,11 @@ test("banner text: fixed strings, sanitized lift line, silent prep", () => {
   /* a single long token has no boundary to break at: hard cut stands */
   assert.ok(/^Up now — x{24}$/.test(L.buildNotification("go", "x".repeat(40)).notification.body));
   assert.equal(L.buildNotification("go", "").notification.body, "Next set is up");
+  /* Safari 18.4+ requires title + ABSOLUTE navigate for a valid declarative
+     notification; without it WebKit rejects the message and every delivery
+     falls back to a classic SW push (silent-push revocation risk).        */
+  assert.equal(go.notification.navigate, "https://kmnace00.github.io/gym/");
+  assert.equal(prep.notification.navigate, "https://kmnace00.github.io/gym/");
 });
 
 test("hkdf derivation matches RFC 8188 §3.1's published intermediate values", async () => {

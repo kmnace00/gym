@@ -215,7 +215,7 @@
     saveDirty = false;
     syncSaveBar();
   }
-  /* flush only when there is something to lose: a clean page must not overwrite data changed outside its copy. */
+  /* flush only with something to lose: a clean page must not overwrite data changed outside its copy */
   function flushSave() { if (saveDirty || saveTimer) persistNow(); }
   function scheduleSave() {
     saveDirty = true;
@@ -1440,7 +1440,7 @@
   /* ── set done ──────────────────────────────────────────────────────────── */
   document.getElementById("doneBtn").onclick = function () {
     var e = ex(), s = curSt();
-    /* Day-switch guard (v159): the session is dated by active.date, so logging on another day mis-dates it. */
+    /* Day-switch guard (v159): the session is active.date-dated; logging another day mis-dates it. */
     var actDay = payload.active && payload.active.day;
     if (actDay && actDay !== cur) {
       hintText = "This is " + (DAY_LABEL[cur] || "another day") + "'s lift, but the session is " +
@@ -1646,7 +1646,7 @@
       vol += Stats.entryVolume({ sets: s.sets || [], load: s.load, reps: s.reps, setsDone: s.done || 0, bw: val.bw, assist: val.assist }, payload.bodyweight);
     }
     vol = Math.round(vol);
-    /* the session's own date, not the wall clock: a pre-midnight workout banks on its start day (B3-11). */
+    /* session date, not wall clock: a pre-midnight workout banks on its start day (B3-11) */
     var sessionDay = Gym.sessionDate(payload);
     var prs = Stats.personalRecords(payload, DAYS, progressMetric).filter(function (p) { return p.date === sessionDay; }).length;
     var dur = entry && typeof entry.durationSec === "number" ? entry.durationSec : Gym.sessionElapsedSec(payload);
@@ -2187,13 +2187,12 @@
     for (i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
     return u;
   }
-  /* one promise chain + monotonic seq: HTTP/2 gives no ordering, so a cancel
-     racing a reschedule must land in order (seq + DO lastSeq); keepalive
-     lets the cancel outlive the page. */
+  /* one promise chain + monotonic seq (HTTP/2 ordering; keepalive lets a
+     cancel outlive the page) */
   function pushPost(path, payload) {
     if (!pushReady()) return;
-    /* two live pages share gym-push — take max(memory, storage) so a page
-       that slept can't spend a seq the other page already spent          */
+    /* two live pages share gym-push — take max(memory, storage) so a slept
+       page can't spend a seq the other page already spent               */
     try {
       var stored = JSON.parse(localStorage.getItem("gym-push") || "null");
       if (stored && stored.id === pushRec.id && (stored.seq || 0) > (pushRec.seq || 0)) pushRec.seq = stored.seq;
@@ -2209,7 +2208,7 @@
         });
       };
       return post().then(function (r) {
-        /* 404 = the Worker dropped our subscription (410 upstream) — stop pretending the toggle works */
+        /* 404 = Worker dropped our sub (410 upstream) — stop pretending it works */
         if (r.status === 404) {
           clearPushRec();
           /* silent when the user just switched off (its own cancel 404s) —
@@ -2231,8 +2230,8 @@
   function applyPushEffect(e) {
     if (e.type === "pushSchedule") {
       pushIntent = { goAt: e.goAt, prepAt: e.prepAt || 0, lift: pushLiftLine() };
-      /* visible: only the GO is armed — the 15 s heads-up joins at
-         visibilitychange, so an on-app rest never banners (v204 guard) */
+      /* visible: only GO armed — the 15 s heads-up joins at visibilitychange,
+         so an on-app rest never banners (v204 guard)                        */
       pushPost("/api/schedule", {
         goAt: e.goAt + PUSH_GO_DELAY,
         prepAt: e.prepAt && document.hidden ? e.prepAt : 0,
@@ -2253,26 +2252,31 @@
       });
     } else pushPost("/api/cancel", {});
   });
+  /* subscribe → register → store core (toggle tap + launch resync) */
+  function pushSubscribe(reg) {
+    return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKeyBytes() })
+      .then(function (sub) {
+        return fetch(PUSH_API + "/api/subscribe", {
+          method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          body: JSON.stringify({ subscription: sub.toJSON() }), credentials: "omit"
+        }).then(function (r) { return r.ok ? r.json() : null; });
+      })
+      .then(function (out) {
+        if (!out || !out.id) throw new Error("no id");
+        /* a reused endpoint keeps the Worker's monotonic seq (from 0 a dead
+           page's old posts could win again)                            */
+        pushRec = { id: out.id, seq: out.seq || 0 };
+        savePushRec();
+      });
+  }
   function pushOn() {
     loadPushRec();
     if (!PUSH_API || !PUSH_VAPID || !navigator.serviceWorker || !navigator.serviceWorker.ready) return;
     navigator.serviceWorker.ready.then(function (reg) {
       if (!reg || !reg.pushManager) return null;
-      /* subscribe inside the click's user activation — no network await
-         before it, and the key arrives as bytes, never a base64 string    */
-      return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKeyBytes() })
-        .then(function (sub) {
-          return fetch(PUSH_API + "/api/subscribe", {
-            method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" },
-            body: JSON.stringify({ subscription: sub.toJSON() }), credentials: "omit"
-          }).then(function (r) { return r.ok ? r.json() : null; });
-        })
-        .then(function (out) {
-          if (!out || !out.id) throw new Error("no id");
-          /* a reused endpoint keeps the Worker's monotonic seq — starting
-             from 0 would let a dead page's old posts win again         */
-          pushRec = { id: out.id, seq: out.seq || 0 };
-          savePushRec();
+      /* subscribe inside the click's user activation — no await before it */
+      return pushSubscribe(reg)
+        .then(function () {
           /* enabling mid-rest arms the live rest too */
           var v = restCtl.view();
           if (v.phase === "active" && v.secs > 0) {
@@ -2287,12 +2291,25 @@
         });
     }).catch(function () {});
   }
+  /* iOS revokes a sub after repeated no-show pushes (no pushsubscriptionchange) — heal at launch */
+  function pushResync() {
+    loadPushRec();
+    if (!pushReady() || !notifyOn() || !notifyAllowed()) return;
+    if (!navigator.serviceWorker || !navigator.serviceWorker.ready) return;
+    navigator.serviceWorker.ready.then(function (reg) {
+      if (!reg || !reg.pushManager || !reg.pushManager.getSubscription) return null;
+      return reg.pushManager.getSubscription().then(function (s) {
+        if (s) return undefined;
+        return pushSubscribe(reg).catch(function () {});
+      });
+    }).catch(function () {});
+  }
   function pushOff() {
     pushIntent = null;
     if (pushRec && pushRec.id) pushPost("/api/cancel", {});
     clearPushRec();
-    /* unsubscribe even if the cancel POST couldn't run: a dead endpoint
-       gets 410'd by the push service and the Worker drops its rows       */
+    /* unsubscribe even if the cancel couldn't run: a dead endpoint gets
+       410'd by the push service and the Worker drops its rows            */
     if (navigator.serviceWorker && navigator.serviceWorker.ready) {
       navigator.serviceWorker.ready.then(function (reg) {
         if (!reg || !reg.pushManager || !reg.pushManager.getSubscription) return undefined;
@@ -2304,6 +2321,7 @@
      once per load so a dead rest can't banner */
   loadPushRec();
   if (pushRec && pushRec.id) pushPost("/api/cancel", {});
+  pushResync();
 
   /* two-tap confirm (v367: arm saves child nodes + aria-label; BACKLOG). */
   var armedFn = null, armedUntil = 0, armedBtn = null, armedT = null, armedNodes = null, armedAria = null;
@@ -2516,17 +2534,14 @@
   });
 
   /* ── boot ──────────────────────────────────────────────────────────────── */
-  /* Home-Screen mode on iOS can under-report the dynamic viewport height, so
-     the app box ends above the real screen bottom (a strip of body shows).
-     Pin the shell to window.innerHeight — the one height the engine always
-     reports right — kept in step with rotation and the URL bar. */
+  /* Home-Screen iOS under-reports viewport height (a strip of body shows);
+     pin the shell to window.innerHeight, kept in step with rotation/URL bar. */
   function syncViewportHeight() {
     var h = window.innerHeight;
     var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
       /** @type {any} */ (window.navigator).standalone === true;
-    /* Standalone paints to the physical screen edge (852 px on a 15 Pro), but
-       the usable box is innerHeight (793 px); reserve the 59 px difference at
-       the bottom so content clears the system chrome. safe-area alone lies. */
+    /* Standalone paints to the screen edge (852px on a 15 Pro) but the usable
+       box is innerHeight (793px); reserve the difference at the bottom. safe-area lies. */
     var gap = 0;
     if (standalone && window.screen && window.screen.height > h && window.screen.height - h <= 200) {
       gap = window.screen.height - h;

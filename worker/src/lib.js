@@ -214,6 +214,12 @@ function buildNotification(kind, lift) {
     notification: {
       title: go ? "Rest done — GO" : "Rest almost done",
       body: lift ? (go ? "Up now — " + lift : "Get ready — " + lift) : (go ? "Next set is up" : "Next set soon"),
+      /* navigate is REQUIRED for a valid declarative notification on
+         Safari 18.4+ (title + absolute navigate URL is the minimum).
+         Without it WebKit rejects the message and falls back to the SW
+         push event, where a no-show counts toward subscription revocation
+         (3 silent pushes) — away banners then stop entirely (Dec 12).    */
+      navigate: "https://kmnace00.github.io/gym/",
       tag: "gym-rest",
       lang: "en",
       silent: !go

@@ -102,6 +102,42 @@ test("the push handler shows the payload's notification exactly once", async () 
   assert.equal(p.shown[0].opts.tag, "gym-rest");
 });
 
+test("a rejected showNotification falls back to a minimal banner (never a no-show)", async () => {
+  const shown = [];
+  let done;
+  const listeners = {};
+  const sandbox = {
+    URL: URL,
+    importScripts: () => {},
+    GYM_VERSION: "gym-test",
+    fetch: () => Promise.resolve({ ok: true, clone: () => ({}) }),
+    caches: {
+      open: () => Promise.resolve({ match: () => Promise.resolve(null), put: () => Promise.resolve(), addAll: () => Promise.resolve() }),
+      keys: () => Promise.resolve([]), delete: () => Promise.resolve(true), match: () => Promise.resolve(null)
+    },
+    self: {
+      location: { origin: ORIGIN },
+      addEventListener: (type, fn) => { listeners[type] = fn; },
+      skipWaiting: () => {},
+      registration: { showNotification: (title, opts) => {
+        shown.push({ title: title, opts: opts });
+        if (opts && opts.body && opts.body.indexOf("Up now") >= 0) return Promise.reject(new Error("bad options"));
+        return Promise.resolve();
+      } },
+      clients: { claim: () => {}, matchAll: () => Promise.resolve([]), openWindow: () => Promise.resolve() }
+    }
+  };
+  vm.runInNewContext(swSource, sandbox);
+  listeners.push({
+    data: { json: () => ({ web_push: 8030, notification: { title: "Rest done — GO", body: "Up now — Squat", tag: "gym-rest" } }) },
+    waitUntil: (pr) => { done = pr; }
+  });
+  await done;
+  assert.equal(shown.length, 2, "the rejected payload banner is retried minimal");
+  assert.equal(shown[1].title, "Gym");
+  assert.equal(shown[1].opts.tag, "gym-rest");
+});
+
 test("a corrupt push body still shows a fallback banner, never silence", async () => {
   const p = pushListeners();
   let done;
