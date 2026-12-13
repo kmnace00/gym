@@ -658,9 +658,12 @@ test("readSnapshot validates its metadata at the boundary", () => {
   assert.equal(S.readSnapshot(), null, "a non-object snapshot is dropped");
 });
 
-/* N2 v417: the snapshot slot is now a stack {v:1,undo≤3,redo≤1} (newest
-   first). Legacy single-slot values read as a depth-1 undo stack; an old
-   build reading the wrapper finds no `.payload` and hides the button. */
+/* N2 v417: the stack {v:1,undo≤3,redo≤1} (newest first). v418: redo is a
+   stack too (≤3) with `nextDir` ("undo"|"redo") persisted alongside naming
+   the NEXT offer, recomputed from the post-move stacks on every writer, so
+   a multi-step walk continues in one direction until that stack exhausts.
+   Legacy single-slot values read as a depth-1 undo stack; an old build
+   reading the wrapper finds no `.payload` and hides the button. */
 const SNAP_KEY = "gym-tool-v2-snapshot";
 function snapPayload(bw) { const p = S.emptyPayload(); p.bodyweight = bw; return p; }
 
@@ -741,6 +744,104 @@ test("a legacy single-slot snapshot reads as depth 1 (N2)", () => {
   assert.equal(S.readSnapshot().payload.bodyweight, 66);
 });
 
+test("a v417 stack with one redo reads losslessly and derives nextDir (N2 v418)", () => {
+  /* v417 wrote {v:1,undo,redo:[one]} with no nextDir — the adoption of that
+     stack (and of a legacy single slot) must not change its meaning. */
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({
+    v: 1,
+    undo: [{ at: 1762000000000, label: "pre-reset-day", payload: snapPayload(90) }],
+    redo: [{ at: 1762000001000, label: "pre-snapshot-restore", payload: snapPayload(91) }]
+  }));
+  let st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1, "a v417 undo stack reads as-is");
+  assert.equal(st.redo.length, 1, "a v417 one-entry redo reads losslessly");
+  assert.equal(st.redo[0].payload.bodyweight, 91);
+  assert.equal(st.nextDir, "undo", "absent nextDir derives from a non-empty undo stack");
+
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({
+    v: 1,
+    undo: [],
+    redo: [{ at: 1762000001000, label: "pre-snapshot-restore", payload: snapPayload(91) }]
+  }));
+  st = S.readSnapshotStack();
+  assert.equal(st.nextDir, "redo", "absent nextDir derives to redo at an empty-undo bottom");
+
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({ at: 1762000000000, label: "pre-clear", payload: snapPayload(66) }));
+  st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1, "the pre-v417 single slot still reads as depth-1 undo");
+  assert.equal(st.nextDir, "undo", "a legacy read derives the undo direction");
+  assert.deepEqual(
+    { undo: st.undo.length, redo: st.redo.length },
+    { undo: 1, redo: 0 },
+    "a legacy read carries no redo entries"
+  );
+});
+
+test("redo keeps the newest three through read, write, and trim (N2 v418)", () => {
+  const ent = (bw) => ({ at: 1762000000000, label: "pre-snapshot-restore", payload: snapPayload(bw) });
+  /* writers pass `lastMoved` (the handler's move); the store derives and
+     persists `nextDir` from the resulting stacks. */
+  assert.equal(S.writeSnapshotStack({ v: 1, undo: [], redo: [ent(94), ent(93), ent(92), ent(91)], lastMoved: "undo" }), true);
+  let st = S.readSnapshotStack();
+  assert.deepEqual(st.redo.map((e) => e.payload.bodyweight), [94, 93, 92],
+    "four redo entries trim to the newest three, oldest dropped");
+  assert.equal(st.nextDir, "redo", "an undo that empties the undo stack leaves redo as the next offer");
+
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({
+    v: 1, undo: [], redo: [ent(95), ent(94), ent(93), ent(92), ent(91)], nextDir: "redo"
+  }));
+  st = S.readSnapshotStack();
+  assert.deepEqual(st.redo.map((e) => e.payload.bodyweight), [95, 94, 93],
+    "a stored redo stack longer than three reads sliced to the newest three");
+  assert.equal(st.nextDir, "redo", "a stored nextDir is honored as written");
+});
+
+test("oversize redo entries are trimmed into the shared byte budget (N2 v418)", () => {
+  const bigRedo = (tag) => ({ at: 1762000000000, label: "pre-snapshot-restore", payload: { v: 5, tag, pad: "x".repeat(2000000) } });
+  assert.equal(S.writeSnapshotStack({ v: 1, undo: [], redo: [bigRedo("new"), bigRedo("old")], lastMoved: "undo" }), true);
+  const st = S.readSnapshotStack();
+  assert.equal(st.redo.length, 1, "two ~2M-char redo payloads exceed the 3M-char stack budget");
+  assert.equal(st.redo[0].payload.tag, "new", "the newest redo entry is retained, the older is dropped");
+  assert.equal(st.nextDir, "redo");
+});
+
+test("a fresh snapshot resets direction to undo and clears redo (N2 v418)", () => {
+  assert.equal(S.writeSnapshotStack({
+    v: 1, undo: [], redo: [{ at: 1762000000000, label: "pre-snapshot-restore", payload: snapPayload(92) }], lastMoved: "undo"
+  }), true);
+  let st = S.readSnapshotStack();
+  assert.equal(st.redo.length, 1);
+  assert.equal(st.nextDir, "redo", "the prior walk's next offer is redo");
+
+  assert.equal(S.snapshot(snapPayload(93), "fresh-destructive"), true);
+  st = S.readSnapshotStack();
+  assert.equal(st.redo.length, 0, "pushing a new snapshot clears the redo stack");
+  assert.equal(st.nextDir, "undo", "a fresh snapshot starts a new timeline offering undo");
+  assert.equal(st.undo[0].label, "fresh-destructive");
+  const raw = JSON.parse(global.localStorage.getItem(SNAP_KEY));
+  assert.equal(raw.nextDir, "undo", "the written stack carries the reset direction");
+});
+
+test("nextDirOf continues a walk, then reverses at exhaustion (N2 v418)", () => {
+  /* the store derivation the button and handler both read: after a move in
+     one direction the NEXT offer is that direction while it lasts. */
+  const e = () => ({ at: 1, label: "x", payload: snapPayload(70) });
+  assert.equal(S.nextDirOf({ undo: [e()], redo: [e(), e()], lastMoved: "undo" }), "undo",
+    "undo remains while undo survives");
+  assert.equal(S.nextDirOf({ undo: [], redo: [e(), e()], lastMoved: "undo" }), "redo",
+    "an undo to the bottom reverses to redo");
+  assert.equal(S.nextDirOf({ undo: [e()], redo: [e()], lastMoved: "redo" }), "redo",
+    "redo×1 keeps offering redo while redo survives (undo non-empty does not matter)");
+  assert.equal(S.nextDirOf({ undo: [e()], redo: [], lastMoved: "redo" }), "undo",
+    "an exhausted redo reverses to undo");
+  assert.equal(S.nextDirOf({ undo: [e()], redo: [], lastMoved: "undo" }), "undo");
+  assert.equal(S.nextDirOf({ undo: [], redo: [], lastMoved: "undo" }), "redo",
+    "the toggle case: both stacks empty after deep walks still names a direction");
+  assert.equal(S.nextDirOf({ undo: [e()], redo: [e()], lastMoved: undefined }), "undo",
+    "no recorded move (push/write without one) offers undo when available");
+  assert.equal(S.nextDirOf({ undo: [], redo: [e()], lastMoved: undefined }), "redo");
+});
+
 test("junk stack entries are dropped or zeroed without throwing (N2)", () => {
   global.localStorage.setItem(SNAP_KEY, JSON.stringify({
     v: 1,
@@ -758,7 +859,12 @@ test("junk stack entries are dropped or zeroed without throwing (N2)", () => {
   assert.equal(st.redo.length, 1);
   assert.equal(st.redo[0].at, 0);
   global.localStorage.setItem(SNAP_KEY, "{not json");
-  assert.deepEqual(S.readSnapshotStack(), { undo: [], redo: [] }, "corrupt bytes read as empty stacks");
+  const ec = S.readSnapshotStack();
+  assert.deepEqual(
+    { undo: ec.undo.length, redo: ec.redo.length, nextDir: ec.nextDir },
+    { undo: 0, redo: 0, nextDir: "undo" },
+    "corrupt bytes read as an empty stack in the undo direction"
+  );
 });
 
 const HOSTILE_RAW = '{"v":3,"state":{"__proto__":{"done":5,"evil":1},"constructor":{"done":4},"fri:0":{"done":3,"sets":"oops"}},"liftHistory":{"__proto__":[{"date":"2026-11-09","load":1,"reps":1,"rir":1}],"constructor":[{"date":"2026-11-10","load":"1e999","reps":2,"rir":2}],"fri:0":[{"date":"2026-11-08","load":"1e999","reps":"six","rir":"high","sets":"oops"}]},"sessionLog":[{"id":"__proto__","date":"2026-11-08","status":"complete","durationSec":1e999,"lifts":{"__proto__":{"bad":1},"fri:0":{"done":3,"sets":"oops"}}},{"id":"constructor","date":"2026-11-09","status":"complete","durationSec":99999999999999999999999999999999999,"lifts":null}]}';

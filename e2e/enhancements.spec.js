@@ -382,6 +382,77 @@ test("undo walks down the stack and redoes at the bottom (N2 v417)", async ({ pa
   expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
 });
 
+test("undo×2 keeps the redo stack — redo×2 restores post-clear work (N2 v418 critic repro)", async ({ page }) => {
+  /* The critic's repro: sets logged AFTER Clear all live only in the redo
+     slot after Undo #1. Undo×2 replaced that slot, so Redo×2 lost them. */
+  await seed(page, {
+    v: 5, cur: "fri", idx: 0, bodyweight: 165,
+    state: { "fri:0": { done: 1, load: 60, reps: 6, rir: 2, topHits: 0, lastRir: 2, sets: [{ load: 60, reps: 6, rir: 2 }] } },
+    liftHistory: {}, sessionLog: []
+  });
+  const readP = () => page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2"));
+    const f = (p.state && p.state["fri:0"]) || {};
+    return { done: f.done || 0, sets: f.sets || [] };
+  });
+  const logSet = async () => {
+    await page.locator(".liftrow").first().click();
+    await page.locator("#doneBtn").click(); await page.locator("#skipRest").click();
+    await page.locator("#backBtn").click();
+  };
+
+  // Reset day → done cleared; log a post-reset set
+  await page.locator("#menuBtn").click();
+  await page.locator("#resetDay").click(); await page.locator("#resetDay").click();
+  await page.locator("#modalClose").click();
+  await logSet();
+  let p = await readP();
+  expect(p.done, "post-reset set logs").toBe(1);
+
+  // Clear all → log post-clear work at a marker load (62.5 = one step up);
+  // it lives only in the redo slot after Undo #1
+  await page.locator("#menuBtn").click();
+  await page.locator("#clearAll").click(); await page.locator("#clearAll").click();
+  await page.locator("#modalClose").click();
+  await page.locator(".liftrow").first().click();
+  await page.locator("#loadUp").click(); // 62.5, the post-clear marker
+  await page.locator("#doneBtn").click(); await page.locator("#skipRest").click();
+  await page.locator("#backBtn").click();
+  p = await readP();
+  const postClear = p;
+  expect(postClear.sets.length, "post-clear work exists before undo").toBe(1);
+  expect(postClear.sets[0].load, "post-clear marker load").toBe(62.5);
+
+  await page.locator("#menuBtn").click();
+  await expect(page.locator("#restoreSnapshot")).toContainText("Undo Clear (");
+  await expect(page.locator("#restoreSnapshot")).toContainText("· 1 more saved");
+
+  // Undo #1 → post-reset work; button offers the deeper undo
+  await page.locator("#restoreSnapshot").click();
+  await expect(page.locator("#modalMsg")).toContainText("Snapshot restored");
+  await expect(page.locator("#restoreSnapshot")).toContainText("Undo Reset day (");
+
+  // Undo #2 → pre-reset work; button offers REDO with two steps to go
+  await page.locator("#restoreSnapshot").click();
+  await expect(page.locator("#restoreSnapshot")).toContainText("Redo snapshot restore (");
+  await expect(page.locator("#restoreSnapshot")).toContainText("· 1 more to redo");
+
+  // Redo #1 → post-reset work again (newest redo entry)
+  await page.locator("#restoreSnapshot").click();
+  p = await readP();
+  expect(p.done, "redo #1 returns to the post-reset state").toBe(1);
+
+  // Redo #2 → the post-Clear sets MUST come back (the money assert)
+  await page.locator("#restoreSnapshot").click();
+  p = await readP();
+  expect(p.sets, "the post-clear sets survive Undo×2 → Redo×2").toEqual(postClear.sets);
+  // direction exhausted → reversed: the next offer is undo again, and its
+  // top entry is the payload saved by the last redo ("Snapshot restore"),
+  // with the pre-clear entry still beneath it
+  await expect(page.locator("#restoreSnapshot")).toContainText("Undo Snapshot restore (");
+  await expect(page.locator("#restoreSnapshot")).toContainText("· 1 more saved");
+});
+
 test("arming a second destructive button restores the first one's label (B5-10)", async ({ page }) => {
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });

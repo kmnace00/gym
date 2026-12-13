@@ -2017,16 +2017,19 @@
         snapBtn.textContent = "Undo last reset / restore";
       } else {
         snapBtn.hidden = false;
-        var snap = stk.undo.length ? stk.undo[0] : stk.redo[0];
+        /* v418: nextDir = next offer */
+        var redoing = stk.nextDir === "redo" && stk.redo.length > 0;
+        var snap = redoing ? stk.redo[0] : stk.undo[0];
         // name the snapshot: what it was and when it was taken (B3-20)
         var when = snap.at ? fmtDate(Gym.dateKey(new Date(snap.at))) : "";
-        if (stk.undo.length) {
+        if (!redoing) {
           var label = String(snap.label || "last change").replace(/^pre-/, "").replace(/-/g, " ");
           label = label.charAt(0).toUpperCase() + label.slice(1);
           var more = stk.undo.length > 1 ? " · " + (stk.undo.length - 1) + " more saved" : "";
           snapBtn.textContent = "Undo " + label + (when ? " (" + when + ")" : "") + more;
         } else {
-          snapBtn.textContent = "Redo snapshot restore" + (when ? " (" + when + ")" : "");
+          var rmore = stk.redo.length > 1 ? " · " + (stk.redo.length - 1) + " more to redo" : "";
+          snapBtn.textContent = "Redo snapshot restore" + (when ? " (" + when + ")" : "") + rmore;
         }
       }
     }
@@ -2504,7 +2507,9 @@
   });
   document.getElementById("restoreSnapshot").onclick = function () {
     var stk = Gym.readSnapshotStack();
-    var redoing = !stk.undo.length && stk.redo.length > 0;
+    /* v418: walk continues in one direction until its stack exhausts */
+    var redoing = stk.nextDir === "redo" ? stk.redo.length > 0 : false;
+    if (!redoing && !stk.undo.length && stk.redo.length > 0) redoing = true;
     var snap = redoing ? stk.redo[0] : (stk.undo.length ? stk.undo[0] : null);
     if (!snap || !snap.payload) { setMsg("No snapshot saved yet."); return; }
     var restored = Gym.migrate(JSON.stringify(snap.payload));
@@ -2512,7 +2517,8 @@
     resetEdit(); planMsg = ""; timerIdle("", "");
     /* N2: persist stack move before adopting; failure keeps prior stack. */
     var moved = { at: Date.now(), label: "pre-snapshot-restore", payload: payload };
-    if (redoing) { stk.redo.shift(); stk.undo.unshift(moved); } else { stk.undo.shift(); stk.redo = [moved]; }
+    stk.lastMoved = redoing ? "redo" : "undo";
+    if (redoing) { stk.redo.shift(); stk.undo.unshift(moved); } else { stk.undo.shift(); stk.redo.unshift(moved); }
     var snapOk = Gym.writeSnapshotStack(stk);
     adoptStoredStamp(); /* v389: user-intended replace wins over storage */
     applySplit(restored);
@@ -2632,7 +2638,7 @@
     });
     navigator.serviceWorker.register("./sw.js").then(function (reg) {
       swReg = reg;
-      /* belt-and-braces: a worker already waiting at boot (hadController guards first installs). */
+      /* a worker already waiting at boot (hadController guards installs) */
       if (hadController && reg && reg.waiting && updateBar) { pendingUpdate = true; if (updateBarText) updateBarText.textContent = "App updated — reload to use the new version."; updateBar.hidden = false; }
     }).catch(function () {});
   }

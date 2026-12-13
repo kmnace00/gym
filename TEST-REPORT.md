@@ -1049,3 +1049,48 @@ e2e/enhancements.spec.js:346 › undo walks down the stack and redoes at the bot
 - Hook updates (shape-only): `e2e/features.spec.js` U69/U70 now read `.undo[0].payload` (the newest push) instead of the single-slot `.payload`; every assertion unchanged.
 
 commit: 70f2d1a (Cell AD; TEST-REPORT hash line updated to the committed digest after the last app edit — see BACKLOG for the funding record)
+
+# TEST-REPORT — Cell AF-Fix (v417 critic fixup, N2 close-out)
+
+## v418 — redo becomes a stack; Undo×2 no longer destroys it
+
+### The defect (critic BLOCK, lead-traced)
+
+Restore handler (`app.js:~2515` pre-fix): the undo branch did `stk.redo = [moved]` (**assignment**). S0 —A→ S1 —B→ S2(live): Undo#1 → redo=[S2], adopt S1; Undo#2 → redo=[S1] overwrites [S2], adopt S0 — S2 exists nowhere. With the e2e shape it is worse: sets logged AFTER Clear all live only in the redo slot after Undo#1 (the handler `commit()`s the adopted payload over STORE), so Undo,Undo,Redo,Redo loses them silently. The v417 walk pin (`e2e/enhancements.spec.js:~346`) stopped after one Redo asserting S1, codifying the loss; `readSnapshotStack` also sliced redo to ≤1 (`store.js:~689`) and `trimStack` only ever popped undo.
+
+### Direction model (verified by full walk trace before writing)
+
+`nextDir` on the wrapper names the NEXT move the button offers. Every writer recomputes it from the post-move stacks (`nextDirOf`, keyed on `lastMoved`): continue the moved direction while that stack survives, else reverse. An initial `lastDir`-as-last-move variant was **traced and rejected on code evidence**: after Undo#1,Undo#2, `lastDir="undo"` with undo empty re-offers undo forever. Walk S0→S1→S2 (undo=[S1,S0]) → Undo#1 adopt S1 (redo=[S2], undo=[S0], next=undo) → Undo#2 adopt S0 (redo=[S1,S2], undo=[], next=redo) → Redo#1 adopt S1 (undo=[S0], redo=[S2], next=redo) → Redo#2 adopt S2 (undo=[S1,S0], next=undo) ✓. Depth-1 toggle: S0→S1 → Undo (redo=[S1], next=redo) → Redo (undo=[S0], next=undo) ✓. Compat: v417 `{v:1,undo,redo:[one]}` (no `nextDir`) reads losslessly; derivation empty-undo→"redo" else "undo"; legacy single-slot unchanged.
+
+### Failing-first (HEAD `be0eb7c` + tests only)
+
+Unit (`test/store.test.js` N2 block, 5 new — `npm run check` → **406 tests, 401 pass, 5 fail**):
+
+```
+✖ a v417 stack with one redo reads losslessly and derives nextDir (N2 v418) — nextDir undefined
+✖ redo keeps the newest three through read, write, and trim (N2 v418) — redo sliced to 1
+✖ oversize redo entries are trimmed into the shared byte budget (N2 v418)
+✖ a fresh snapshot resets direction to undo and clears redo (N2 v418) — nextDir undefined == 'redo'
+✖ nextDirOf continues a walk, then reverses at exhaustion (N2 v418) — not a function
+```
+
+E2E (critic repro, 1 new beside the v417 walk; its asserts untouched):
+
+```
+✘ 1 e2e/enhancements.spec.js:385:1 › undo×2 keeps the redo stack — redo×2 restores post-clear work (N2 v418 critic repro)
+    Error: expect(locator).toContainText("· 1 more to redo") failed
+    Received string:    "Redo snapshot restore (Nov 6)"
+```
+
+(Post-fix intermediate failure of the same pin at the final label — `Received: "Undo Snapshot restore (Nov 6) · 1 more saved"` — was a wrong test expectation, not a code defect: after two redos the undo-top is the last redo's `pre-snapshot-restore` payload, so "Undo Snapshot restore" is the honest label; the money assert — post-Clear sets byte-equal — already passed there. Fixed the expectation, kept the assert.)
+
+### Gate after fix
+
+- `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK (digest `70d765c71b899259`); **407 unit pass / 0 fail** (402 baseline + 5 new).
+- `npm run typecheck`: clean (exit 0).
+- Targeted: `npx playwright test e2e/enhancements.spec.js e2e/features.spec.js --grep "undo|snapshot|Snapshot|restore|Restart|U69|U70"` — **40 passed**, incl. both walk pins, U69/U70, v404 pair, U27.
+- Full: `npm run e2e` — **486 passed / 0 failed** (485 baseline + 1 new).
+- `node tools/check-sw-cache.js`: OK — 14 assets, digest `70d765c71b899259`. `gym-v418`. Precache **337,863 B, headroom 57 B** (396 B baseline at v417; overrun funded by condensing historical comments in `store.js`/`app.js` — rules unchanged where they live, reasoning in their BACKLOG entries; ceiling untouched).
+- **Concurrent-tree caveat (for the lead):** a second session edited this same checkout mid-cell — `program.js` (Sunday fly ↔ DB-lateral superset dropped, Khang's Dec 13 ask) + its staged tests (`test/program.test.js`, `e2e/features.spec.js`, `e2e/guideclamp.spec.js`, `e2e/sunday.spec.js`) and had already bumped `version.js` to gym-v418 / `sw.js` CACHE-HASH. The gate above was therefore run in an isolated worktree of `be0eb7c` + this cell's diff only (**407 / typecheck clean / 486**, digest `176cf47de6e9b0da`), then the fix was transported to this tree and the hash recomputed over both sessions' assets (`70d765c71b899259`, `check-sw-cache OK`, precache 337,863 B incl. their `program.js`). Only this cell's six files are in this commit; `program.js` is untouched *by this cell* — the other session must reconcile its hash when it commits (or the lead sequences them).
+
+commit: PENDING-LEAD

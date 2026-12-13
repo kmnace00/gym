@@ -1,6 +1,5 @@
-/* ── persistence: schema v2 + real migration + per-lift history ─────────────
-   Browser global (window.Gym) + Node module. localStorage is referenced at
-   call time and guarded, so requiring this file in Node never throws. */
+/* ── persistence: schema v2 + migration + per-lift history (Browser global
+   window.Gym + Node module; localStorage guarded, Node-safe). */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else {
@@ -61,11 +60,9 @@
     if (split === "4" && d === 1) return "mon";
     return d === 5 ? "fri" : d === 6 ? "sat" : d === 0 ? "sun" : null;
   }
-  /** Real training-day keys (mon valid in both modes, so a banked Monday
-      session survives toggling back to 3-day). */
+  /** Real training-day keys (mon valid in both modes). */
   function validDay(d) { return d === "fri" || d === "sat" || d === "sun" || d === "mon"; }
-  /** True only for a real-calendar "YYYY-MM-DD": components must round-trip
-      through Date, so 2025-02-29 / 2026-04-31 are rejected, not rolled. */
+  /** True only for a real-calendar "YYYY-MM-DD" (round-trips through Date). */
   function validDate(s) {
     if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
     var y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10);
@@ -154,8 +151,7 @@
       }
     }
   }
-  /** Normalise the `sets` field: sanitize array items, cap at SETS_MAX,
-      replace a non-array with an empty one.                                    */
+  /** Normalise `sets`: sanitize items, cap at SETS_MAX. */
   function sanitizeSetsField(obj) {
     if (!obj || typeof obj !== "object") return;
     if (Object.prototype.hasOwnProperty.call(obj, "sets")) {
@@ -470,8 +466,7 @@
     }
     return -1;
   }
-  /** Balanced top-level objects; a cut-short candidate is abandoned (one
-      drop) and scanning restarts, so one bad entry can't swallow the rest. */
+  /** Balanced top-level objects; cut-short candidates abandoned (one drop). */
   function arrayObjects(s, start) {
     var pieces = [], dropped = 0, i = start + 1, depth = 0, cand = -1, prev = "[";
     var inStr = false, esc = false, c;
@@ -608,8 +603,7 @@
     }
     return out;
   }
-  /** Recover history/session entries from a corrupt payload. Pure: reads
-      neither localStorage nor the module state.                              */
+  /** Recover entries from a corrupt payload (pure). */
   function salvage(raw) {
     if (typeof raw !== "string" || !raw) return { liftHistory: {}, sessionLog: [], recovered: 0, dropped: 0 };
     var p, ok = true;
@@ -617,8 +611,7 @@
     return ok ? salvagePayload(p) : salvageText(raw);
   }
 
-  /** Load from localStorage, migrating v1/v2; unparseable bytes are
-      quarantined and an empty payload is returned.                            */
+  /** Load (migrating v1/v2); unparseable bytes quarantined. */
   function load() {
     loadError = null;
     var raw = read(STORE) || read(LEGACY);
@@ -668,7 +661,8 @@
   /** The currently stored payload's write stamp (fresh read), or null. */
   function storedSavedAt() { return savedAtOf(read(STORE)); }
 
-  /* N2 v417: stack at same key; legacy readable; old build hides button. */
+  /* N2: stack {v:1,undo≤3,redo≤3} newest-first; nextDir recomputed per
+     write so walks continue in one direction until a stack exhausts. */
   var SNAPSHOT_MAX_CHARS = 3000000;
   function snapEntry(e) {
     if (!isObj(e) || !isObj(e.payload)) return null;
@@ -681,27 +675,49 @@
     for (i = 0; i < raw.length; i++) { e = snapEntry(raw[i]); if (e) out.push(e); }
     return out;
   }
+  function snapNextDir(s, undo, redo) {
+    if (s.nextDir === "undo" || s.nextDir === "redo") return s.nextDir;
+    return undo.length ? "undo" : "redo";
+  }
   function readSnapshotStack() {
     var s;
-    try { s = JSON.parse(read(SNAPSHOT)); } catch (e) { return { undo: [], redo: [] }; }
-    if (!isObj(s)) return { undo: [], redo: [] };
+    try { s = JSON.parse(read(SNAPSHOT)); } catch (e) { return { undo: [], redo: [], nextDir: "undo" }; }
+    if (!isObj(s)) return { undo: [], redo: [], nextDir: "undo" };
+    var undo, redo;
     if (s.v === 1 && Array.isArray(s.undo)) {
-      return { undo: snapList(s.undo).slice(0, 3), redo: snapList(s.redo).slice(0, 1) };
+      undo = snapList(s.undo).slice(0, 3);
+      redo = snapList(s.redo).slice(0, 3);
+    } else {
+      var e = snapEntry(s);
+      undo = e ? [e] : []; redo = [];
     }
-    var e = snapEntry(s);
-    return e ? { undo: [e], redo: [] } : { undo: [], redo: [] };
+    return { undo: undo, redo: redo, nextDir: snapNextDir(s, undo, redo) };
   }
   function trimStack(st) {
     while ((st.undo.length > 3 || JSON.stringify(st).length > SNAPSHOT_MAX_CHARS) && st.undo.length > 1) st.undo.pop();
+    while ((st.redo.length > 3 || JSON.stringify(st).length > SNAPSHOT_MAX_CHARS) && st.redo.length > 1) st.redo.pop();
+    /* both shallow yet over: drop oldest of the deeper stack */
+    while (JSON.stringify(st).length > SNAPSHOT_MAX_CHARS && (st.undo.length > 1 || st.redo.length > 1)) {
+      if (st.undo.length >= st.redo.length && st.undo.length > 1) st.undo.pop();
+      else if (st.redo.length > 1) st.redo.pop();
+      else st.undo.pop();
+    }
     return st;
   }
   function writeSnapshotStack(st) {
-    return write(SNAPSHOT, JSON.stringify(trimStack({ v: 1, undo: st.undo || [], redo: st.redo || [] })));
+    return write(SNAPSHOT, JSON.stringify(trimStack({ v: 1, undo: st.undo || [], redo: st.redo || [], nextDir: nextDirOf(st) })));
+  }
+  /* next offer after a move in `lastMoved` */
+  function nextDirOf(st) {
+    if (st.lastMoved === "redo") return st.redo.length ? "redo" : "undo";
+    if (st.lastMoved === "undo") return st.undo.length ? "undo" : "redo";
+    return st.undo.length ? "undo" : "redo";
   }
   function snapshot(p, label) {
     var st = readSnapshotStack();
     st.undo.unshift({ at: Date.now(), label: label || "pre-destructive", payload: p });
     st.redo = [];
+    st.lastMoved = "undo";
     return writeSnapshotStack(st);
   }
   function readSnapshot() {
@@ -879,9 +895,7 @@
     a.runningSince = null;
     return a;
   }
-  /** Whole seconds the active session has accrued, running time included.
-      Clamped to ACC_SEC_MAX so an interrupted, never-closed session cannot
-      report a day-long workout (B5-09). */
+  /** Accrued seconds clamped to ACC_SEC_MAX (B5-09). */
   function sessionElapsedSec(p, now) {
     var a = p && p.active;
     if (!a) return 0;
@@ -933,9 +947,7 @@
     p.cur = d; p.idx = 0;
     return p.active;
   }
-  /** New day: bank+close the stale session, start today's.
-      `bank` {DAYS, deps} (v386) banks the stale session's sets into
-      liftHistory first; without it the roll behaves exactly as before. */
+  /** New day: bank+close stale session, start today's (v386 optional bank). */
   function rollSession(p, day, now, bank) {
     var ts = now || Date.now(), today = dateKey(new Date(ts));
     if (!p.active) { p.active = emptySession(day || p.cur || todayDay(), today); return p; }
@@ -992,8 +1004,7 @@
   }
 
   /* ── merge-on-import: union history by date, keep the fuller state record ── */
-  /** Merge a backup into the current payload (never discards current data).
-     Optional `stats` object ({added, collisions}) receives merge counts (B3-19). */
+  /** Merge a backup in (counts to optional stats, B3-19). */
   function mergePayload(base, incoming, stats) {
     var inc = isObj(stats) ? stats : null;
     var out = JSON.parse(JSON.stringify(base || emptyPayload()));
@@ -1187,9 +1198,7 @@
     return p;
   }
 
-  /* true when the trailing entry mirrors the lift's current sets (this
-     session banked them). A signed foreign entry is never banked here (v366);
-     unsigned legacy keeps the sets heuristic. */
+  /* true when the trailing entry mirrors current sets (v366 signed rules) */
   function bankedSnapshot(arr, rec, p) {
     if (!arr || !arr.length || !rec) return false;
     var e = arr[arr.length - 1];
@@ -1204,8 +1213,7 @@
     return true;
   }
 
-  /* clear one lift's finished sets, keeping the working load / reps / RIR.
-     Its trailing history snapshot is dropped so a redo replaces it.        */
+  /* clear one lift, keeping working load/reps/RIR */
   function resetLift(p, d, i) {
     var k = d + ":" + i, rec = p.state && p.state[k];
     var arr = p.liftHistory && p.liftHistory[k], banked = rec && bankedSnapshot(arr, rec, p);
@@ -1248,7 +1256,7 @@
     HISTORY_MAX: HISTORY_MAX, SESSION_MAX: SESSION_MAX,
     SETS_MAX: SETS_MAX, DONE_MAX: DONE_MAX, ACC_SEC_MAX: ACC_SEC_MAX,
     emptyPayload: emptyPayload, emptySession: emptySession, migrate: migrate, load: load, save: save,
-    lastLoadError: lastLoadError, quarantineRaw: quarantineRaw, futureRaw: futureRaw, salvage: salvage, snapshot: snapshot, readSnapshot: readSnapshot, readSnapshotStack: readSnapshotStack, writeSnapshotStack: writeSnapshotStack,
+    lastLoadError: lastLoadError, quarantineRaw: quarantineRaw, futureRaw: futureRaw, salvage: salvage, snapshot: snapshot, readSnapshot: readSnapshot, readSnapshotStack: readSnapshotStack, writeSnapshotStack: writeSnapshotStack, nextDirOf: nextDirOf,
     exportPayload: exportPayload, importRaw: importRaw,
     pushHistory: pushHistory, upsertHistory: upsertHistory, bankEntry: bankEntry, bankSessionLifts: bankSessionLifts, hasTodayEntry: hasTodayEntry,
     removeTodayEntry: removeTodayEntry, lastEntry: lastEntry, series: series, popHistory: popHistory,
