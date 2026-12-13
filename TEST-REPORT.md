@@ -13,7 +13,7 @@
   - `npm run e2e`: **463 passed / 0 failed** (31.1 s).
   - `node tools/check-sw-cache.js`: OK — 14 assets, digest `c5b0179ef28e3ea2` (unchanged). `gym-v410`.
 
-commit: PENDING-LEAD
+commit: af575db (docs) — lead-verified: docs-only diff (GLOSSARY/RESEARCH/BACKLOG/TEST-REPORT), no app/version/hash change, gates re-run personally (387 unit / typecheck clean / 463 e2e).
 
 ---
 
