@@ -186,6 +186,24 @@ test("restart lift clears sets but keeps load", async ({ page }) => {
   await expect(page.locator("#loadVal")).toHaveText(loadBefore);
 });
 
+test("restarting a lift mid-rest idles the rest (v399)", async ({ page }) => {
+  await page.goto(url);
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click(); // set 1 logged -> rest starts
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+
+  await page.locator("#detailsBtn").click(); // peek: rest-quiet hides the editor, Restart included
+  await expect(page.locator("#doneBtn")).toBeHidden();
+  await page.locator("#setLog .setrow").first().click(); // editing a set lifts the quiet
+  await expect(page.locator("#doneBtn")).toBeVisible();
+
+  await page.locator("#resetLiftBtn").click();
+  await page.locator("#resetLiftBtn").click(); // two taps
+  await expect(page.locator("#setCount")).toContainText("Set 1 of 3");
+  await expect(page.locator("#timerBar"), "a restarted lift must not leave its rest counting down").not.toHaveClass(/active|go|paused/);
+  await expect(page.locator("#doneBtn")).toBeVisible(); // editor back, not stuck behind rest-quiet
+});
+
 test("reset day clears all lifts via the menu (two taps)", async ({ page }) => {
   await page.goto(url);
   await page.locator(".liftrow").first().click();

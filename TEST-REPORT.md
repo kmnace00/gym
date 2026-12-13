@@ -1,3 +1,43 @@
+# TEST-REPORT — Cell M (gym UI/UX loop, survey round 6 item T1-1)
+
+## v399 — restarting a lift mid-rest idles the rest
+
+- **Baseline (v398, HEAD 3ad1899):** 375 unit / typecheck clean / 445 e2e; precache 337,794 B, **126 B headroom** under the 330 KB ceiling (`test/size.test.js:54`: `bytes < 330 * 1024` = 337,920 B).
+- **Defect (re-verified in code):** the v219 (round-24, BACKLOG:79) fix idled the rest in `doResetDay`/`doClearAll` — `resetEdit(); planMsg = ""; timerIdle("", "");` before their snapshots (`app.js:2356`, `:2362`) — but missed `doRestartLift` (`app.js:1534-1544`): `resetEdit()` → `Gym.snapshot(...)` → `Gym.resetLift(payload, cur, idx)` → `commit(); render()`, no rest idle. Every other sets-clearing sibling idles the rest (`undoSet` `app.js:1139` included). Restarting mid-rest left the countdown running for the cleared lift: Set Done hidden behind rest-quiet (`style.css:369`), the armed away push still scheduled, GO beep/vibrate/banner still firing for a lift with no sets; recovery required End rest/Start next set. Reachability: the Restart `.sethead` is `display:none` under rest-quiet (`style.css:362`), so mid-rest it is reachable only after tapping a set row in the peek (`startEdit` lifts the quiet, `app.js:1273` via `:1513`) — or at GO phase, where quiet is off. The v196 honest GO label (`restctl.view()` `done >= sets` check) became moot for this path once idle; no label copy invented (siblings pass `""`).
+- **Fix (`app.js:1535`, one statement):** `resetEdit(); planMsg = ""; timerIdle("", "");` — the identical sequence, in the siblings' order relative to the snapshot (idle *before* `Gym.snapshot`, mirroring `doResetDay`/`doClearAll`). `planMsg = ""` rides along because that is the sibling line verbatim; it also matches `undoSet`'s precedent of clearing the stale "Plan ready" notice at `app.js:400` (`planMsg && totalDone === 0`) — a restarted lift has zero sets, so without the clear the notice would reappear. Push-cancel verification: `timerIdle` (`app.js:1059`) = `apply(restCtl.idle(label, msg))`; `restctl.idle` (`restctl.js:160-164`) returns `[{type: "pushCancel"}]` and `toIdle` clears the machine + pending advance; `apply` (`app.js:953`) routes `pushCancel` to `applyPushEffect` (`app.js:2220-2234`), which nulls `pushIntent` and POSTs `/api/cancel` via `pushPost` (`app.js:2182`). So the stale away push is cancelled by the same call — pinned by the notify test below.
+- **Failing-first evidence (pre-fix, HEAD 3ad1899 + tests only), `npx playwright test e2e/features.spec.js e2e/notify.spec.js -g "idles the rest|cancels the away push"`:**
+
+```
+✘ 1 e2e/notify.spec.js:278:1 › restarting a lift mid-rest cancels the away push (v399)
+✘ 2 e2e/features.spec.js:189:1 › restarting a lift mid-rest idles the rest (v399)
+
+1) e2e/features.spec.js:189:1 › restarting a lift mid-rest idles the rest (v399)
+    Error: a restarted lift must not leave its rest counting down
+    expect(locator).not.toHaveClass(/active|go|paused/) failed
+    Received string: "timer active"
+      at /Users/khang/Projects/dev/gym/e2e/features.spec.js:203:105
+
+2) e2e/notify.spec.js:278:1 › restarting a lift mid-rest cancels the away push (v399)
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 3
+    Received: 2
+      at /Users/khang/Projects/dev/gym/e2e/notify.spec.js:292:41
+  2 failed
+```
+
+  Both drive the real mid-rest chain (log set → `Show workout` peek → tap a set row, lifting the quiet → Restart ×2). The features test asserts `#timerBar` carries no `active|go|paused` and `#doneBtn` is visible again; the notify test (the `push.test` capture harness) asserts a `/api/cancel` POST follows the `/api/schedule`. The GO-phase variant was not needed: the mid-rest chain drove deterministically, and `timerIdle` is unconditional in `restCtl.idle` either way.
+- **Post-fix targeted:** `npx playwright test e2e/features.spec.js e2e/notify.spec.js -g "idles the rest|cancels the away push|restart lift clears sets|restart confirm disarms|restart lift on a past day|restart after|restart lift keeps keyboard focus"` — **8 passed** (2 new + 6 pre-existing restart tests). `npx playwright test e2e/rest.spec.js e2e/restquiet.spec.js` — **13 passed**.
+- **Precache:** 337,794 → 337,827 B, headroom 126 → **93 B** under the 330 KB ceiling. No condensation needed; ceiling untouched; `program.js` untouched (empty diff).
+- **Gate after fix:**
+  - `npm run check`: **375 unit pass / 0 fail**, syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Full: `npm run e2e` — **447 passed / 0 failed** (445 baseline + 2 new; 32.7 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `336442557adc6191`. `gym-v399`.
+
+commit: PENDING-LEAD
+
+---
+
 # TEST-REPORT — Cell K (gym UI/UX loop, survey round 5 verdict V1)
 
 ## v398 — dead `.step[aria-label]` focus branch deleted from `editValue().finish()`

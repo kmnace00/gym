@@ -1532,7 +1532,7 @@
 
   /* restart this lift: clear its sets, keep the working weight (two taps) */
   function doRestartLift() {
-    resetEdit();
+    resetEdit(); planMsg = ""; timerIdle("", "");
     Gym.snapshot(payload, "pre-restart-lift");
     Gym.resetLift(payload, cur, idx);
     commit(); render();

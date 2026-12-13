@@ -275,6 +275,25 @@ test("pause cancels the push and resume re-arms it from the resume moment", asyn
   expect(posts[3].body.prepAt).toBe(F0 + 285000, "prep rides the machine's end (F0+300 s) minus 15 s");
 });
 
+test("restarting a lift mid-rest cancels the away push (v399)", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: true });
+  await expect.poll(() => posts.length).toBe(1); // boot cancel
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click(); // set 1 -> active rest, away push scheduled
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1].path).toBe("/api/schedule");
+
+  await page.locator("#detailsBtn").click(); // peek
+  await page.locator("#setLog .setrow").first().click(); // editing a set lifts the quiet; Restart reachable
+  await page.locator("#resetLiftBtn").click();
+  await page.locator("#resetLiftBtn").click(); // two taps
+  await expect.poll(() => posts.length).toBe(3);
+  expect(posts[2].path, "restarting a lift mid-rest must cancel its away push").toBe("/api/cancel");
+  await expect(page.locator("#timerBar")).not.toHaveClass(/active|go/);
+});
+
 test("hiding the page mid-rest arms the heads-up push; returning cancels it", async ({ page }) => {
   const posts = await captureWorker(page);
   await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: false });
