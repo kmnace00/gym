@@ -23,7 +23,7 @@
   - Full: `npm run e2e` — **449 passed / 0 failed** (448 baseline + 1 new U17s; 31.9 s).
   - `node tools/check-sw-cache.js`: OK — 14 assets, digest `753851996fc029fb`. `gym-v401`.
 
-commit: PENDING
+commit: bbeb18a
 
 ---
 
