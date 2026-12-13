@@ -407,3 +407,168 @@ test("N3 (v415): Reload on a clean page reloads immediately", async ({ page }) =
   await bootBecomes(page, n0 + 1);
   await expect(page.locator(".liftrow")).toHaveCount(8);
 });
+
+/* v416 critic-fixup pins (Cell AE-Fix): the v415 critic re-review BLOCKED
+   v415 — clean-making settles that end in apply() (rest skip) or in a save
+   (the 250ms coalesce, commit-settled ends) never EVALUATED discharge, so
+   the deferred intent stranded with the bar up; and the settled-end hooks
+   that discharged SYNCHRONOUSLY ate caller continuations (switchDay before
+   startSessionTimer). Fix shape under test: discharge is SCHEDULED
+   (setTimeout 0, fire-time predicate authoritative), never sync in-handler. */
+
+test("N3 (v416): skipping rest to idle discharges a deferred reload (BLOCKER-1R a)", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click(); // logs set 1 → rest starts (busy)
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  const n0 = await bootCount(page);
+  await page.locator("#updateBarReload").click(); // busy (rest live) → defers, bar stays up
+  await page.waitForTimeout(200);
+  expect(await bootCount(page), "busy Reload must not navigate mid-rest").toBe(n0);
+  await page.locator("#skipRest").click(); // idle branch — clean-making settle, no commit after it
+  await bootBecomes(page, n0 + 1); // pre-fix: never discharges — no post-apply evaluation exists
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+});
+
+test("N3 (v416): the 250ms save coalesce settling last discharges a deferred reload (BLOCKER-1R b)", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  await page.locator(".liftrow").first().click(); // lift view, steppers live
+  await page.locator("#menuBtn").click(); // modal open — busy
+  await expect(page.locator("#modal")).toBeVisible();
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  const n0 = await bootCount(page);
+  await page.evaluate(() => document.getElementById("updateBarReload").click()); // busy (modal) → defers
+  await page.waitForTimeout(150);
+  expect(await bootCount(page), "busy Reload must not navigate under the modal").toBe(n0);
+  // Arm the 250ms coalesce while the modal is still up, then close the modal:
+  // sheetFinishClose evaluates against saveTimer (busy) and the coalesce
+  // callback is the LAST term to clear — pre-fix nothing evaluates after it.
+  await page.evaluate(() => document.getElementById("loadUp").click()); // scheduleSave arms
+  await page.locator("#modalClose").click();
+  await expect(page.locator("#modal")).toBeHidden();
+  await page.waitForTimeout(100);
+  expect(await bootCount(page), "the armed coalesce still makes the page busy").toBe(n0);
+  await bootBecomes(page, n0 + 1); // coalesce settles → the scheduled discharge fires, no further action
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+});
+
+/* SHOULD-FIX 1 (mid-handler discharges eat caller continuations). Its
+   black-box shape is timing-luck — location.reload() queues navigation, so
+   the caller's stack usually finishes first anyway (verified live at v415:
+   the pill DID tick pre-fix, probe416d). The discriminating observable is
+   the HANDLER's own completion relative to the navigation: with a deferred
+   reload pending, sessBtn runs switchDay (settles clean mid-stack) and then
+   startSessionTimer. Pre-fix the sync discharge inside switchDay requests
+   the reload IMMEDIATELY — the continuation's commit lands in a document
+   already navigating away, and the reloaded page comes back with the OLD
+   (pre-handler) session state. Post-fix the discharge is scheduled, so the
+   continuation completes and PERSISTS first: the reloaded page shows the
+   resumed, ticking pill and the new day. The pin asserts that persisted
+   post-handler state survived the reload. */
+test("N3 (v416): a deferred reload never eats the session-clock start (SHOULD-FIX 1)", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2") || "{}");
+    p.state = p.state || {};
+    p.cur = "fri";
+    p.state["fri:0"] = { done: 1, load: 60, reps: 6, rir: 2, sets: [{ load: 60, reps: 6, rir: 2 }] };
+    p.active = { id: "ses_v416", date: Gym.dateKey(), day: "sat", startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" };
+    localStorage.setItem("gym-tool-v2", JSON.stringify(p));
+  });
+  await page.reload();
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+  await page.locator('.liftrow[data-i="0"]').click();
+  await page.locator('.setrow[data-set="0"]').click(); // startEdit — the busy term
+  await expect(page.locator(".setrow.editing")).toBeVisible();
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  const n0 = await bootCount(page);
+  await page.locator("#updateBarReload").click(); // busy (editSet) → defers
+  await page.waitForTimeout(200);
+  expect(await bootCount(page), "busy Reload must not navigate mid-edit").toBe(n0);
+  // sessBtn with another day's session paused (accSec 600, no sInt): switchDay
+  // home settles clean MID-STACK, then startSessionTimer resumes the clock.
+  await page.locator("#sessBtn").click();
+  await bootBecomes(page, n0 + 1); // the deferred reload still fires — after the handler stack unwinds
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+  // the continuation completed and persisted BEFORE the discharge: the
+  // reloaded page shows sat's session RUNNING (ticking pill, runningSince set)
+  const seen = await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2") || "{}");
+    return { running: !!(p.active && p.active.day === "sat" && p.active.runningSince) };
+  });
+  expect(seen.running, "startSessionTimer must complete and persist before the discharge fires").toBe(true);
+  expect(await page.locator("#sessBtn").getAttribute("class"), "the resumed pill is ticking").toContain("on");
+});
+
+test("N3 (v416): Reload under a stale save explains itself in the bar (SHOULD-FIX 3)", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const B = await ctx.newPage(); // the stale-to-be tab
+  await bootWithFakeSw(B, { controller: true });
+  await B.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2") || "{}");
+    p.state = p.state || {};
+    p.cur = "fri";
+    p.state["fri:0"] = { done: 0, load: 60, reps: 6, rir: 2, sets: [] };
+    p.active = { id: "ses_v416s", date: Gym.dateKey(), day: "fri", startedAt: Date.now() - 600000, endedAt: null, accSec: 0, runningSince: null, status: "active" };
+    localStorage.setItem("gym-tool-v2", JSON.stringify(p));
+  });
+  await B.reload();
+  await expect(B.locator(".liftrow")).toHaveCount(8);
+  await B.locator('.liftrow[data-i="0"]').click();
+  await B.locator("#doneBtn").click(); // rest starts — B is busy; its commit stamps B
+  await B.waitForTimeout(80);
+  const A = await ctx.newPage(); // the fresher tab (the v389 refused-write shape)
+  await bootWithFakeSw(A, { controller: true });
+  await A.locator('.liftrow[data-i="1"]').click();
+  await A.locator("#doneBtn").click(); // logs on fri:1, commits a newer stamp
+  await A.waitForTimeout(80);
+  await A.evaluate(() => window.dispatchEvent(new Event("pagehide"))); // flush A's write
+  await B.waitForTimeout(200); // the storage event lands while B rests (busy) — ignored
+  await B.locator("#skipRest").click(); // B idles
+  await B.waitForTimeout(150);
+  await B.locator("#loadUp").click(); // the coalesced save meets the refused-write guard
+  await B.waitForTimeout(500);
+  await expect(B.locator("#saveBar")).toBeVisible();
+  await expect(B.locator("#saveBarText")).toContainText("Another tab saved newer data");
+  await B.evaluate(() => window.__acFire());
+  await expect(B.locator("#updateBar")).toBeVisible();
+  const n0 = await bootCount(B);
+  await B.locator("#updateBarReload").click(); // staleSaved → block copy, never navigate
+  await expect(B.locator("#updateBarText")).toHaveText("Can't reload yet — another tab saved newer data; reload from the save bar above.");
+  await expect(B.locator("#updateBar")).toBeVisible();
+  expect(await bootCount(B), "a stale-blocked Reload must not navigate").toBe(n0);
+  await B.locator("#saveBarAction").click(); // the v389 Reload — adopt A's data, clear the stale flag
+  await B.waitForTimeout(300);
+  await B.evaluate(() => window.__acFire()); // a fresh surfacing resets the blocked copy (NIT-1)
+  await expect(B.locator("#updateBarText")).toHaveText("App updated — reload to use the new version.");
+  await B.locator("#updateBarReload").click(); // clean now → the update reload works
+  await bootBecomes(B, n0 + 1);
+  await expect(B.locator(".liftrow")).toHaveCount(8);
+  await ctx.close();
+});
+
+test("N3 (v416): Later cancels the deferred reload; visibility return re-offers it (NIT-2)", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click(); // rest starts — busy
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  const n0 = await bootCount(page);
+  await page.locator("#updateBarReload").click(); // busy → defers
+  await page.locator("#updateBarLater").click(); // "not now" — cancels the intent, hides the bar
+  await expect(page.locator("#updateBar")).toBeHidden();
+  await page.locator("#skipRest").click(); // settle to idle — must NOT reload a Later-dismisser
+  await page.waitForTimeout(400);
+  expect(await bootCount(page), "Later must cancel the pending reload").toBe(n0);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); // return: re-offer, never reload unasked
+  await expect(page.locator("#updateBar")).toBeVisible();
+  expect(await bootCount(page), "visibility return re-offers the update without navigating").toBe(n0);
+  await page.locator("#updateBarReload").click(); // clean → the fresh Reload tap works
+  await bootBecomes(page, n0 + 1);
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+});

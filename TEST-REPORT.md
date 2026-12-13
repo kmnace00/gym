@@ -956,3 +956,54 @@ Two harness subtleties found failing-first (drivers fixed, app untouched): (a) t
 - `node tools/check-sw-cache.js`: OK — 14 assets, digest `86918dbc4976296a`. `gym-v415`. Precache 337,910 B, **10 B headroom** (414 B consumed + ~1,313 B overrun funded by condensing historical comments in `app.js` — bwFor banked-weight header, v389 fresher-tab, Prev-swap read, ND-2 ×3, N7 ramp, estimate grade, N12 chevrons, B5-05 switch note, import-button, SW/notify header, push overrides ×2, save-bar action header — rules unchanged where they live, reasoning in their BACKLOG entries; ceiling untouched). `program.js` untouched.
 
 commit: PENDING-LEAD
+
+# TEST-REPORT — Cell AE-Fix (v415 critic fixup, round 10 item 3)
+
+## v416 — N3 discharge is scheduled, never synchronous in-handler
+
+- **Baseline (v415, HEAD `4440a11`):** 395 unit / typecheck clean / 479 e2e; precache **10 B headroom** (337,910 B under the 337,920 B ceiling; `node tools/check-sw-cache.js` OK, digest `86918dbc4976296a`). The v415 critic re-review BLOCKED v415: BLOCKER-1R (clean-making settles that never evaluated discharge), SHOULD-FIX 1 (mid-handler discharges ate caller continuations), SHOULD-FIX 2 (`afterSummaryClose` discharged after its early return), SHOULD-FIX 3 (the `staleSaved` copy branch unpinned), NIT-1 (blocked copy never reset), NIT-2 (Later never cleared the intent), NIT-3 (dead `flushSave()` in `dischargeReload`) — all traces re-verified in code before building (rest-skip ends in `apply()` with no post-apply evaluation; the 250 ms coalesce clears `saveTimer` with no evaluation after; RIR/undo/restart/Plan/apply-load end in `commit()`→`persistNow()`; `switchDay`'s hook fires before `startSessionTimer()` in `sessBtn`/`startFresh`; `finishEdit`'s hook fires mid-`startEdit`; `editValue`'s Escape path calls `render()` not `commit()`; `afterSummaryClose` returns at the focus guard before its hook).
+- **Fix (lead-approved — discharge is SCHEDULED, never synchronous in-handler):** `scheduleDischarge()` = idempotent `setTimeout(dischargeReload, 0)` (stacking-guarded, clears on fire). Schedule points: **apply-end** (after the effect loop + `renderRestView`), **persistNow-end** (sync path + 250 ms coalesce callback, including both refused-write returns), and the v415 settled hooks converted to schedule-only (`editValue.finish`, `finishEdit`, `afterSummaryClose` — moved BEFORE the focus guard per SHOULD-FIX 2, `sheetFinishClose`, navigation family, visibility-return). **Coverage analysis:** every busy→clean term transition now has a scheduled evaluation whose fire-time predicate check is authoritative — save terms clear only in `persistNow`/coalesce (both schedule); `editingValue` clears only in `editValue.finish` (schedules; the Escape path calls `render()`, never `commit()`, so persistNow never covers it — hook kept); `editSet` clears in `finishEdit` (schedules; its own `commit()` also schedules via persistNow-end — harmless duplicate deduped by the guard), `resetEdit` (navigation family schedules; `resetEdit`'s other callers are mid-action and reach a later schedule), and `advanceTo`'s `resetEdit` inside `apply()` (apply-end schedule covers the rest-skip settle); rest phase changes only via `apply()` (apply-end schedule) and `timerIdle`→`apply()`; modal/summary closes never commit (hooks kept there); navigation commits (persistNow-end + hook). **finishWorkout apply-end safety trace:** `finishWorkout`'s `timerIdle`→`apply()` idles the rest BEFORE `bankSessionLifts`, so at apply-end the predicate CAN read clean (`resetEdit` ran, phase idle, modal/summary hidden, no save timer armed, `commit()` not yet called) — but the discharge is now a `setTimeout(0)` that fires only after the synchronous `finishWorkout` stack completes (bank → finalize → commit → render → `showSummary`), where `summary.hidden === false` → the fire-time predicate BLOCKS the reload. `showSummary` is unconditional in `finishWorkout` (verified: no early return between `timerIdle` and `showSummary`), so the deferred evaluation can never eat banking or the summary — the deferral IS the safety property. **SHOULD-FIX 1 dies by construction:** no hook remains synchronous in-handler (only the timer callback and the visibility handler call `dischargeReload()` directly; neither has a caller continuation). **NIT-3:** the dead `flushSave()` dropped (the predicate already requires `!saveDirty && !saveTimer`; flushing would also mask the save-failure gate). **NIT-1:** both surfacing sites reset the bar text. **NIT-2:** Later clears `pendingReload`. `pageIsClean()` byte-equivalent; bar visible while `pendingReload` (except consensual Later); never focus; print-hidden; `hadController` guard; `saveFailed`/`staleSaved` never navigate.
+
+### Failing-first evidence (pre-fix, HEAD `4440a11` + tests only — `e2e/sw.spec.js` v416 block, run per-pin since the file is serial)
+
+```
+✘ BLOCKER-1R(a) — skip-to-idle discharge (sw.spec.js:419)
+    TimeoutError: page.waitForFunction (boot counter never moved — the skip
+    settle ended in apply() with no post-apply evaluation; intent stranded).
+✘ BLOCKER-1R(b) — coalesce-last discharge (sw.spec.js:435)
+    TimeoutError: page.waitForFunction (sheetFinishClose evaluated against
+    the armed saveTimer (busy); the coalesce callback cleared the last term
+    with no evaluation after it).
+✓ SHOULD-FIX 1 — scheduled discharge (sw.spec.js:471) — PASSED pre-fix twice.
+    Timing-luck accept-pin, honestly recorded: location.reload() queues
+    navigation, so startSessionTimer's stack finished first anyway (live
+    probe at v415: the pill DID tick and runningSince WAS set pre-fix; the
+    sync discharge inside switchDay still ate the intent's timing but not
+    the observable outcome, and Location.prototype.reload interception does
+    not engage in this Chromium — probed three ways). The pin asserts the
+    persisted post-handler contract (clock resumed + persisted before the
+    reload fires); the mechanism itself is pinned by construction (no sync
+    in-handler discharge remains — grep-verified in the fix).
+✘ SHOULD-FIX 3 — staleSaved copy (sw.spec.js:507)
+    locator('#updateBarText') Expected: "App updated — reload to use the new version."
+    Received: "Can't reload yet — another tab saved newer data; reload from the save bar above."
+    (the blocked-copy pin itself passed pre-fix — the staleSaved branch was
+    correctly implemented, merely unpinned; the failure lands exactly on the
+    NIT-1 reset line.)
+✘ NIT-2 — Later cancels (sw.spec.js:554)
+    locator('#updateBar') Expected: visible / Received: hidden — after Later
+    + skip-to-idle the page RELOADED (navigation settled), so the visibility
+    return re-offer assert found the fresh document with the bar hidden.
+```
+
+Two harness notes from failing-first: (a) the SHOULD-FIX 1 pin's first shape (assert the pill ticks immediately after the click) passed pre-fix — the defect is real in the call order but masked by reload's async navigation; the final pin asserts the persisted post-handler state and documents the timing-luck explicitly rather than claiming a discrimination it cannot make. (b) The BLOCKER-1R(b) pin arms the coalesce under the open modal (`loadUp` click via evaluate — the modal covers the stepper) then closes the modal, so the coalesce callback is genuinely the last busy term to clear.
+
+### Gate after fix
+
+- `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK (digest `bdc3492f7002cd0c`); **395 unit pass / 0 fail**.
+- `npm run typecheck`: clean (exit 0).
+- Targeted: `npx playwright test e2e/sw.spec.js` — **20 passed** (15 prior + 5 new).
+- Full: `npm run e2e` — **484 passed / 0 failed** (479 baseline + 5 new).
+- `node tools/check-sw-cache.js`: OK — 14 assets, digest `bdc3492f7002cd0c`. `gym-v416`. Precache 337,872 B, **48 B headroom** (10 B consumed + ~1,010 B overrun funded by condensing historical comments in `app.js` — v389 persistNow header, flushSave note, N3 bar header, ND-2 suffix, N41 spoken estimate, trend-window filter, import guard, stepper header, N8 guess, N2 per-side, undo/restart, v159 guard, partials cue, alternate-load, boot-bank note, file header, plus this cell's own comments trimmed — rules unchanged where they live, reasoning in their BACKLOG entries; ceiling untouched). `program.js` untouched.
+
+commit: PENDING-LEAD

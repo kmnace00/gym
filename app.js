@@ -1,4 +1,4 @@
-/* ── Gym controller: DOM wiring + render. Logic lives in program/store/timer ─ */
+/* ── controller: DOM wiring + render; logic lives in program/store/timer ─ */
 (function () {
   "use strict";
 
@@ -44,7 +44,7 @@
   function curSt() { return st(cur, idx); }
   /* B6-09: effective set targets — deload-reduced, else the programme `s`. */
   function effSets(e) { return deloadActive(payload) ? deloadSets(e) : e.s; }
-  /** The first open lift of the current day for the effective (deload-aware) target. */
+  /** First open lift of the day for the effective (deload-aware) target. */
   function firstOpen(from) { return firstOpenLift(cur, payload.state, from, effSets); }
   /* N6/N10: learned pace from 6 timed sessions (>=3), outside the payload. */
   var CALIB_KEY = "gym-calibration";
@@ -121,7 +121,7 @@
     var fl = Stats.metricFlags(entry, e);
     return progressMetric(load, reps, { bw: fl.bw, assist: fl.assist, bodyweight: bwFor(entry) });
   }
-  /** Highest-value set in a list for the lift's metric; `entry` supplies its banked weight. */
+  /** Highest-value set for the lift's metric; `entry` supplies its banked weight. */
   function topSetOf(e, sets, entry) {
     if (entry && typeof entry.bwKg === "number" && isFinite(entry.bwKg) && entry.bwKg > 0) {
       return Stats.topSet(sets, function (l, r) { return metricForEntry(e, entry, l, r); });
@@ -165,7 +165,7 @@
       saveBarAction.textContent = "Export";
       saveBarDownload.hidden = !le;
     } else if (staleSaved) {
-      /* v389: another tab wrote newer data; our writes are refused until we reload */
+      /* v389: another tab wrote newer; our writes refuse until reload */
       saveBar.hidden = false;
       saveBarText.textContent = "Another tab saved newer data — reload to see it";
       saveBarAction.hidden = false;
@@ -199,15 +199,15 @@
   function persistNow() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     payload.cur = cur; payload.idx = idx;
-    /* v389 / v413 BACKLOG: refuse fresher-tab overwrite (compare BEFORE
-       save() re-stamps; stamp advances only on success). */
-    if (storageNewer()) { staleSaved = true; saveFailed = false; syncSaveBar(); return; }
+    /* v389: refuse fresher-tab overwrite (compare BEFORE save() re-stamps). */
+    if (storageNewer()) { staleSaved = true; saveFailed = false; syncSaveBar(); scheduleDischarge(); return; }
     saveFailed = !Gym.save(payload);
     if (!saveFailed) { lastSavedAt = payload.savedAt || lastSavedAt; staleSaved = false; }
     saveDirty = false;
     syncSaveBar();
+    scheduleDischarge();
   }
-  /* flush only with something to lose: a clean page must not overwrite data changed outside its copy */
+  /* flush only with something to lose — never overwrite outside writes clean */
   function flushSave() { if (saveDirty || saveTimer) persistNow(); }
   function scheduleSave() {
     saveDirty = true;
@@ -215,10 +215,10 @@
     if (saveTimer) return;
     saveTimer = setTimeout(function () {
       saveTimer = null; payload.cur = cur; payload.idx = idx;
-      if (storageNewer()) { staleSaved = true; saveFailed = false; saveDirty = false; syncSaveBar(); return; }
+      if (storageNewer()) { staleSaved = true; saveFailed = false; saveDirty = false; syncSaveBar(); scheduleDischarge(); return; }
       saveFailed = !Gym.save(payload);
       if (!saveFailed) { lastSavedAt = payload.savedAt || lastSavedAt; staleSaved = false; }
-      saveDirty = false; syncSaveBar();
+      saveDirty = false; syncSaveBar(); scheduleDischarge();
     }, 250);
   }
   function commit() { saveDirty = true; persistNow(); }
@@ -255,9 +255,7 @@
   var saveBarText = document.getElementById("saveBarText");
   var saveBarAction = document.getElementById("saveBarAction");
   var saveBarDownload = document.getElementById("saveBarDownload");
-  /* N3: deploy live in the SW, old build still running. Separate bar from
-     #saveBar (syncSaveBar's alone); passive — never focuses. v415: while a
-     reload is deferred the bar STAYS up; Later dismisses it. */
+  /* N3: deploy live in the SW, old build running. Separate from #saveBar; passive. */
   var updateBar = document.getElementById("updateBar");
   var updateBarText = document.getElementById("updateBarText");
   var pendingUpdate = false, pendingReload = false;
@@ -273,11 +271,14 @@
       : "Can't reload yet — another tab saved newer data; reload from the save bar above.";
     if (updateBar) updateBar.hidden = false;
   }
-  /* N3 v415: discharge ONLY at settled action ends, never in apply()
-     (an apply-check reloads mid-finishWorkout and eats the finish). */
+  /* N3 v416: discharge is SCHEDULED (setTimeout 0), never sync — past the caller's stack. */
+  var dischargeTimer = null;
+  function scheduleDischarge() {
+    if (dischargeTimer) return;
+    dischargeTimer = setTimeout(function () { dischargeTimer = null; dischargeReload(); }, 0);
+  }
   function dischargeReload() {
     if (!pendingReload || !pageIsClean()) return false;
-    flushSave();
     if (saveFailed || staleSaved) { pendingReload = false; blockReloadCopy(); return false; }
     pendingReload = false;
     location.reload();
@@ -390,7 +391,7 @@
       var spoken = wk.map(function (w) {
         return DAY_LABEL[w.day] + " " + (WEEK_STATE_WORD[w.state] || w.state);
       }).join(", ");
-      /* N41: the spoken estimate mirrors the on-screen summary (time left once a set is logged). */
+      /* N41: the spoken estimate mirrors the on-screen summary. */
       var list = DAYS[cur].ex, dDone = 0, di;
       for (di = 0; di < list.length; di++) dDone += Math.min(st(cur, di).done, effSets(list[di]));
       sr.textContent = "This week: " + spoken + ". Viewing " + DAY_LABEL[cur] +
@@ -483,7 +484,7 @@
     else if (due) { var age = Gym.backupAgeDays(payload); backupBarText.textContent = age === null ? "Never backed up — this log lives only on this phone" : "Backup " + age + " day" + (age===1?"":"s") + " old — keep your log safe"; }
   }
 
-  /* history before this session; if the lift is complete, skip its banked entry */
+  /* history before this session; a complete lift skips its banked entry */
   function priorEntries() {
     var entries = Gym.series(payload, cur, idx).filter(progressionEntry); // swaps and deload weeks don't feed progression
     var s = curSt();
@@ -540,7 +541,7 @@
     /* B6-07: while swapped, hide the original's nudge (Prev still shown). */
     if (curSt().swapAlt) { line.hidden = true; applyBtn.hidden = true; return; }
     if (!su.last) { line.hidden = true; applyBtn.hidden = true; return; }
-    /* B6-09: in a deload week the suggestion is 10% lighter, and the line says why. */
+    /* B6-09: a deload-week suggestion is 10% lighter (and says why). */
     if (deloadActive(payload)) {
       var dp = planFor(ex(), pri);
       if (dp && typeof dp.load === "number" && (dp.load > 0 || ex().assist)) {
@@ -577,7 +578,7 @@
     line.hidden = false;
   }
   function renderSpark() {
-    /* filter first, window second (as priorEntries): swaps/deloads must not eat the trend window. */
+    /* filter first, window second: swaps/deloads must not eat the trend window. */
     var entries = Gym.series(payload, cur, idx).filter(progressionEntry).slice(-12); // the original lift's trend
     var wrap = document.getElementById("sparkWrap"), svg = document.getElementById("sparkline");
     var toggle = document.getElementById("trendToggle");
@@ -602,7 +603,7 @@
   /* N15/N26: assisted number is HELP, shown negative ("-45"); 0 = BW. */
   function assistLabel(load) { return load > 0 ? "-" + load : "BW"; }
   function assistWord(load) { return load > 0 ? "help " + load + " lb" : "bodyweight"; }
-  /* ND-2: sr-only suffix after an assist number (>0: " lb help", 0: " bodyweight") */
+  /* ND-2: sr-only suffix after assist numbers (" lb help" / " bodyweight") */
   function assistSr(load) { return '<span class="sr-only">' + (load > 0 ? " lb help" : " bodyweight") + "</span>"; }
   function loadNumSr(load, e) { return esc(loadNum(load, e)) + (e && e.assist ? assistSr(load) : ""); }
   /* ND-2: only #loadVal writer; assist mids labelled, others bare (v393). */
@@ -747,7 +748,7 @@
       }
     }
 
-    /* N8: seed a defensible starting guess; s.guess marks it until the first set. */
+    /* N8: seed a starting guess; s.guess marks it until set 1. */
     if (!sw && e.load === null && s.load === 0 && !setsLogged && !s.guess && Gym.LOAD_GUESS_FROM[e.id]) {
       var gLoad = Gym.guessLoad(e, loadForId(Gym.LOAD_GUESS_FROM[e.id]));
       if (gLoad) { s.load = gLoad; s.guess = 1; commit(); }
@@ -770,7 +771,7 @@
     document.getElementById("exCue").style.display = sw ? "none" : "";
     document.getElementById("tempoLine").style.display = ""; // the cue is the same for every lift
 
-    /* N2: per-side lifts say outright that both sides are one set, then the full rest. */
+    /* N2: per-side lifts say both sides are one set, then the full rest. */
     var perLine = document.getElementById("perLine");
     if (perLine) {
       var perSide = !sw && e.per === "side";
@@ -928,7 +929,7 @@
       : '<li class="pmover empty">No comparable lifts yet</li>';
   }
 
-  /* undo/restart are per-lift controls: enabled only when the visible lift has sets */
+  /* undo/restart enable only when the visible lift has sets */
   function syncUndo() {
     var done = (view === "lift" || appEl.classList.contains("resting")) ? curSt().done : 0;
     undoSetBtn.disabled = done === 0;
@@ -980,7 +981,7 @@
     }
   });
   function apply(out) {
-    /* v415: never discharge here — entry discharge ate finishWorkout. */
+    /* v416: schedule (never sync) at apply-end — past the caller's stack. */
     var fx = out.effects, i, e;
     for (i = 0; i < fx.length; i++) {
       e = fx[i];
@@ -1003,6 +1004,7 @@
       else if (e.type === "blurIfOutside") { if (document.activeElement && !timerBar.contains(document.activeElement)) document.activeElement.blur(); }
     }
     renderRestView(out.view);
+    scheduleDischarge();
     if (out.focusLift) {
       var ft;
       if (editSet>=0){ft=document.getElementById("doneBtn");if(!ft||!ft.getClientRects().length)ft=document.querySelector('.setrow[data-set="'+editSet+'"]');}
@@ -1274,9 +1276,9 @@
     if (document.visibilityState !== "visible") return;
     /* N9: re-acquire the wake lock on return while a session/rest is live */
     if (sInt || appEl.classList.contains("resting")) keepAwake();
-    /* N3 v415: clean on return → discharge; the bar otherwise stays up
-       while deferred (v414 suppressed this reshow, stranding the intent). */
+    /* N3 v416: clean on return → discharge; else the bar stays up. */
     if (dischargeReload()) return;
+    scheduleDischarge();
     if (pendingUpdate) updateBar.hidden = false;
     checkForDeploy(); initNotify();
   });
@@ -1341,14 +1343,14 @@
     var db=document.getElementById("doneBtn");
     var ft=(db&&db.getClientRects().length)?db:document.querySelector('.setrow[data-set="'+ei+'"]');
     if(ft&&ft.focus) ft.focus();
-    /* N3 v415: closing the edit is a clean transition — settle, then drain. */
-    dischargeReload();
+    /* N3 v416: schedule only — a mid-handler reload eats continuations. */
+    scheduleDischarge();
   }
   /* Direct-input caps (B3-18) */
   var MAX_LOAD = 2000, MAX_REPS = 999;
   function clampLoad(v) { return Math.min(MAX_LOAD, Math.max(0, v)); }
   function clampReps(v) { return Math.min(MAX_REPS, Math.max(1, v)); }
-  /* Steppers target any lift: the lift view the current one, rest prep its target (B5-02). */
+  /* Steppers target any lift: lift view = current, rest prep = its target (B5-02). */
   function stepLoad(d, tIdx) {
     if (tIdx === undefined || tIdx < 0) tIdx = idx;
     var s = st(cur, tIdx), e = DAYS[cur].ex[tIdx];
@@ -1421,8 +1423,8 @@
       var lmEl = vid && document.getElementById(vid) ? /** @type {HTMLElement|null} */ (document.getElementById(vid).parentElement) : null;
       var ft = /** @type {HTMLElement|null} */ ((prev && prev instanceof HTMLElement && prev.isConnected && prev.getClientRects().length) ? prev : lmEl);
       if (!fromBlur && ft) try { ft.focus(); } catch(e){}
-      /* N3 v415: direct-edit close is a clean transition — drain last. */
-      dischargeReload();
+      /* N3 v416: schedule only — covers the render()-only Escape path too. */
+      scheduleDischarge();
     }
     inp.onkeydown = function (ev) { if (ev.key==="Enter"||ev.key==="Escape") { ev.preventDefault(); ev.stopPropagation(); finish(ev.key==="Enter"); } };
     inp.onblur = function () { finish(true, 1); };
@@ -1482,7 +1484,7 @@
   /* -- set done -- */
   document.getElementById("doneBtn").onclick = function () {
     var e = ex(), s = curSt();
-    /* Day-switch guard (v159): active session is date-dated; another day mis-dates. */
+    /* Day-switch guard (v159): a date-dated session mis-dates another day. */
     var actDay = payload.active && payload.active.day;
     if (actDay && actDay !== cur) {
       hintText = "This is " + (DAY_LABEL[cur] || "another day") + "'s lift, but the session is " +
@@ -1535,7 +1537,7 @@
     }
 
     if (finished && e.partial && s.lastRir <= 1 && !s.swapAlt) {
-      /* partials cue = the original movement's evidence; alternates excluded (B6-07) */
+      /* partials cue: the original movement's evidence (B6-07) */
       restNote = "partials";
     } else if (!hintText && finished && s.topHits >= 1 && s.reps >= e.top && s.lastRir >= e.rir) {
       hintText = e.n + ": top reps at target RIR — do it again next session to add weight.";
@@ -1610,7 +1612,7 @@
     if ((s.sets || []).length > 0) return;
     stashSwapLoad(s);
     s.swapAlt = name;
-    /* the alternate's own load: today's memory, then its last banked session, else 0 */
+    /* alternate load: memory, last banked, else 0 */
     var mem = s.swapLoads && typeof s.swapLoads[name] === "number" ? s.swapLoads[name] : null;
     var seed = mem !== null ? mem : lastSwapLoad(name);
     s.swapLoad = seed !== null ? seed : 0;
@@ -1746,12 +1748,12 @@
   }
   function afterSummaryClose() {
     closeSummary(); render();
+    /* v416 SHOULD-FIX 2: schedule BEFORE the focus guard (guard-trip settles too). */
+    scheduleDischarge();
     var ae = document.activeElement;
     if (ae && ae !== document.body && !summary.contains(ae) && ae.getClientRects().length) return;
     var t = [document.getElementById("continueBtn"), document.getElementById("finishBtn"), menuBtn].find(function (b) { return b && !b.hidden && b.getClientRects().length; });
     if (t) t.focus();
-    /* N3 v415: summary close is a clean transition — drain last. */
-    dischargeReload();
   }
   document.getElementById("sumDone").onclick = afterSummaryClose;
   document.getElementById("sumClose").onclick = afterSummaryClose;
@@ -1785,22 +1787,22 @@
     /* focus the row the user left */
     var row = liftList.querySelector('.liftrow[data-i="' + left + '"]');
     if (row) row.focus();
-    /* N3 v415: resetEdit may settle the last dirty term — drain last. */
-    dischargeReload();
+    /* N3 v416: schedule only — callers (sessBtn) have continuations. */
+    scheduleDischarge();
   }
   function showProgress() {
     cancelPendingAdvance();
     resetEdit(); view = "progress"; commit(); render();
     var head = document.getElementById("progTitle");
     if (head) head.focus();
-    dischargeReload(); /* N3 v415: same settle as showDay */
+    scheduleDischarge(); /* N3 v416: same settle as showDay */
   }
   function openLift(i) {
     if (i < 0 || i >= DAYS[cur].ex.length) return;
     cancelPendingAdvance(); resetEdit();
     idx = i; view = "lift"; commit(); render();
     var ft=document.getElementById("exName");if(!ft||!ft.getClientRects().length)ft=detailsBtn;if(ft&&ft.getClientRects().length)ft.focus(); /* v395: rest-quiet hides #exName */
-    dischargeReload(); /* N3 v415: resetEdit settle — drain last */
+    scheduleDischarge(); /* N3 v416: resetEdit settle — schedule, never sync */
   }
   function navigateLift(delta) {
     var n = idx + delta;
@@ -1808,7 +1810,7 @@
     cancelPendingAdvance(); resetEdit();
     idx = n; commit(); render();
     var ft=document.getElementById("exName");if(!ft||!ft.getClientRects().length)ft=detailsBtn;if(ft&&ft.getClientRects().length)ft.focus(); /* v395: rest-quiet hides #exName */
-    dischargeReload(); /* N3 v415: resetEdit settle — drain last */
+    scheduleDischarge(); /* N3 v416: resetEdit settle — schedule, never sync */
   }
   document.getElementById("backBtn").onclick = showDay;
   document.getElementById("progressBtn").onclick = showProgress;
@@ -1833,8 +1835,8 @@
     var open = firstOpen(0);
     idx = open >= 0 ? open : 0;
     commit(); render();
-    /* N3 v415: day switch settles (resetEdit + commit) — drain last. */
-    dischargeReload();
+    /* N3 v416: schedule only — sessBtn/continueBtn continuations follow. */
+    scheduleDischarge();
   }
   function stepDay(dir) {
     var i = DAY_KEYS.indexOf(cur);
@@ -1881,8 +1883,8 @@
     if (modal.contains(document.activeElement) && menuBtn && menuBtn.getClientRects().length) menuBtn.focus();
     if (modal.contains(document.activeElement) && document.activeElement) document.activeElement.blur();
     modal.hidden = true;
-    /* N3 v415: modal close is the clean transition — drain last. */
-    dischargeReload();
+    /* N3 v416: schedule only — the coalesce may still be the busy term. */
+    scheduleDischarge();
   }
   function openModal() {
     lastFocus = document.activeElement;
@@ -2085,7 +2087,7 @@
   replaceBtn.onclick = function () { twoTap(this, "Tap again to replace", openReplacePicker); };
   /* Import button clicks the hidden file input (keyboard path). */
   document.getElementById("importBtn").onclick = function () { document.getElementById("importFile").click(); };
-  /* Import size guard (B3-17): reject before reading, so a multi-MB file can't freeze the tab. */
+  /* Import size guard (B3-17): reject before reading (a multi-MB file freezes the tab). */
   var MAX_IMPORT_SIZE = 5000000; // 5 MB
   function rejectOversized(ev) {
     setMsg("File too large — backups must be under 5 MB");
@@ -2591,7 +2593,7 @@
   payload = Gym.reconcile(loaded, DAYS);
   var loadErr = Gym.lastLoadError();
   if (loadErr && (loadErr.kind === "corrupt" || loadErr.kind === "future" || loadErr.kind === "salvaged")) dataWarn = loadErr.kind;
-  /* a session from an earlier date is banked; today starts fresh but keeps loads */
+  /* an earlier date's session banks; today starts fresh, loads kept */
   Gym.rollSession(payload, Gym.todayDay(splitMode()), null, rollBank());
   rehomeSessionDay();
   lastSavedAt = payload.savedAt || 0; /* v389: our stamp = the bytes we just read */
@@ -2614,26 +2616,27 @@
     navigator.serviceWorker.addEventListener("controllerchange", function () {
       if (!hadController || !updateBar) return;
       pendingUpdate = true;
+      if (updateBarText) updateBarText.textContent = "App updated — reload to use the new version."; /* v416 NIT-1 */
       updateBar.hidden = false; /* passive: never focus, never auto-reload */
     });
     navigator.serviceWorker.register("./sw.js").then(function (reg) {
       swReg = reg;
-      /* belt-and-braces: a worker already waiting at boot (no prior
-         controller ⇒ first install — the hadController guard excludes it). */
-      if (hadController && reg && reg.waiting && updateBar) { pendingUpdate = true; updateBar.hidden = false; }
+      /* belt-and-braces: a worker already waiting at boot (hadController guards first installs). */
+      if (hadController && reg && reg.waiting && updateBar) { pendingUpdate = true; if (updateBarText) updateBarText.textContent = "App updated — reload to use the new version."; updateBar.hidden = false; }
     }).catch(function () {});
   }
   document.getElementById("updateBarReload").onclick = function () {
     flushSave();
     if (saveFailed || staleSaved) { blockReloadCopy(); return; } /* say why — never a silent dead click */
     if (pageIsClean()) { pendingReload = true; location.reload(); return; }
-    /* v415: busy → defer; the bar STAYS up (Later dismisses it) so the
-       intent is never stranded invisibly. */
+    /* v415: busy → defer; the bar STAYS up (Later dismisses it). */
     pendingUpdate = true; pendingReload = true;
     if (updateBar) updateBar.hidden = false;
   };
   document.getElementById("updateBarLater").onclick = function () {
-    if (updateBar) updateBar.hidden = true; /* resurfaces on the next visible return */
+    /* v416 NIT-2: Later = "not now" — cancel the intent; bar returns unarmed. */
+    pendingReload = false;
+    if (updateBar) updateBar.hidden = true;
   };
   render();
   if (dataWarn) syncSaveBar(); else commit();
