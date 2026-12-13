@@ -1188,6 +1188,7 @@
   }
   /* Finished-day Start wipes live done/sets: two-tap first (B3-22). */
   function startFresh() {
+    resetEdit(); planMsg = ""; timerIdle("", "");
     Gym.startSession(payload, Gym.todayDay(splitMode())); render();
     if (payload.active.day !== cur) switchDay(payload.active.day);
     startSessionTimer();

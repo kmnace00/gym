@@ -1,3 +1,29 @@
+# TEST-REPORT — Cell P (gym UI/UX loop, survey round 7 item T1-2)
+
+## v402 — the finished-pill restart abandons a set edit and a stale plan note
+
+- **Baseline (v401, HEAD 5dca9f3):** 380 unit / typecheck clean / 449 e2e; precache **1,111 B headroom** (`node tools/check-sw-cache.js` OK, digest `753851996fc029fb`).
+- **Defect (re-verified in code):** `startFresh()` (`app.js:1190-1194`) replaced the whole session via `Gym.startSession(payload, ...)` (`store.js:890`, which zeroes every lift's done/sets and swaps in `emptySession`) with **none** of the sequence every other session-replacing path runs. Verified siblings: `doResetDay`/`doClearAll` (`app.js:2358`/`2364`, before their snapshots), `doRestartLift` (`app.js:1535`, before its snapshot), replace (`app.js:2050`, before snapshot+swap), merge (`app.js:2075`, before merge+snapshot), snapshot-restore (`app.js:2461`, before snapshot+swap), `reloadFromStorage` (`app.js:2502`, at entry) — all byte-identical `resetEdit(); planMsg = ""; timerIdle("", "");`. `finishWorkout` (`app.js:1674-1676`) runs the same trio split around its day-switch (`resetEdit(); planMsg = "";` then `timerIdle("", "Workout complete — nice work.")` before `finalizeSession`). `startFresh` was the only session-replacing path with no trio at all.
+- **Consequence 1 — reachable (pinned U159):** finish → open a lift → tap a set row to edit (`startEdit` has no complete-status guard, `app.js:1273-1282`; `#doneBtn` reads "Done editing" when `editSet >= 0`, `app.js:784`) → pill ×2 → fresh session with `editSet` still ≥ 0: `#doneBtn` reads "Done editing" on a lift with no sets; one dead tap on it (`finishEdit` → `applySetEdit`'s missing-set branch, `app.js:1263-1266`) recovers. The header (pill included) stays up in the lift view after finish (`applyVisibility`, `app.js:288-297` — only a *resting* peek hides it), so the chain is real.
+- **Consequence 2 — REFUTED as specified (pinned as its correction, U160):** "log an extra set after finishing → pill-restart → stale rest keeps counting" cannot fire. `doneBtn` on a complete session with `sInt` null calls `startSessionTimer()` (`app.js:1506`), which replaces the finished session with a NEW `emptySession` at `app.js:1174` and starts the clock — from then on `sessBtn.onclick` (`app.js:1195-1197`) takes the `sInt` pause branch and never reaches the `complete` two-tap arm, so `startFresh` is unreachable with that rest running. Verified empirically: after finish → extra set, taps pause/resume the clock, the active id is the replacement session (not `ses_u160`), sets survive, rest stays `active`. U160 pins exactly that (passes pre- and post-fix). The fix is still defense-in-depth for this path: with the trio, no future pill-routing change can silently inherit a live rest/edit/plan note.
+- **Consequence 3 — reachable (pinned U161):** `planMsg` is set by Plan lifts (`app.js:1608-1610`) and shown only when `totalDone === 0` (`app.js:400`). U105 clears it at finish (`app.js:1674`) before pill-restart, so the leak needs Plan tapped *after* finish with an empty day: partial finish → Reset day (keeps `status:"complete"`, `store.js:1192`; also clears `planMsg` itself) → Plan (sets it; the day is empty so it shows) → pill ×2 → the fresh session's day summary still reads "Planned · all keep". Pre-fix received string: `"8 lifts · 24 sets · ~105 min · Planned · all keep"`.
+- **Fix (`app.js:1191`, one statement):** `resetEdit(); planMsg = ""; timerIdle("", "");` at the top of `startFresh`, mirroring `doResetDay` exactly (before the mutation). Ordering hazards checked: (a) `resetEdit()` must run before `Gym.startSession` wipes `sets` — it restores the edited set into `s.sets[editSet]` (`app.js:1725`) and working values from `editBackup` (`app.js:1726`); running it after would write the backup into the fresh (empty) lift's working load/reps/RIR — corrupting the new session's prescription with the old edit's baseline. Before, it is a clean abandonment exactly like the siblings. (b) `timerIdle`'s `apply()` (`app.js:945`): `restCtl.idle` emits only `pushCancel` (`restctl.js:160-164`); `applyPushEffect` (`app.js:2232-2235`) nulls `pushIntent` and POSTs `/api/cancel` — it reads no `payload.active`, so running it before `startSession` is order-safe, and `renderRestView`'s idle paint is immediately superseded by `render()` after the mutation. (c) `startSessionTimer` after `render()`/`switchDay` is untouched and independent: it only stamps the new session's clock (`store.js:829-837`) and paints the pill. The two-tap arm and `sessBtn` routing are untouched.
+- **Failing-first evidence (pre-fix, HEAD 5dca9f3 + tests only), `npx playwright test e2e/features.spec.js -g "U159|U160|U161"`:**
+  ```
+  ✘ finished pill restart abandons an open set edit (U159) — Expected: "Set Done" Received: "Done editing"
+  ✘ finished pill restart clears a stale plan note (U161) — Received string: "8 lifts · 24 sets · ~105 min · Planned · all keep" (expected: not "Planned")
+  ✓ an extra set's rest keeps counting after the finish — the pill never restarts (U160) — passes pre-fix by design (see consequence 2)
+  ```
+- **Precache:** 336,809 → 336,859 B (+50 B: the one statement + version bump); headroom 1,111 → **1,061 B** — no comment condensing needed, ceiling untouched, `program.js` untouched.
+- **Gate after fix:**
+  - `npm run check`: **380 unit pass / 0 fail**, syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: `U159|U160|U161|U158|U65|U105` — **6 passed**; features+notify+rest+restquiet — **173 passed**.
+  - Full: `npm run e2e` — **452 passed / 0 failed** (449 baseline + 3 new; 31.9 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `78635d5430062e9c`. `gym-v402`.
+
+---
+
 # TEST-REPORT — Cell O (gym UI/UX loop, survey round 7 item T1-1)
 
 ## v401 — merging a backup no longer persists an abandoned set edit's working load
