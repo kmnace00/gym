@@ -583,9 +583,7 @@
   /* ND-2: sr-only suffix after an assist number (>0: " lb help", 0: " bodyweight") */
   function assistSr(load) { return '<span class="sr-only">' + (load > 0 ? " lb help" : " bodyweight") + "</span>"; }
   function loadNumSr(load, e) { return esc(loadNum(load, e)) + (e && e.assist ? assistSr(load) : ""); }
-  /* ND-2: the ONLY #loadVal writer (2 render painters; steppers/typed/apply
-     funnel through render). Assist mids get a label holding the visible text
-     (v393); all others REMOVE it — visible text is the name. */
+  /* ND-2: only #loadVal writer; assist mids labelled, others bare (v393). */
   function loadMid(e, s, wl) {
     var el = document.getElementById("loadVal");
     el.textContent = s.swapAlt ? swLoadLabel(wl)
@@ -1620,6 +1618,7 @@
     list.forEach(function (e, i) {
       var s = st(cur, i);
       if (s.done > 0) return; // never overwrite an in-progress lift
+      if (s.swapAlt) return; // swapped — s.load dormant (B6-07)
       var dflt = e.load === null ? 0 : (e.load || 0);
       if (s.load !== dflt) { manual++; return; } // an explicit load (or an earlier plan) wins
       var p = planFor(e, Gym.series(payload, cur, i).filter(progressionEntry));

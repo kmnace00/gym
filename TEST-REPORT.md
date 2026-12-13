@@ -809,4 +809,33 @@ Received string:    "Backup restored — current data replaced ✓"
 - Full: `npm run e2e` — **464 passed / 0 failed** (463 baseline + 1 new).
 - `node tools/check-sw-cache.js`: OK — 14 assets, digest `07ef4fed90569502`. `gym-v411`. Precache 337,912 B, **8 B headroom** (330 KB ceiling untouched; funded by condensing nine historical `store.js` comments).
 
+commit: 5600796 (v411) — lead-verified: diff read, program.js/app.js diffs empty, gates re-run personally (390 unit / typecheck clean / 464 e2e). (8 older PENDING-LEAD placeholders in this file predate the fill-at-verify habit being applied consistently; left as-is — they belong to already-verified cells.)
+
+## Cell AA — v412: Plan today skips a swapped lift (round 10 item 5, swap+Plan dormant-load)
+
+**Defect.** The Plan handler (`app.js:1618-1632`) pre-filled `s.load` for a swapped lift from the ORIGINAL lift's history (`planFor` at `:1625`, write at `:1632`) and counted it (`up`/`down`/`keep` at `:1627-1629`). While `swapAlt` is set that load is dormant — the day row and lift view show `workingLoad`/`swapLoad` (`app.js:435`, `:591`, `:612`), never `s.load` — yet `planMsg` claimed the change ("Planned +1" for a lift whose visible load did not move), and the planned value resurfaced on un-swap (`app.js:1603-1611`, `s.swapAlt = null` exposes the dormant `s.load`). The number was correct FOR THE ORIGINAL lift (not corruption); the count was dishonest and the write pointless-while-swapped. Mirrors the B6-07 suggest hide (`renderSuggest`, `app.js:519`).
+
+**Fix.** One condition: `if (s.swapAlt) return;` after the `done > 0` skip and BEFORE the `dflt`/manual check (`app.js:1623`). Placement reasoning: (1) after `done > 0` — an in-progress lift is invisible either way, same early-return shape, no behavior change there; (2) before `manual++` — `manual` only feeds the zero-change branch (`"Planned · no changes"` when `manual > 0 || !keep`, `:1634-1636`); a swapped lift counted as manual would force the "no changes" phrasing even when other lifts planned legitimately, and (when it is the only eligible lift) would say "no changes" for the wrong reason instead of the honest `!keep` path — post-fix a swapped-only day correctly reads "Planned · no changes". `planFor`, `deloadLoad`, the unswapped write, un-swap restore, and message copy are untouched; un-swap-then-rePlan recovery is automatic (done==0 + load==dflt path intact, pinned).
+
+**Pin.** 1 new e2e (`e2e/alts.spec.js:416`, beside the B6-07 suggest-hide pins, reusing the house stored-state seed shape): swapped `fri:0` (`load` 60 = program default, `swapAlt` "Barbell back squat", `swapLoad` 10) + unswapped `fri:1`, each with two qualifying sessions (50×8 @2, top 6+2 → `planFor` "up" 52.5). Asserts: (a) summary counts ONLY the unswapped lift ("Planned +1", explicitly not "+2"); (b) stored swapped `s.load` still 60 / `swapLoad` still 10 / `swapAlt` intact, `fri:1` at 52.5; (c) un-swap shows the default 60 in `#loadVal` (no resurfacing planned value), re-Plan then applies 52.5 to `fri:0`.
+
+### Failing-first evidence (pre-fix, HEAD `5600796`)
+
+E2E (`npx playwright test e2e/alts.spec.js -g "Plan today skips a swapped"`):
+
+```
+expect(locator).toContainText(expected) failed
+Locator: locator('#daySummary')
+Expected substring: "Planned +1"
+Received string:    "8 lifts · 24 sets · ~105 min · Planned +2"
+```
+
+### Gate after fix
+
+- `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **390 unit pass / 0 fail**.
+- `npm run typecheck`: clean (exit 0).
+- Targeted: `npx playwright test e2e/alts.spec.js e2e/swapfit.spec.js e2e/features.spec.js e2e/pass3.spec.js e2e/deload.spec.js` — **183 passed** (incl. the new v412 pin; features' U105/U161/U165 plan-note pins + pass3's Plan pins green beside it, no existing pin changed).
+- Full: `npm run e2e` — **465 passed / 0 failed** (464 baseline + 1 new).
+- `node tools/check-sw-cache.js`: OK — 14 assets, digest `88581f6ddc1e5843`. `gym-v412`. Precache 337,835 B, **85 B headroom** (was 8 B; 330 KB ceiling untouched; funded by condensing the ND-2 `loadMid` header at `app.js:586-588` — rule fully recorded in the v408 BACKLOG entry — to one line, net −77 B after the fix line).
+
 commit: PENDING-LEAD
