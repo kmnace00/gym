@@ -2120,8 +2120,8 @@
     renderCalib();
     setMsg("Clock learning reset — starter values until 3 new timed sessions.");
   };
-  /* use the SW registration for notifications (iOS rejects the constructor);
-     the 15 s heads-up and GO share `gym-rest`, closed after 30 s (v204). */
+  /* SW registration (iOS rejects the constructor); heads-up + GO share the
+     `gym-rest` tag, closed after 30 s (v204). */
   var restEndEst = 0, notifyCloseT = null;
   var NOTIFY_TTL_MS = 30000;
   function closeRestNotification(handle) {
@@ -2135,7 +2135,7 @@
       });
     }).catch(function () {});
   }
-  /* GO's timer replaces the heads-up's so the shared tag isn't closed early. */
+  /* GO replaces the heads-up's close timer. */
   function scheduleNotifyClose(handle) {
     if (notifyCloseT) clearTimeout(notifyCloseT);
     notifyCloseT = setTimeout(function () {
@@ -2187,8 +2187,7 @@
     for (i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
     return u;
   }
-  /* one promise chain + monotonic seq (HTTP/2 ordering; keepalive lets a
-     cancel outlive the page) */
+  /* one promise chain + monotonic seq (keepalive = cancels outlive page) */
   function pushPost(path, payload) {
     if (!pushReady()) return;
     /* two live pages share gym-push — take max(memory, storage) so a slept
@@ -2213,7 +2212,7 @@
           clearPushRec();
           /* silent when the user just switched off (its own cancel 404s) —
              only interrupt if pushes were supposed to still be armed     */
-          if (!document.hidden && notifyOn()) setMsg("Away pushes ended — tap the notifications toggle to re-arm");
+          if (notifyOn()) { try { localStorage.setItem(NOTIFY_KEY, "0"); } catch (e) {} renderNotify(); if (!document.hidden) setMsg("Away pushes ended — tap the notifications toggle to re-arm"); }
           return undefined;
         }
         if (r.status >= 500) return post(); // one immediate retry; a lost schedule costs one banner
@@ -2286,12 +2285,14 @@
           return undefined;
         })
         .catch(function (e) {
-          /* iOS rejects subscribe outside an installed Home Screen app */
+          /* iOS rejects subscribe outside an installed Home Screen app —
+             roll the opt-in back so the toggle never claims On sans sub   */
+          try { localStorage.setItem(NOTIFY_KEY, "0"); } catch (err) {} renderNotify();
           setMsg(/notallowed/i.test(e && e.name + e.message) ? "Away pushes need the app installed on the Home Screen" : "Away pushes unavailable here");
         });
     }).catch(function () {});
   }
-  /* iOS revokes a sub after repeated no-show pushes (no pushsubscriptionchange) — heal at launch */
+  /* heal a revoked sub at launch (iOS fires no pushsubscriptionchange) */
   function pushResync() {
     loadPushRec();
     if (!pushReady() || !notifyOn() || !notifyAllowed()) return;
@@ -2317,13 +2318,12 @@
       }).catch(function () {});
     }
   }
-  /* a reload loses the in-memory rest but not the Worker's rows — clear them
-     once per load so a dead rest can't banner */
+  /* a reload loses the in-memory rest: clear the Worker's rows once per load */
   loadPushRec();
   if (pushRec && pushRec.id) pushPost("/api/cancel", {});
   pushResync();
 
-  /* two-tap confirm (v367: arm saves child nodes + aria-label; BACKLOG). */
+  /* two-tap confirm (v367; BACKLOG). */
   var armedFn = null, armedUntil = 0, armedBtn = null, armedT = null, armedNodes = null, armedAria = null;
   function restoreArmed() {
     if (!armedBtn) return;
