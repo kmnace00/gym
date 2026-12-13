@@ -98,9 +98,7 @@
     var n = typeof v === "number" ? v : Number(v);
     return isFinite(n) ? n : dflt;
   }
-  /* count fields are clamped before anything iterates them: `done: 1e9` would
-     make getLift() backfill a billion placeholder rows, and `setsDone` the
-     same in Stats.entrySets. Never negative, never above the cap.            */
+  /* counts clamped before iteration: `done: 1e9` would backfill a billion rows */
   function clampCount(v, max) {
     var n = num(v, 0);
     return n < 0 ? 0 : (n > max ? max : n);
@@ -145,8 +143,7 @@
       if (set) {
         stripUnsafeKeys(set);
         coerceNum(set, "load"); coerceNum(set, "reps"); coerceNum(set, "rir");
-        /* clamp at the store boundary so a hand-edited or foreign backup can
-           never poison tonnage or the PR baseline (B5-15).                  */
+        /* clamp at the boundary (B5-15) */
         set.load = clampCount(set.load, SET_LOAD_MAX);
         set.reps = clampCount(set.reps, SET_REPS_MAX);
         set.rir = clampCount(set.rir, RIR_MAX);
@@ -175,10 +172,7 @@
     if (!isObj(r)) return r;
     stripUnsafeKeys(r);               // nested `__proto__` must not survive the boundary
     coerceNum(r, "load"); coerceNum(r, "reps"); coerceNum(r, "rir"); coerceNum(r, "swapLoad"); // B6-07: the alternate's working load coerces like load
-    /* cap the record's own load at the sets' ceiling (B5-15's intent): a
-       hand-edited or foreign backup can't inject a huge working load into
-       the suggestion / PR / tonnage reads. Existing keys only, so a fresh
-       lift keeps its "start light" guess. */
+    /* cap the record's own load (B5-15); existing keys only — a fresh lift keeps its guess */
     if (own(r, "load")) r.load = clampCount(r.load, SET_LOAD_MAX);
     if (own(r, "swapLoad")) r.swapLoad = clampCount(r.swapLoad, SET_LOAD_MAX);
     if (own(r, "reps")) r.reps = clampCount(r.reps, SET_REPS_MAX); // mirror sanitizeSets: a record's working reps/rir obey the same ceilings as its logged sets
@@ -186,13 +180,11 @@
     if (own(r, "done")) r.done = clampCount(r.done, DONE_MAX);
     if (own(r, "topHits")) r.topHits = clampCount(r.topHits, DONE_MAX);
     if (r.lastRir !== null && Object.prototype.hasOwnProperty.call(r, "lastRir")) coerceNum(r, "lastRir");
-    /* B6-06: the swap marker survives only as a sane short string; hostile
-       becomes null, absent stays absent (additive, Pass 3 precedent). */
+    /* B6-06: swap marker — sane short string or null; absent stays absent */
     if (Object.prototype.hasOwnProperty.call(r, "swapAlt")) {
       r.swapAlt = typeof r.swapAlt === "string" && r.swapAlt.length <= SWAP_ALT_MAX ? r.swapAlt : null;
     }
-    /* N14: the per-alternate load memory keeps only sane entries — short name
-       keys, finite non-negative numbers; a non-object becomes an empty map. */
+    /* N14: per-alternate loads keep only sane entries; a non-object becomes {} */
     if (Object.prototype.hasOwnProperty.call(r, "swapLoads")) {
       if (isObj(r.swapLoads) && !Array.isArray(r.swapLoads)) {
         var cleanLoads = {};
@@ -213,12 +205,10 @@
   function sanitizeEntry(e) {
     if (!isObj(e)) return e;
     stripUnsafeKeys(e);
-    /* a non-date would poison the date-keyed analytics maps: the entry drops.
-       Dateless legacy entries stay (the merge key has a value fallback). */
+    /* a non-date poisons the date maps: the entry drops; dateless legacy stays */
     if (own(e, "date") && !validDate(e.date)) return null;
     coerceNum(e, "load"); coerceNum(e, "reps"); coerceNum(e, "rir");
-    /* the representative load feeds the next-load suggestion and PR baseline —
-       bounded like a set (B5-15) */
+    /* representative load feeds suggestion/PR (B5-15) */
     if (own(e, "load")) e.load = clampCount(e.load, SET_LOAD_MAX);
     if (own(e, "reps")) e.reps = clampCount(e.reps, SET_REPS_MAX); // entrySets synthesizes a sets-less entry's flat reps/rir into sets
     if (own(e, "rir")) e.rir = clampCount(e.rir, RIR_MAX);
@@ -233,7 +223,7 @@
       if (!(e.bwKg > 0 && e.bwKg <= BODYWEIGHT_MAX)) delete e.bwKg;
     }
     if (Object.prototype.hasOwnProperty.call(e, "exId")) e.exId = typeof e.exId === "string" ? e.exId : String(e.exId);
-    /* B6-06: a history entry's swap marker is a name string, same bounds */
+    /* B6-06: entry swap marker, same bounds */
     if (Object.prototype.hasOwnProperty.call(e, "swap")) {
       e.swap = typeof e.swap === "string" && e.swap.length <= SWAP_ALT_MAX ? e.swap : null;
     }
@@ -249,8 +239,7 @@
   function sanitizeSession(s) {
     if (!isObj(s)) return s;
     stripUnsafeKeys(s);
-    /* id: entry-sid's trim+cap (v366) — " ses_a " would read as a second
-       session and split one workout's banks across two stamps */
+    /* id trim+cap (v366): " ses_a " would split one workout across two stamps */
     s.id = typeof s.id === "string" ? s.id.trim().slice(0, 64) : "";
     if (!s.id || unsafeKey(s.id)) s.id = uid("ses");
     s.date = validDate(s.date) ? s.date : dateKey();
@@ -270,8 +259,7 @@
     }
     return s;
   }
-  /** Sanitize state records, history entries and sessions in place; drop
-      non-object values so consumers never dereference junk.                  */
+  /** Sanitize records/history/sessions in place; drop non-object values. */
   function sanitizePayload(p) {
     var k, i;
     stripUnsafeKeys(p.state);
@@ -385,15 +373,20 @@
 
   /* v1 → v2 → v3 → v4 → v5; unknown/future versions are flagged, never dropped.
      v4 had no `bodyweightSet`, so derive it the way its merge rule behaved:
-     165 was the unset default, anything else was a real choice. */
+     165 was the unset default, anything else was a real choice.
+     v400: a bare {"v":N} carries no Gym data — null BEFORE any migration
+     synthesizes the payload keys (migrateV2 would mask it), but after the
+     future check so a keyless v99 keeps its __future flag, never dropped. */
   function migrate(raw) {
     var p;
     try { p = JSON.parse(raw); } catch (e) { return null; }
     if (!p || typeof p !== "object") return null;
+    if (typeof p.v === "number" && p.v > CURRENT) return { __future: p };
+    if (!own(p, "state") && !own(p, "liftHistory") && !own(p, "sessionLog")) return null;
     if (p.v === CURRENT) return normalize(p);
     if (p.v === 1 || p.v === 2) p = migrateV3(migrateV2(p));
     else if (p.v === 3) p = migrateV3(p);
-    else if (p.v !== 4) return typeof p.v === "number" && p.v > CURRENT ? { __future: p } : null;
+    else if (p.v !== 4) return null;
     p.bodyweightSet = p.bodyweight !== 165;
     p.v = CURRENT;
     return normalize(p);

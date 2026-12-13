@@ -1,3 +1,40 @@
+# TEST-REPORT — Cell N (gym UI/UX loop, survey round 6 item T1-2)
+
+## v400 — a bare {"v":5} is not a backup
+
+- **Baseline (v399, HEAD a571ec8):** 375 unit / typecheck clean / 447 e2e; precache 337,827 B, **93 B headroom** under the 330 KB ceiling (`test/size.test.js:54`: `bytes < 330 * 1024` = 337,920 B).
+- **Defect (re-verified in code + live probe):** `migrate()` (`store.js:389-400`) accepted any object with `v === CURRENT` (or v1–4) and `normalize()` filled every missing field with defaults — no payload-bearing key was ever required. Live probe pre-fix: `importRaw('{"v":5}')` succeeded and overwrote stored `state`/`liftHistory` with `{}`; `salvage('{"v":5}')` = `{liftHistory:{}, sessionLog:[], recovered:0}`. The app's Restore swaps it in and reports "Backup restored ✓" (`app.js:2047-2061`).
+- **Placement decision (trace):** `migrateV2` (`store.js:348-364`) reads `p.state`/`p.liftHistory` (`352-353`) and synthesizes `sessionLog: []` (`355`); `migrateV3` (`368-384`) reads `p.bodyweight`/`p.liftHistory` (`370-373`). A post-migration check on the final normalize input could never reject bare v1/v2 (all three keys always present after `migrateV2`), so the guard runs on the **raw** parse: `store.js:397` — own-key check for `state`/`liftHistory`/`sessionLog` before any migration. A real v1 payload carries its data under those same keys, so it survives (pinned). The future check (`typeof p.v === "number" && p.v > CURRENT` → `{__future}`) moved ahead of the guard (`store.js:396`): without that, a keyless `{"v":99}` would null instead of flagging — `__future` handling otherwise untouched (v377 semantics intact). All three `migrate()` callers inherit it: `load()` (`store.js:617`) now quarantines a stored bare object (bytes are only ever written full by `save()`, `store.js:644-649`, so a bare stored object can only be tampering; quarantine is the honest handling — verified safe), `importRaw`/`importMerge` reject via the existing salvage-fallback throw. `mergePayload` logic untouched (real files unaffected); snapshot-restore (`app.js:2457`) inherits the boundary.
+- **Failing-first evidence (pre-fix, HEAD a571ec8 + tests only), `node --test test/store.test.js`:**
+  ```
+  ✖ a bare {v:5} backup is rejected, never normalized into an empty log (store.test.js:1356)
+      actual: { v: 5, state: {}, liftHistory: {}, idx: 0, cur: 'fri', ... }  expected: null
+  ✖ bare {v:1..4} shapes are rejected at the same boundary (store.test.js:1365)
+      actual: { v: 5, cur: 'fri', idx: 0, state: {}, liftHistory: {}, ... bodyweight: 165.3 }  expected: null
+  ✖ load quarantines a stored bare {v:5} instead of silently normalizing it (v376 shape) (store.test.js:1390)
+      TypeError: Cannot read properties of null (reading 'kind')   (loadError was null — silently normalized)
+  ℹ tests 136 / pass 133 / fail 3
+  ```
+  And `npx playwright test e2e/enhancements.spec.js -g "bare"` pre-fix:
+  ```
+  Error: a zero-data file must not read as restored
+  expect(locator).toContainText("Restore failed — not a Gym backup") failed
+  Received string: "Backup restored — current data replaced ✓"
+  ```
+- **Fix (`store.js:389-405`):** future-check moved first (`store.js:396`); payload-key guard second (`store.js:397`): `if (!own(p,"state") && !own(p,"liftHistory") && !own(p,"sessionLog")) return null;` — `null` exactly where today it would normalize an empty shell; everything else (v1–v4 migration, `__future`, salvage) unchanged. Damaged-but-real backups behave exactly as before (probe: truncated salvage still `{recovered:1, dropped:1}`; `emptyPayload()` export still imports — it owns all three keys).
+- **Fixture adjustments (3 existing pins, behavior pinned unchanged):** the v371 `lastBackup` pin (`store.test.js:197`), B6-03 (d) v4 `bodyweightSet` pin (`store.test.js:1206`), and the deloadSince pin (`store.test.js:1712`) called `migrate()` on keyless minimal shapes to probe `normalize()` field rules; each gained `"state":{}` so the probe reaches `normalize`. The B6-03 (d) derivation itself is now pinned both ways (keyless v4 → `null`; keyed v4 → `true`).
+- **Post-fix targeted:** `node --test test/store.test.js` — **136 pass / 0 fail** (131 pre-existing − 0 removed + 5 new = 136; the 3 fixture-keyed pins pass unchanged in intent). `npx playwright test e2e/enhancements.spec.js -g "bare|salvage|newer-version"` — **3 passed** (new bare rejection on Restore+Merge with log intact, B5-06 salvage, B5-07 future).
+- **Precache:** 337,827 → 338,156 B after the guard (+329 B: guard 229 B + comment 100 B), **236 B over** the ceiling — funded by condensing ten historical `store.js` comments (clampCount rationale, B5-15 boundary clamps ×3, B6-06 swap markers ×2, N14 swapLoads, date-drop rule, v366 id trim, sanitizePayload JSDoc — rules unchanged where they live, reasoning in BACKLOG) → 337,267 B, headroom 93 → **653 B**. Ceiling untouched; `program.js` untouched (empty diff).
+- **Gate after fix:**
+  - `npm run check`: **380 unit pass / 0 fail**, syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Full: `npm run e2e` — **448 passed / 0 failed** (447 baseline + 1 new; 31.3 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `fbbd01beee0aac26`. `gym-v400`.
+
+commit: PENDING
+
+---
+
 # TEST-REPORT — Cell M (gym UI/UX loop, survey round 6 item T1-1)
 
 ## v399 — restarting a lift mid-rest idles the rest

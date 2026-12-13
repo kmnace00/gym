@@ -194,9 +194,9 @@ test("impossible calendar dates never roll over into neighbouring days (v371)", 
   assert.equal(S.backupAgeDays(p, "2026-03-01"), 1, "a real date still counts");
   assert.equal(S.deloadActive({ deloadSince: "2026-02-24" }, "2026-02-30"), false,
     "an impossible 'today' is not day 6 of the deload week via rollover");
-  assert.equal(S.migrate(JSON.stringify({ v: 5, lastBackup: "2026-02-30" })).lastBackup, null,
+  assert.equal(S.migrate(JSON.stringify({ v: 5, state: {}, lastBackup: "2026-02-30" })).lastBackup, null,
     "normalize drops an impossible lastBackup like every other date field");
-  assert.equal(S.migrate(JSON.stringify({ v: 5, lastBackup: "2026-11-01" })).lastBackup, "2026-11-01",
+  assert.equal(S.migrate(JSON.stringify({ v: 5, state: {}, lastBackup: "2026-11-01" })).lastBackup, "2026-11-01",
     "a valid lastBackup survives untouched");
 });
 
@@ -1203,8 +1203,8 @@ test("B6-03: bodyweightSet decides the merge, not the 165 heuristic", () => {
   }
 
   // (d) a v4 payload derives the flag from its value; 165 stays "unset"
-  assert.equal(S.migrate('{"v":4,"bodyweight":182}').bodyweightSet, true);
-  assert.equal(S.migrate('{"v":4,"bodyweight":165}').bodyweightSet, false);
+  assert.equal(S.migrate('{"v":4,"state":{},"bodyweight":182}').bodyweightSet, true);
+  assert.equal(S.migrate('{"v":4,"state":{},"bodyweight":165}').bodyweightSet, false);
 });
 
 /* ── B4-02: corrupt-payload salvage ──────────────────────────────────────── */
@@ -1344,6 +1344,54 @@ test("importRaw salvages a truncated backup instead of rejecting it", () => {
 test("importRaw still throws on bytes with nothing to recover", () => {
   assert.throws(() => S.importRaw("garbage"), /Not a valid Gym backup/);
   assert.throws(() => S.importRaw('{"some":"other","thing":[1,2,3]}'), /Not a valid Gym backup/);
+});
+
+/* ── Cell N: a bare {"v":N} is not a backup ────
+   migrate() accepted any object with a matching version and normalize()
+   filled every missing field with defaults, so a file with ZERO Gym data
+   restore-succeeded over the real log (the pre-restore snapshot made it
+   recoverable, not correct). The guard runs on the raw parse, before
+   migrateV2 synthesizes the payload keys it would otherwise check. */
+test("a bare {v:5} backup is rejected, never normalized into an empty log", () => {
+  assert.equal(S.migrate('{"v":5}'), null, "no payload-bearing key, no payload");
+  assert.throws(() => S.importRaw('{"v":5}'), /Not a valid Gym backup/);
+  assert.throws(() => S.importMerge(S.emptyPayload(), '{"v":5}'), /Not a valid Gym backup/);
+  assert.throws(() => S.importRaw('{"v":5,"cur":"fri","idx":0,"lastBackup":"2026-11-01"}'), /Not a valid Gym backup/,
+    "metadata keys are not data the log can lose");
+});
+
+test("bare {v:1..4} shapes are rejected at the same boundary", () => {
+  for (const v of [1, 2, 3, 4]) {
+    assert.equal(S.migrate('{"v":' + v + '}'), null, "v" + v + " carries no data to migrate");
+    assert.throws(() => S.importRaw('{"v":' + v + '}'), /Not a valid Gym backup/);
+  }
+});
+
+test("a minimal real backup still imports, and v1 data under migrateV2's keys survives", () => {
+  const p = S.importRaw('{"v":5,"liftHistory":{"fri:0":[{"date":"2026-11-01","load":50,"reps":6,"rir":2,"setsDone":3}]}}');
+  assert.equal(p.liftHistory["fri:0"].length, 1, "one entry is a real backup");
+  const v1 = S.migrate(JSON.stringify({ v: 1, cur: "sat", idx: 2, state: { "sat:0": { done: 1 } } }));
+  assert.equal(v1.v, 5);
+  assert.deepEqual(v1.state, { "sat:0": { done: 1 } }, "v1 state migrates forward intact");
+});
+
+test("a keyless v4 bodyweight-only shape is rejected; a keyed one derives the flag", () => {
+  /* a lone scalar is not data the log can lose — the B6-03 (d) pin now
+     carries a payload key; the future flag below is checked before the
+     guard so v > CURRENT is flagged even with no payload keys. */
+  assert.equal(S.migrate('{"v":4,"bodyweight":182}'), null);
+  assert.equal(S.migrate('{"v":4,"state":{},"bodyweight":182}').bodyweightSet, true);
+  const fut = S.migrate('{"v":99,"a":1}');
+  assert.equal(fut.__future.v, 99, "v > CURRENT stays flagged, never dropped");
+});
+
+test("load quarantines a stored bare {v:5} instead of silently normalizing it (v376 shape)", () => {
+  global.localStorage.setItem(S.STORE, '{"v":5}');
+  const p = S.load();
+  assert.equal(p.v, 5);
+  assert.equal(S.lastLoadError().kind, "corrupt");
+  assert.equal(S.quarantineRaw(), '{"v":5}', "the bytes are kept for recovery, never overwritten");
+  assert.equal(global.localStorage.getItem(S.STORE), '{"v":5}', "boot copy untouched");
 });
 
 test("importMerge salvages a truncated backup and merges the recovered entries", () => {
@@ -1709,11 +1757,11 @@ test("rollSession clears an expired deload flag when it rolls", () => {
 });
 
 test("normalize keeps a valid deloadSince and rejects junk", () => {
-  const good = S.migrate(JSON.stringify({ v: 5, deloadSince: "2026-11-03" }));
+  const good = S.migrate(JSON.stringify({ v: 5, state: {}, deloadSince: "2026-11-03" }));
   assert.equal(good.deloadSince, "2026-11-03");
-  const impossible = S.migrate(JSON.stringify({ v: 5, deloadSince: "2026-02-30" }));
+  const impossible = S.migrate(JSON.stringify({ v: 5, state: {}, deloadSince: "2026-02-30" }));
   assert.equal(impossible.deloadSince, null);
-  const notString = S.migrate(JSON.stringify({ v: 5, deloadSince: 42 }));
+  const notString = S.migrate(JSON.stringify({ v: 5, state: {}, deloadSince: 42 }));
   assert.equal(notString.deloadSince, null);
   const absent = S.migrate(JSON.stringify({ v: 5, state: {} }));
   assert.equal(absent.deloadSince, null, "additive field defaults to null");

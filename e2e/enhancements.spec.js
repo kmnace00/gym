@@ -111,6 +111,30 @@ test("restore and merge salvage a damaged backup instead of rejecting it (B5-06)
   expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
 });
 
+/* Cell N: a file with zero Gym data must not restore-success over the real log */
+test("a bare {v:5} file is rejected on restore and merge — the log survives (v400)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  const entry = { date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: true, setsDone: 3 };
+  await seed(page, { v: 5, cur: "fri", idx: 0, state: {}, liftHistory: { "fri:0": [entry] }, sessionLog: [] });
+
+  await page.locator("#menuBtn").click();
+  await page.setInputFiles("#replaceFile", { name: "bare.json", mimeType: "application/json", buffer: Buffer.from('{"v":5}') });
+  await expect(page.locator("#modalMsg"), "a zero-data file must not read as restored").toContainText("Restore failed — not a Gym backup");
+  await expect(page.locator("#modalMsg")).not.toContainText("restored");
+
+  await page.setInputFiles("#importFile", { name: "bare.json", mimeType: "application/json", buffer: Buffer.from('{"v":5}') });
+  await expect(page.locator("#modalMsg"), "a zero-data file must not read as merged").toContainText("Import failed — not a Gym backup");
+
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(stored.liftHistory["fri:0"], "the real log entry survives both rejections").toHaveLength(1);
+  expect(stored.liftHistory["fri:0"][0].load).toBe(50);
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
+});
+
 test("restoring a newer-version backup says so (B5-07)", async ({ page }) => {
   await seed(page, { v: 2, cur: "fri", idx: 0, state: {}, liftHistory: {} });
   const v99 = JSON.stringify({ v: 99, cur: "fri", idx: 0, state: {}, liftHistory: {}, sessionLog: [] });
