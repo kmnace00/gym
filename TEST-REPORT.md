@@ -48,4 +48,50 @@ Both fail on the defect itself (`gym-notify` stuck at `"1"`), not on harness plu
 - Full: `npm run e2e` — **437 passed / 0 failed** (436 baseline + 1 new test; 29.8 s).
 - `node tools/check-sw-cache.js`: OK — 14 assets, digest `9358c96d6f8da88a`. `gym-v391`.
 
+commit: 8a56e0f (v391) — lead-verified: diff read, program.js diff empty, gates re-run personally (375 unit / typecheck clean / 437 e2e / sw-cache OK).
+
+---
+
+# TEST-REPORT — Cell C (gym UI/UX loop, survey round 3 item 2)
+
+## v392 — in-place reload keeps keyboard focus on a visible control
+
+- **Baseline (v391, HEAD 8a56e0f):** 375 unit pass, typecheck clean, 437 e2e pass (per BACKLOG v391; precache 337,910 B, 10 B headroom under the 330 KB ceiling).
+- **Defect:** `reloadFromStorage()` (`app.js:~2508`) ended with `render()` and no focus landing. `render()` rebuilds the day cluster (`innerHTML`) and the lift list and hides the lift view, so any focused control was destroyed/dropped and keyboard focus fell to `<body>`. Both trigger paths route through this one function (verified in code): the storage-event auto-reload (`app.js:~2533`) and the save bar's Reload button (`saveBarAction.onclick`, `app.js:~2487`, whose one-shot bar then hides the activated button). DESIGN.md accepted the day-view landing but never addressed focus.
+- **Fix:** after `render(); syncClock();` in `reloadFromStorage()`, focus the rebuilt `.daytab[data-day=cur]` — the same landing `switchDay`'s tab-click refocus uses (v215 pattern, plain `.focus()`; no `preventScroll` anywhere in the codebase, and no scroll jump observed). Reload semantics unchanged. Precache funded by condensing three historical `app.js` comments (B6-07/N14, N15/N26, N8 — reasoning preserved in their BACKLOG entries): precache now 337,732 B, **188 B headroom**.
+
+### Failing-first evidence (pre-fix, HEAD app.js)
+
+`npx playwright test e2e/partial.spec.js -g "v392"`:
+
+```
+1) e2e/partial.spec.js:216:1 › an auto-reload keeps keyboard focus on a visible control (v392)
+
+    Error: auto-reload leaves focus on a real element
+
+    expect(received).not.toBe(expected) // Object.is equality
+
+    Expected: not "BODY"
+
+2) e2e/partial.spec.js:256:1 › the Reload button keeps keyboard focus off <body> (v392)
+
+    Error: Reload leaves focus on a real element
+
+    expect(received).not.toBe(expected) // Object.is equality
+
+    Expected: not "BODY"
+
+  2 failed
+```
+
+Both fail on the defect itself (`activeElement` is `BODY` after the reload), not on harness plumbing — the setup assertions (focus starts on the tab/Reload button) pass pre-fix. Both paths were harnessable with the existing two-page shape (`e2e/partial.spec.js` v389 test): repro A uses a clean page B focused on a day tab while page A flushes a newer write; repro B drives a busy tab to the honest stale bar (forced newer stamp, the v389 harness trick), focuses Reload, and activates it with Enter.
+
+### Gate after fix
+
+- `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **375 unit pass / 0 fail**.
+- `npm run typecheck`: clean (exit 0).
+- Targeted: `npx playwright test e2e/partial.spec.js -g "v392"` — **2 passed**; full file **8 passed**.
+- Full: `npm run e2e` — **439 passed / 0 failed** (437 baseline + 2 new tests; 32.3 s).
+- `node tools/check-sw-cache.js`: OK — 14 assets, digest `af15883dea96b820`. `gym-v392`.
+
 commit: PENDING-LEAD

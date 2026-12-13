@@ -432,9 +432,7 @@
     var rows = "";
     list.forEach(function (e, i) {
       var s = st(cur, i), done = s.done >= effSets(e);
-      /* B6-07/N14: while a lift is swapped, the day row must show the ALTERNATE's
-         working load — plain add weight, "Load N lb" / "start light" — just like
-         the lift view, not the original's dormant load with its own semantics. */
+      /* B6-07/N14: a swapped day row shows the ALTERNATE's load ("Load N lb"), like the lift view. */
       var wl = workingLoad(s);
       var loadTxt = s.swapAlt ? (wl > 0 ? "Load " + wl + " lb" : "start light")
         : e.assist ? (s.load > 0 ? "Help " + s.load + " lb" : "bodyweight")
@@ -576,9 +574,7 @@
     svg.innerHTML = '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
     wrap.hidden = !appEl.classList.contains("show-trend");
   }
-  /* N15/N26: an assisted lift's stored number is the machine's HELP, not a
-     load. It is displayed as a negative load — "-45", 0 = bodyweight — so a
-     lower number reads as harder, and any prose calls it what it is: help. */
+  /* N15/N26: assisted stored number is machine HELP, shown negative ("-45"; 0 = bodyweight). */
   function assistLabel(load) { return load > 0 ? "-" + load : "BW"; }
   function assistWord(load) { return load > 0 ? "help " + load + " lb" : "bodyweight"; }
   /* a bare number for prose: assisted lifts read as negative help, the rest
@@ -713,9 +709,7 @@
       }
     }
 
-    /* N8: seed the one defensible starting guess into a fresh record so the
-       stepper starts somewhere sane. Marked (s.guess); the first logged set
-       clears the mark. Records with sets or a real load are never touched. */
+    /* N8: seed a defensible starting guess; s.guess marks it until the first set. */
     if (!sw && e.load === null && s.load === 0 && !setsLogged && !s.guess && Gym.LOAD_GUESS_FROM[e.id]) {
       var gLoad = Gym.guessLoad(e, loadForId(Gym.LOAD_GUESS_FROM[e.id]));
       if (gLoad) { s.load = gLoad; s.guess = 1; commit(); }
@@ -2522,6 +2516,10 @@
     lastSavedAt = payload.savedAt || 0; staleSaved = false;
     clearUndo();
     render(); syncClock();
+    /* v392: render rebuilt the tabs/list, so focus (tab, row, or the hidden
+       Reload button) is gone — land on the reloaded day's tab (v215 pattern). */
+    var dt = document.querySelector('.daytab[data-day="' + cur + '"]');
+    if (dt) dt.focus();
     if (!dataWarn) { saveBarMsg = "Updated in another tab ✓"; syncSaveBar(); }
   }
   /* storage events fire only in OTHER documents — a clean page adopts fresh
