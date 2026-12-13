@@ -1,3 +1,34 @@
+# TEST-REPORT — Cell J (gym UI/UX loop, survey round 5 item T1-1)
+
+## v397 — a direct-editing tab no longer auto-reloads mid-type
+
+- **Baseline (v396, HEAD f4eea02):** 375 unit / typecheck clean / 443 e2e; precache 337,907 B, **13 B headroom** under the 330 KB ceiling (`test/size.test.js:54`: `bytes < 330 * 1024` = 337,920 B).
+- **Defect (re-verified in code):** the v389 storage-event clean-check (`app.js:2529`) requires `!saveDirty && !saveTimer && rest idle && editSet < 0 && modal/summary hidden` — but not `!editingValue`. `resetEdit()` (`app.js:1723-1730`) restores `editSetOrig`/`editBackup` and clears `editSet`/`swapOpen`/hint only; it never clears `editingValue` (declared `app.js:1356`, same IIFE scope as the handler at `:2525`) nor removes the `.vin` input (`editValue`, `app.js:1357-1377` — only `finish()` does). Typing sets no `saveDirty`. Verified mechanism (failing-first snapshot): the auto-reload's v392 focus landing (`dt.focus()`, `app.js:2519-2520`) blurs the focused `.vin`, firing `onblur → finish(true)` (`app.js:1376`) — which removes the input and applies the typed value via `editLoad()`'s closure over `s = curSt()` captured at open (`app.js:1379`), an orphaned pre-reload record — then `commit()` persists the new (stamp-adopted) payload. Typed value silently lost, no message.
+- **Fix (`app.js:2529`, one condition):** `!editingValue` joins the clean-check. `reloadFromStorage()`'s sequence and the manual Reload-button path (explicit consent, blurs/commits first) are untouched; a busy tab now refuses honestly at its next write per v389 (`staleSaved` bar).
+- **Failing-first evidence (pre-fix, HEAD f4eea02), `npx playwright test e2e/partial.spec.js -g "typing a direct edit"`:**
+
+```
+1) e2e/partial.spec.js:301:1 › a tab typing a direct edit does not auto-reload (v397)
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: locator('.vin')
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+```
+
+  The failure snapshot shows B thrown to the day view with the "Updated in another tab ✓" bar and the `.vin` gone — the reload ran mid-type and the blur-finish removed the input. Post-fix the same test passes: input survives visible/focused with "123", `#loadVal` still shows B's program load (60), storage stamp unadopted; Enter then yields the honest stale bar ("Another tab saved newer data") and A's set survives in storage. Two assertion assumptions of the *test* (not the app) were corrected during development: B's empty-boot stamp is its mount commit's `savedAt`, not 0; and lift 1's displayed load is the program 60, not 0.
+- **Precache funding:** the fix condition + tag add +25 B; funded inside `app.js` by condensing two historical comments — B6-09 effSets (`app.js:46`, 132→81 B) and bodyweight-in-force (`app.js:120`, 137→115 B) — wording trimmed, rules unchanged where they live (full reasoning stays in their BACKLOG entries). Net precache 337,847 B, **73 B headroom** (ceiling untouched). `program.js` untouched (empty diff).
+- **Gate after fix:**
+  - `npm run check`: **375 unit pass / 0 fail**, syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: `npx playwright test e2e/partial.spec.js` — **9 passed** (includes the new v397 test and the v389/v392 two-page pins).
+  - Full: `npm run e2e` — **444 passed / 0 failed** (443 baseline + 1 new test; 34.4 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `94691160392a9697`. `gym-v397`.
+
+---
+
 # TEST-REPORT — Cell H (gym UI/UX loop, survey round 4 item T1-2)
 
 ## v396 — direct-edit inputs carry field-specific names

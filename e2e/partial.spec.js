@@ -293,6 +293,72 @@ test("the Reload button keeps keyboard focus off <body> (v392)", async ({ browse
   expect(errors, "no console errors").toEqual([]);
 });
 
+/* v397: the v389 clean-check did not cover a direct `.vin` edit — typing in
+   a load/reps input sets no saveDirty and no editSet, so a clean-looking tab
+   auto-reloaded mid-type, orphaning the input (its apply closes over the
+   pre-reload record). The clean-check now requires !editingValue: B does not
+   reload, and its typed value gets the honest stale refusal at commit. */
+test("a tab typing a direct edit does not auto-reload (v397)", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const errors = [];
+  const mk = async () => {
+    const p = await ctx.newPage();
+    p.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    p.on("pageerror", (e) => errors.push(String(e)));
+    await p.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
+    return p;
+  };
+  const editor = await mk();
+  await editor.goto(url);
+  await editor.evaluate(() => localStorage.clear());
+  await editor.reload(); // B boots empty
+  await editor.locator(".liftrow").first().click();
+  /* open the load direct-edit and type — NOT committed */
+  await editor.locator("#loadVal").locator("..").focus();
+  await editor.keyboard.press("Enter");
+  await expect(editor.locator(".vin")).toBeVisible();
+  await editor.locator(".vin").fill("123");
+  const stampBefore = await editor.evaluate(() =>
+    JSON.parse(localStorage.getItem("gym-tool-v2") || "{}").savedAt || 0);
+
+  const writer = await mk();
+  await writer.goto(url);
+  await writer.reload();
+  await writer.locator(".liftrow").nth(1).click();
+  await writer.locator("#doneBtn").click();
+  await writer.waitForTimeout(50);
+  await writer.evaluate(() => window.dispatchEvent(new Event("pagehide"))); // flush A's newer write
+  /* Harness clocks are per-page (v389 tests): force A's stamp newer than B's. */
+  await editor.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem("gym-tool-v2"));
+    raw.savedAt = Date.now() + 60000;
+    localStorage.setItem("gym-tool-v2", JSON.stringify(raw));
+  });
+  await editor.waitForTimeout(400);
+
+  /* B must NOT have reloaded: the input survives visible with the typed value,
+     still focused, still in the lift view — and B's load did not change. */
+  await expect(editor.locator(".vin")).toBeVisible();
+  await expect(editor.locator(".vin")).toHaveValue("123");
+  await expect(editor.locator(".vin")).toBeFocused();
+  expect(await editor.evaluate(() => document.querySelector("#loadVal").textContent),
+    "B's payload untouched: still the program load, not A's write").toBe("60");
+  const stampAfter = await editor.evaluate(() =>
+    JSON.parse(localStorage.getItem("gym-tool-v2") || "{}").savedAt || 0);
+  expect(stampAfter, "the newer write is in storage, unadopted").toBeGreaterThan(stampBefore);
+
+  /* committing the typed value meets the honest stale refusal (v389), and
+     A's set survives in storage. */
+  await editor.keyboard.press("Enter");
+  await editor.waitForTimeout(400);
+  await expect(editor.locator("#saveBar")).toBeVisible();
+  await expect(editor.locator("#saveBarText")).toContainText("Another tab saved newer data");
+  const saved = await editor.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(saved.state["fri:1"] && saved.state["fri:1"].done, "A's set survives B's stale commit").toBe(1);
+  await ctx.close();
+  expect(errors, "no console errors").toEqual([]);
+});
+
 test("an all-partial Friday reads partly logged, not done (v388)", async ({ page }) => {
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });

@@ -43,8 +43,7 @@
   function st(d, i) { return getLift(payload.state, d, i, DAYS[d].ex[i]); }
   function ex() { return DAYS[cur].ex[idx]; }
   function curSt() { return st(cur, idx); }
-  /* B6-09: the one place effective set targets are decided — reduced during
-     a deload week, otherwise the programme's own `s`. */
+  /* B6-09: effective set targets — deload-reduced, else the programme `s`. */
   function effSets(e) { return deloadActive(payload) ? deloadSets(e) : e.s; }
   /** The first open lift of the current day for the effective (deload-aware) target. */
   function firstOpen(from) { return firstOpenLift(cur, payload.state, from, effSets); }
@@ -117,8 +116,8 @@
     var val = liftValuation(e, s);
     return progressMetric(load, reps, { bw: val.bw, assist: val.assist, bodyweight: payload && payload.bodyweight });
   }
-  /* bodyweight work is valued at the weight in force when the session was
-     banked — editing today's weight never rewrites past PRs. */
+  /* bodyweight at the weight in force when banked — fixing today's weight
+     never rewrites past PRs. */
   function bwFor(entry) {
     return Stats.resolveBodyweight(entry, payload && payload.bodyweight);
   }
@@ -2526,7 +2525,7 @@
     if (!ev || ev.key !== Gym.STORE) return;
     var incoming = Gym.savedAtOf(ev.newValue || "");
     if (incoming === null || incoming <= lastSavedAt) return;
-    if (!saveDirty && !saveTimer && restCtl.view().phase === "idle" && editSet < 0 && modal.hidden && summary.hidden) reloadFromStorage();
+    if (!saveDirty && !saveTimer && !editingValue && restCtl.view().phase === "idle" && editSet < 0 && modal.hidden && summary.hidden) reloadFromStorage(); /* v397 */
   });
 
   /* ── boot ──────────────────────────────────────────────────────────────── */
