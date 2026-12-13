@@ -1647,9 +1647,12 @@
       vol += Stats.entryVolume({ sets: s.sets || [], load: s.load, reps: s.reps, setsDone: s.done || 0, bw: val.bw, assist: val.assist }, payload.bodyweight);
     }
     vol = Math.round(vol);
-    /* session date, not wall clock: a pre-midnight workout banks on its start day (B3-11) */
+    /* session date, not wall clock: a pre-midnight workout banks on its start day (B3-11);
+       v405: signed PRs must carry this session's sid (finalize keeps active.id === entry.id);
+       unsigned legacy bests keep the date fallback. */
     var sessionDay = Gym.sessionDate(payload);
-    var prs = Stats.personalRecords(payload, DAYS, progressMetric).filter(function (p) { return p.date === sessionDay; }).length;
+    var finishSid = entry ? entry.id : (payload.active && payload.active.id);
+    var prs = Stats.personalRecords(payload, DAYS, progressMetric).filter(function (p) { return p.sid ? p.sid === finishSid : p.date === sessionDay; }).length;
     var dur = entry && typeof entry.durationSec === "number" ? entry.durationSec : Gym.sessionElapsedSec(payload);
     /* P8: title the partial case honestly — count the lifts that are done */
     var doneLifts = 0;

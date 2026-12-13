@@ -130,6 +130,28 @@ test("personalRecords counts a count-less legacy entry's flat set", () => {
   assert.equal(empty.length, 0, "a truly empty entry yields no PR");
 });
 
+/* v405: the best record carries the sid stamp of the entry that set it, so
+   the finish summary can count PRs per SESSION (v365 sid rationale), not
+   per date — a second same-day session that sets no PR must not inherit
+   the morning session's. Legacy unsigned entries carry no sid. */
+test("personalRecords carries the best entry's sid; unsigned bests carry none (v405)", () => {
+  const setsOf = (load) => [0, 1, 2].map(() => ({ load, reps: 6, rir: 2 }));
+  const payload = {
+    liftHistory: {
+      "fri:0": [
+        { date: "2026-11-06", load: 100, reps: 6, rir: 2, setsDone: 3, sid: "ses_a", sets: setsOf(100) },
+        { date: "2026-11-06", load: 90, reps: 6, rir: 2, setsDone: 3, sid: "ses_b", sets: setsOf(90) }
+      ]
+    }
+  };
+  const prs = S.personalRecords(payload, P.DAYS, P.progressMetric);
+  assert.equal(prs.length, 1);
+  assert.equal(prs[0].load, 100, "the morning session's heavier set is still the PR");
+  assert.equal(prs[0].sid, "ses_a", "the PR carries the sid of the session that set it");
+  const legacy = S.personalRecords({ liftHistory: { "fri:0": [{ date: "2026-11-06", load: 80, reps: 6, rir: 2, setsDone: 3, sets: setsOf(80) }] } }, P.DAYS, P.progressMetric);
+  assert.equal(legacy[0].sid, undefined, "a pre-v365 unsigned entry's best carries no sid");
+});
+
 test("weekStatus marks done / partial / missed in the current week", () => {
   const liftHistory = {};
   for (let i = 0; i < 8; i++) liftHistory["fri:" + i] = [{ date: "2026-11-06", load: 50 }];

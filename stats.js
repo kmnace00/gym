@@ -398,7 +398,7 @@
    * @param {any} payload
    * @param {Record<string, {ex: any[]}>} DAYS
    * @param {(load:number, reps:number, opts?:{bw?:boolean, assist?:boolean, bodyweight?:number}) => number} metric
-   * @returns {{key:string,name:string,load:number,reps:number,date:string,metric:number,bw:boolean,assist:boolean}[]}
+   * @returns {{key:string,name:string,load:number,reps:number,date:string,metric:number,bw:boolean,assist:boolean,sid:(string|undefined)}[]}
    */
   function personalRecords(payload, DAYS, metric) {
     var lh = (payload && payload.liftHistory) || {}, bwKg = payload && payload.bodyweight;
@@ -422,11 +422,11 @@
           var fl = metricFlags(e, ex);
           opts = { bw: fl.bw, assist: fl.assist, bodyweight: resolveBodyweight(e, bwKg) };
           m = metric(set.load || 0, set.reps || 0, opts);
-          if (m > bestM) { bestM = m; best = { load: set.load || 0, reps: set.reps || 0, date: e.date }; }
+          if (m > bestM) { bestM = m; best = { load: set.load || 0, reps: set.reps || 0, date: e.date, sid: e.sid }; } // v405: best's session sid (undefined = legacy unsigned) for per-session scoping
         }
       }
       if (!best) continue;
-      out.push({ key: k, name: name, load: best.load, reps: best.reps, date: best.date, metric: bestM, bw: isBw, assist: isAssist });
+      out.push({ key: k, name: name, load: best.load, reps: best.reps, date: best.date, metric: bestM, bw: isBw, assist: isAssist, sid: best.sid });
     }
     out.sort(function (a, b) { return b.metric - a.metric; });
     return out;

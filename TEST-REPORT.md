@@ -1,3 +1,35 @@
+# TEST-REPORT — Cell S (gym UI/UX loop, survey round 8 item T1-2)
+
+## v405 — the finish summary's PR count is session-scoped, not date-scoped
+
+- **Baseline (v404, HEAD ab38ef1):** 380 unit / typecheck clean / 457 e2e; precache **434 B headroom** (`node tools/check-sw-cache.js` OK, digest `00e8c2c4aeeaf31b`).
+- **Defect (re-verified in code):** `showSummary` counted PRs by best-set date (`app.js:1652` pre-fix: `.filter(p => p.date === sessionDay)`), and `personalRecords` (`stats.js:425,429`) returned no `sid` — the best record captured only load/reps/date. A second same-day session that set no PR therefore showed "1 new PR" for the morning session's same-day best. Everything else on the summary (sets/vol from live `st()` state, duration from the finishing session's `entry`, `app.js:1642-1653`) was session-scoped; the PR count alone was date-scoped. The v365 sid stamp (`store.js:769`, `entry.sid = p.active.id` at bank time) exists precisely for this same-day distinction.
+- **Sid-source proof (`entry.id`, not a re-read of `payload.active.id`):** `finalizeSession` (`store.js:858-888`) never mints a new id — it constructs the log `entry` with `id: a.id` (`store.js:876`, `a = p.active` at `:860`) and mutates only `a.endedAt`/`a.status` on the still-current `p.active` (`:886`). `finishWorkout` calls `Gym.finalizeSession(payload)` then `commit(); render(); syncClock(); showSummary(entry)` (`app.js:1691-1694`) — nothing between finalize and showSummary replaces `payload.active` (render/syncClock read it; they do not reassign it). So `entry.id === payload.active.id` at summary time; `entry` is used anyway because it is already showSummary's duration source and is provably the finishing session even if a future finalize started rotating ids. A new id is minted only by `emptySession`/`startSession` (`store.js:80-85`, `:890-900`, `uid("ses")`), i.e. by `startFresh`/roll — never by finalize. **Roll path:** `rollSession` (`store.js:904-914`) banks the stale session under its OLD sid via the shared `bankSessionLifts` and then `startSession`s a fresh one; `showSummary` has exactly one call site (`finishWorkout`, `app.js:1694`; grep confirms no other caller), so no summary is ever shown for a rolled session under a mismatched id.
+- **personalRecords consumer audit (additive `sid` field):** exactly two production consumers. (1) `showSummary` (`app.js:1652`) — the fixed site. (2) `progressSnapshot` (`stats.js:529`: `pr: personalRecords(payload, DAYS, metric)[0] || null`) → Progress PR card (`app.js:886-890`: reads `pr.name`, `pr.bw`, `pr.assist`, `pr.load`, `pr.metric`, `pr.reps` only) — a new inert key cannot break it. Unit tests read individual fields (`prs[0].load/.metric/.date/.name`); **no `deepStrictEqual`/`toEqual` shape pin exists** in `test/` (grep clean), so no pin updates were needed. `personalRecords`' exclusion rules (swap/deload/partial at `stats.js:417`) untouched — what counts as a PR is unchanged.
+- **Fix:** Part 1 — `stats.js:425` `best` gains `sid: e.sid` (the ENTRY's v365 stamp; `undefined` for legacy unsigned entries) and `:429` pushes `sid: best.sid`; the JSDoc `@returns` gains `sid:(string|undefined)`. Part 2 — `app.js:1650-1657`: `var finishSid = entry ? entry.id : (payload.active && payload.active.id);` and the filter becomes `p.sid ? p.sid === finishSid : p.date === sessionDay` — signed bests match exactly on the finishing session's sid (date implicit: an entry's sid only ever stamps its own session date, `store.js:769` + `sessionDate`), unsigned legacy bests keep the pre-v405 date fallback verbatim. `progressMetric`/`DAYS` args unchanged.
+- **Failing-first evidence (pre-fix, HEAD ab38ef1 + tests only):**
+  ```
+  ✖ personalRecords carries the best entry's sid; unsigned bests carry none (v405) (test/stats.test.js:137)
+      AssertionError [ERR_ASSERTION]: the PR carries the sid of the session that set it
+          actual: undefined, expected: 'ses_a'
+  ```
+  ```
+  ✘ e2e/features.spec.js:2297 › second same-day session's summary shows no PR it did not set (v405)
+      Error: expect(locator).toHaveText(expected) failed
+      Locator: locator('#sumPrs')  Expected: "—"  Received: "1 new"  Timeout: 20000ms
+  ```
+  Unit fixture: `fri:0` with two same-date entries (sid `ses_a` at 100×6 best overall, sid `ses_b` at 90×6) → best carries `sid: "ses_a"`; a lone unsigned entry's best carries `sid: undefined`. E2e fixture follows U99's proven shape (`features.spec.js:2273`): every lift owns a stronger 2000-01-01 past best except fri:0, whose only history is today's — the morning session finishes and the summary pins `1 new`; pill ×2 (`#sessBtn` arm + confirm → `startFresh`, `app.js:1198-1203`) mints a fresh sid (asserted ≠ `ses_a` in storage before proceeding); the evening logs one non-PR set through the real UI (`.liftrow` → Set Done → skip rest → Back → Finish, the `partial.spec.js:22-29` chain) and finishes partial — post-fix `#sumPrs` reads `—`. (First e2e draft hung at the Finish click — rest-quiet hides day view; the partial.spec chain above is the proven route back. One-time harness fix, not a product issue.)
+- **Post-fix:** both pins pass; U99 still passes (its seeded same-day hist entry is unsigned → date fallback preserves `1 new`). **No historical comment condensing was needed** — the change as first written overran the ceiling by 138 B (337,486 + 572 B of code/comments vs 434 B headroom); trimming this change's own two new comments (the rule statements stayed; only the prose around them shrank) brought it to +389 B net. Ceiling untouched, `program.js` untouched (empty diff).
+- **Precache:** 337,486 → 337,875 B; headroom 434 → **45 B** under the 330 KiB ceiling (`test/size.test.js:54`).
+- **Gate after fix:**
+  - `npm run check`: **381 unit pass / 0 fail** (380 baseline + 1 new), syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: summary/PR neighborhoods — **61 passed** (`features`/`journeys`/`progress`/`enhancements` × `-g "summary|PR|journey|tonnage|midnight|partial"`, incl. both midnight journeys pinning `#sumPrs` "8 new" post-fix).
+  - Full: `npm run e2e` — **458 passed / 0 failed** (457 baseline + 1 new; 31.1 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `b0f0f8a45239f5aa`. `gym-v405`.
+
+---
+
 # TEST-REPORT — Cell R (gym UI/UX loop, survey round 8 item T1-1)
 
 ## v404 — restarting a lift says when there is no undo copy

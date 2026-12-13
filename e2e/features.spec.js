@@ -2294,6 +2294,47 @@ test("summary PR label agrees with a single new PR (U99)", async ({ page }) => {
   await expect(page.locator('#sumPrs + .sumk')).toHaveText('PR');
 });
 
+test("second same-day session's summary shows no PR it did not set (v405)", async ({ page }) => {
+  await page.goto(url);
+  const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
+  await page.evaluate(({ day, date }) => {
+    const state = {}, sets = [0, 1, 2].map(() => ({ load: 100, reps: 6, rir: 2 }));
+    /* every lift owns a stronger past best (100×30), so logging today's
+       100×6 sets sets NO PR — except fri:0, whose only history is today's
+       (U99's shape): the morning session's fri:0 PR is the one a second
+       same-day session must not claim in its summary */
+    const hist = { [day + ":0"]: [{ date, load: 100, reps: 6, rir: 2, hitTop: true, setsDone: 3, sets }] };
+    Gym.DAYS[day].ex.forEach(function (e, i) {
+      state[day + ":" + i] = { done: e.s, load: 100, reps: 6, rir: 2, sets: sets };
+      if (i) hist[day + ":" + i] = [{ date: "2000-01-01", load: 100, reps: 30, rir: 2, hitTop: false, setsDone: 3 }];
+    });
+    localStorage.clear();
+    localStorage.setItem("gym-tool-v2", JSON.stringify({ v: 5, cur: day, idx: 0, bodyweight: 165, state,
+      liftHistory: hist, sessionLog: [],
+      active: { id: "ses_a", date, day, startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" } }));
+  }, { day, date });
+  await page.reload();
+  await page.locator('#finishBtn').click();
+  /* the morning session set the fri:0 PR — pin its summary before restarting */
+  await expect(page.locator('#sumPrs')).toHaveText('1 new');
+  await page.locator('#sumDone').click();
+  await page.locator('#sessBtn').click(); // arms "Tap again?"
+  await page.locator('#sessBtn').click(); // confirms: startFresh mints a new sid
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2"));
+    if (!p || !p.active || !p.active.id || p.active.id === "ses_a") throw new Error("pill x2 must mint a fresh sid");
+  });
+  /* evening: log one NON-PR set (60×6 < the 100×6 same-day PR) and finish */
+  await page.locator('.liftrow').first().click();
+  await page.locator('#doneBtn').click();
+  await page.clock.runFor(400);
+  await page.locator('#skipRest').click();
+  await page.clock.runFor(400);
+  await page.locator('#backBtn').click();
+  await page.locator('#finishBtn').click();
+  await expect(page.locator('#sumPrs')).toHaveText('—', { timeout: 20000 });
+});
+
 test("plan message omits a zero increment for all resets (U100)", async ({ page }) => {
   await page.goto(url);
   const day = await page.evaluate(() => Gym.todayDay());
