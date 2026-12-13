@@ -3,8 +3,7 @@
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else {
-    /* flat-namespace registration with a collision guard: two modules that
-       export the same key must never silently clobber each other.            */
+    /* flat-namespace registration; duplicate exports warn, never clobber. */
     root.Gym = root.Gym || {};
     var mod = factory(), k;
     for (k in mod) if (Object.prototype.hasOwnProperty.call(mod, k)) {
@@ -675,7 +674,10 @@
     for (i = 0; i < raw.length; i++) { e = snapEntry(raw[i]); if (e) out.push(e); }
     return out;
   }
+  /* v420: stored direction naming an empty stack re-derives (boot crash). */
   function snapNextDir(s, undo, redo) {
+    if (s.nextDir === "undo" && !undo.length && redo.length) return "redo";
+    if (s.nextDir === "redo" && !redo.length && undo.length) return "undo";
     if (s.nextDir === "undo" || s.nextDir === "redo") return s.nextDir;
     return undo.length ? "undo" : "redo";
   }
@@ -1025,8 +1027,8 @@
     }
 
     var incHist = isObj(incoming && incoming.liftHistory) ? incoming.liftHistory : {}, k2;
-    /* count whole workout dates, not per-lift rows: a date already logged
-       locally is a collision even under a lift key that was empty before. */
+    /* count whole dates, not per-lift rows: a logged date collides even
+       under a previously-empty lift key. */
     var localDates = Object.create(null), inDates = Object.create(null), kd;
     for (kd in out.liftHistory) if (own(out.liftHistory, kd) && Array.isArray(out.liftHistory[kd])) {
       out.liftHistory[kd].forEach(function (e) { if (e && e.date) localDates[e.date] = 1; });
@@ -1074,8 +1076,7 @@
       .sort(function (x, y) { return String(x.date || "").localeCompare(String(y.date || "")); });
     if (out.sessionLog.length > SESSION_MAX) out.sessionLog = out.sessionLog.slice(-SESSION_MAX);
 
-    /* B6-03: a set local bodyweight wins; adopt the incoming one only while the
-       local flag says unset (legacy incoming: derive from ≠ 165). */
+    /* B6-03: a set local bodyweight wins; adopt incoming only while unset. */
     var ib = incoming && incoming.bodyweight;
     if (out.bodyweightSet !== true && typeof ib === "number" && isFinite(ib) && ib > 0 && ib <= BODYWEIGHT_MAX) {
       out.bodyweight = ib;

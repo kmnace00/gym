@@ -453,6 +453,28 @@ test("undo×2 keeps the redo stack — redo×2 restores post-clear work (N2 v418
   await expect(page.locator("#restoreSnapshot")).toContainText("· 1 more saved");
 });
 
+test("a hand-desynced nextDir boots clean and offers the live direction (N2 v420)", async ({ page }) => {
+  /* v418 critic SHOULD-FIX: a wrapper naming the empty stack ("undo" with
+     undo empty, redo live) made updateFoot throw at boot — the button never
+     rendered. The store reader re-derives the direction instead. */
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  const entry = (bw) => ({ at: 1762000000000, label: "pre-snapshot-restore", payload: { v: 5, cur: "fri", idx: 0, bodyweight: bw, state: {}, liftHistory: {}, sessionLog: [], active: null } });
+  await seed(page, { v: 5, cur: "fri", idx: 0, state: {}, liftHistory: {} });
+  await page.evaluate((e) => {
+    localStorage.setItem("gym-tool-v2-snapshot", JSON.stringify({ v: 1, undo: [], redo: [e], nextDir: "undo" }));
+  }, entry(91));
+  await page.reload();
+  await page.locator("#menuBtn").click();
+  await expect(page.locator("#restoreSnapshot"), "the desynced wrapper offers the live redo direction, not a crash").toContainText("Redo snapshot restore");
+  await page.locator("#restoreSnapshot").click();
+  await expect(page.locator("#modalMsg")).toContainText("Snapshot restored");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
+});
+
 test("arming a second destructive button restores the first one's label (B5-10)", async ({ page }) => {
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });

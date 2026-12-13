@@ -867,6 +867,38 @@ test("junk stack entries are dropped or zeroed without throwing (N2)", () => {
   );
 });
 
+test("a desynced stored nextDir is re-derived from the stacks (N2 v420)", () => {
+  /* v418 critic SHOULD-FIX: a stored "undo"/"redo" that names an empty stack
+     crashed updateFoot (boot dereferences the named stack's top). The reader
+     now validates the stored direction against non-emptiness — the same
+     fail-safe the restore handler always had — so a hand-edited wrapper
+     derives the direction that actually has an entry. */
+  const ent = (bw) => ({ at: 1762000000000, label: "x", payload: snapPayload(bw) });
+  const set = (w) => { global.localStorage.setItem(SNAP_KEY, JSON.stringify(w)); return S.readSnapshotStack(); };
+  /* desynced: stored direction names the empty stack → re-derive */
+  assert.equal(set({ v: 1, undo: [], redo: [ent(91)], nextDir: "undo" }).nextDir, "redo",
+    "stored undo with empty undo and a redo entry derives redo");
+  assert.equal(set({ v: 1, undo: [ent(90)], redo: [], nextDir: "redo" }).nextDir, "undo",
+    "stored redo with empty redo and an undo entry derives undo");
+  /* agreeing values pass through verbatim, both stacks live */
+  assert.equal(set({ v: 1, undo: [ent(90)], redo: [ent(91)], nextDir: "undo" }).nextDir, "undo");
+  assert.equal(set({ v: 1, undo: [ent(90)], redo: [ent(91)], nextDir: "redo" }).nextDir, "redo");
+  assert.equal(set({ v: 1, undo: [ent(90)], redo: [], nextDir: "undo" }).nextDir, "undo");
+  assert.equal(set({ v: 1, undo: [], redo: [ent(91)], nextDir: "redo" }).nextDir, "redo");
+  /* neither stack: the stored value passes verbatim (button hidden either way) */
+  assert.equal(set({ v: 1, undo: [], redo: [], nextDir: "undo" }).nextDir, "undo");
+  assert.equal(set({ v: 1, undo: [], redo: [], nextDir: "redo" }).nextDir, "redo");
+  /* invalid values derive exactly as before: undo non-empty → undo, else redo */
+  for (const bad of ["sideways", 42, null]) {
+    assert.equal(set({ v: 1, undo: [ent(90)], redo: [ent(91)], nextDir: bad }).nextDir, "undo",
+      "invalid nextDir " + JSON.stringify(bad) + " derives undo from a non-empty undo stack");
+    assert.equal(set({ v: 1, undo: [], redo: [ent(91)], nextDir: bad }).nextDir, "redo",
+      "invalid nextDir " + JSON.stringify(bad) + " derives redo at an empty-undo bottom");
+    assert.equal(set({ v: 1, undo: [], redo: [], nextDir: bad }).nextDir, "redo",
+      "invalid nextDir " + JSON.stringify(bad) + " derives redo when both stacks are empty");
+  }
+});
+
 const HOSTILE_RAW = '{"v":3,"state":{"__proto__":{"done":5,"evil":1},"constructor":{"done":4},"fri:0":{"done":3,"sets":"oops"}},"liftHistory":{"__proto__":[{"date":"2026-11-09","load":1,"reps":1,"rir":1}],"constructor":[{"date":"2026-11-10","load":"1e999","reps":2,"rir":2}],"fri:0":[{"date":"2026-11-08","load":"1e999","reps":"six","rir":"high","sets":"oops"}]},"sessionLog":[{"id":"__proto__","date":"2026-11-08","status":"complete","durationSec":1e999,"lifts":{"__proto__":{"bad":1},"fri:0":{"done":3,"sets":"oops"}}},{"id":"constructor","date":"2026-11-09","status":"complete","durationSec":99999999999999999999999999999999999,"lifts":null}]}';
 
 test("hostile prototype keys are dropped without polluting Object.prototype", () => {

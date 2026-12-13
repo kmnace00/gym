@@ -1,3 +1,29 @@
+# TEST-REPORT — Cell AE-Fix2 (v419 sequencing note: v420 ships here; v419 reserved for the parallel superset-drop session)
+
+## v420 — N2 critic SHOULD-FIX: hand-desynced nextDir crashed boot
+
+- **Baseline (v418, HEAD 64917f8):** 407 unit / typecheck clean / 486 e2e; precache **337,868 B** in this worktree (ceiling 337,920 B → ~52 B headroom; `node tools/check-sw-cache.js` OK, digest `176cf47de6e9b0da`).
+- **Sequencing:** shipped as **gym-v420** from an isolated worktree so the parallel program-superset-drop session keeps **gym-v419** (its in-tree version reads gym-v418 and must bump on commit — see BACKLOG concurrency entry). CACHE-HASH recomputed over this worktree's committed tree only; the lead re-hashes the combined tree when both land.
+- **Defect (verified in code + live probe):** `updateFoot` (`app.js:2021-2024`) dereferenced `snap.at` where `snap = stk.undo[0]` under a stored `nextDir:"undo"` with empty undo — `undefined` → TypeError at boot (`updateFoot()` is called at boot, `app.js:2622`). `snapNextDir` (`store.js:678`) honored stored `"undo"`/`"redo"` verbatim. Unreachable via shipped writers (`nextDirOf` invariant); hand-edited/tampered storage only.
+- **Single-home decision:** the reader derivation (`snapNextDir`) — a stored direction naming an empty stack (other stack non-empty) re-derives to the live direction; agreeing/both-empty verbatim; invalid values derive as before (`undo.length ? "undo" : "redo"`). Writer `nextDirOf` untouched. The restore handler's existing fallback (`app.js:2512`, empty-undo→redo) derives identically, so button and handler now agree by construction. **No `updateFoot` guard added** — traced no-hole proof in BACKLOG (post-fix `nextDir` names a non-empty stack whenever either is non-empty; both-empty takes the hidden branch before the dereference).
+- **Failing-first evidence (pre-fix, HEAD 64917f8 + tests only):**
+  ```
+  ✖ a desynced stored nextDir is re-derived from the stacks (N2 v420)
+      AssertionError: stored undo with empty undo and a redo entry derives redo
+        actual: 'undo'  expected: 'redo'        (test/store.test.js:879)
+  ```
+  e2e probe (seeded desynced wrapper pre-boot): `pageerror: Uncaught TypeError: Cannot read properties of undefined (reading 'at')`; button stuck at default `Undo last reset / restore`, `hidden:false` — the throw aborted `updateFoot` mid-render. The new e2e pin fails pre-fix at `toContainText("Redo snapshot restore")` (Received: `Undo last reset / restore`).
+- **Pins:** 1 new unit (`test/store.test.js` N2 block — both desync mirrors, agreeing/both-empty verbatim, `"sideways"`/`42`/`null` derive as today) + 1 new e2e (`e2e/enhancements.spec.js` beside the N2 walks — desynced wrapper boots clean, button offers `Redo snapshot restore`, click restores, zero pageerrors).
+- **Precache funding:** fix + comment +296 B overran the ~52 B headroom — funded by condensing 3 historical `store.js` comments (flat-namespace registration, merge whole-date counting, B6-03 bodyweight note; rules unchanged where they live, reasoning in BACKLOG) plus this cell's own comment: **337,910 B, headroom 10 B** (ceiling untouched). `app.js`/`program.js` untouched.
+- **Gate after fix:**
+  - `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **408 unit pass / 0 fail** (407 baseline + 1 new; exit 0).
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: N2 neighborhood (`enhancements.spec.js` undo walks + B5-12 + new desync pin) — **4 passed**.
+  - Full: `npm run e2e` — **487 passed / 0 failed** (486 baseline + 1 new; 46.3 s). Note: the first full run hit one unrelated timing flake (`partial.spec.js` v389 two-tab stale-adoption, assert at `:170`) under parallel load; it passed in isolation and the full re-run was clean — recorded honestly, not suppressed.
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `aea84a6e5c7feaed`. `gym-v420`.
+
+commit: PENDING-LEAD
+
 # TEST-REPORT — Cell AC (gym UI/UX loop, round 10 item 3)
 
 ## v414 — N3: SW-update surfacing (passive update bar)
