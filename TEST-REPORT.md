@@ -95,3 +95,53 @@ Both fail on the defect itself (`activeElement` is `BODY` after the reload), not
 - `node tools/check-sw-cache.js`: OK — 14 assets, digest `af15883dea96b820`. `gym-v392`.
 
 commit: PENDING-LEAD
+
+---
+
+# TEST-REPORT — Cell D (gym UI/UX loop, survey round 3 item 3)
+
+## v393 — three dynamic buttons' accessible names contain their visible text (Label in Name)
+
+- **Baseline (v392, HEAD ad56d77):** 375 unit pass, typecheck clean, 439 e2e pass (per BACKLOG v392; precache 337,732 B, **188 B headroom** under the 330 KB / 337,920 B ceiling — re-verified with `node tools/check-sw-cache.js`: OK, 14 assets, digest `af15883dea96b820`).
+- **Defect (WCAG 2.5.3 Label in Name, the v214/v242/v281/v353 family):** three buttons' `aria-label`s did not verbatim-contain their visible text, so a voice-control user saying the visible words got no match —
+  1. `#doneBtn` complete state (`app.js:789`), visible "✓ Add extra set", name "All sets done. Tap to add an extra set." (no capitalised "Add extra set" lead; the phrase sits lowercase mid-sentence).
+  2. `#goNextBtn` next-lift state (`app.js:802`), visible "Next: X →", name "Go to the next unfinished lift: X".
+  3. `#plus15` (`index.html:44`), visible "+15", name "Add 15 seconds to rest".
+- **Fix (house pattern — visible text verbatim first, descriptive suffix after; each label's existing information preserved):**
+  1. doneBtn complete: "All sets done. Tap to add an extra set." → **"Add extra set — all sets done"**.
+  2. goNextBtn: "Go to the next unfinished lift: X" → **"Next: X — go to the next unfinished lift"**.
+  3. plus15: "Add 15 seconds to rest" → **"+15 seconds of rest"**.
+  The other `doneBtn` states were verified in code and already contain their visible text (editing: "Done editing — finish editing this set"; normal: "Set Done" verbatim), so they are untouched. The all-lifts-done sibling (visible "All lifts done ✓", name "All lifts done — back to the day view", pinned by `phase1.spec.js:125` U147) already contains its visible prefix and is untouched. A grep of `e2e/` for all three old strings found **no pins** — no existing assertion needed updating (the phase1 sibling pin stands as-is). `program.js` untouched. Precache net +3 B: 337,735 B, **185 B headroom** — no comment funding needed.
+
+### Failing-first evidence (pre-fix, HEAD labels)
+
+`npx playwright test e2e/a11y.spec.js -g "Label in Name"`:
+
+```
+1) e2e/a11y.spec.js:1122:1 › dynamic button names contain their visible text (Label in Name, v393)
+
+    Error: complete Set Done name leads with its visible text
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected substring: "Add extra set"
+    Received string:    "All sets done. Tap to add an extra set."
+```
+
+The test halts at the first assertion, so the other two sites were probed live pre-fix with a throwaway spec (deleted after; not committed):
+
+```
+PROBE {"doneText":"✓ Add extra set","doneLabel":"All sets done. Tap to add an extra set.","goText":"Next: Smith incline press →","goLabel":"Go to the next unfinished lift: Smith incline press","plusText":"+15","plusLabel":"Add 15 seconds to rest"}
+```
+
+All three fail containment on the defect itself, not on harness plumbing. The committed test (`e2e/a11y.spec.js:1122`) reads each element's `aria-label` and asserts containment of the visible text — Playwright's `toHaveAccessibleName` is an exact match, which would forbid the legal descriptive suffixes, so containment is the honest check.
+
+### Gate after fix
+
+- `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **375 unit pass / 0 fail**.
+- `npm run typecheck`: clean (exit 0).
+- Targeted: `npx playwright test e2e/a11y.spec.js e2e/phase1.spec.js` — **53 passed** (the new containment test green; phase1's U147 all-done sibling pin unchanged and green).
+- Full: `npm run e2e` — **440 passed / 0 failed** (439 baseline + 1 new test; 33.0 s).
+- `node tools/check-sw-cache.js`: OK — 14 assets, digest `bf67a00edb64ce10`. `gym-v393`. Precache 337,735 B, **185 B headroom**.
+
+commit: PENDING-LEAD

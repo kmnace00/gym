@@ -786,7 +786,7 @@
     btn.classList.toggle("complete", complete);
     btn.textContent = editSet >= 0 ? "Done editing" : complete ? "✓ Add extra set" : "Set Done";
     btn.removeAttribute("aria-pressed");
-    btn.setAttribute("aria-label", editSet >= 0 ? "Done editing — finish editing this set" : complete ? "All sets done. Tap to add an extra set." : "Set Done");
+    btn.setAttribute("aria-label", editSet >= 0 ? "Done editing — finish editing this set" : complete ? "Add extra set — all sets done" : "Set Done");
 
     /* N5: finished lift's primary action moves on (B3-34 target). */
     var goBtn = document.getElementById("goNextBtn");
@@ -799,7 +799,7 @@
           var oe = list[openIdx], os = st(cur, openIdx);
           var oName = os.swapAlt ? os.swapAlt : oe.n;
           goBtn.textContent = "Next: " + oName + " →";
-          goBtn.setAttribute("aria-label", "Go to the next unfinished lift: " + oName);
+          goBtn.setAttribute("aria-label", "Next: " + oName + " — go to the next unfinished lift");
           goBtn.onclick = function () { openLift(openIdx); };
         } else {
           goBtn.textContent = "All lifts done ✓";

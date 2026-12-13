@@ -1112,3 +1112,50 @@ test("forced colors keep day selection and status dots distinct (U135)", async (
   expect(r.partial.bs).toBe("dashed"); // pre-fix: solid
   expect(r.done.bg).not.toBe(r.today.bg); // pre-fix: both white
 });
+
+/* Label in Name (WCAG 2.5.3, v393): a voice-control user saying the visible
+   words must match the control, so each dynamic button's accessible name
+   leads with / verbatim-contains its visible text (the house pattern from
+   v214/v242/v281/v353). Playwright's toHaveAccessibleName uses an exact
+   match, so these assertions read the computed name and check containment
+   directly — that keeps the descriptive suffixes legal. */
+test("dynamic button names contain their visible text (Label in Name, v393)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  const nameOf = (sel) => page.evaluate((s) => {
+    const el = document.querySelector(s);
+    return el && el.getAttribute("aria-label");
+  }, sel);
+
+  /* fri:0 complete (3/3 sets), fri:1 still open — doneBtn reads the complete
+     state and goNextBtn names the next open lift. */
+  await seed(page, {
+    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
+    state: {
+      "fri:0": { done: 3, load: 60, reps: 6, rir: 2, sets: [{ load: 60, reps: 6, rir: 2 }, { load: 60, reps: 6, rir: 2 }, { load: 60, reps: 6, rir: 2 }] },
+      "fri:1": { done: 0, load: 50, reps: 6, rir: 2, sets: [] }
+    },
+    liftHistory: {}, sessionLog: []
+  });
+  await page.locator(".liftrow").first().click();
+
+  await expect(page.locator("#doneBtn")).toHaveText("✓ Add extra set");
+  expect(await nameOf("#doneBtn"), "complete Set Done name leads with its visible text")
+    .toContain("Add extra set"); // pre-fix: "All sets done. Tap to add an extra set."
+
+  const goText = await page.locator("#goNextBtn").innerText();
+  expect(goText, "goNextBtn is showing the next-lift state").toMatch(/^Next: .+ →$/);
+  expect(await nameOf("#goNextBtn"), "next-lift button name contains its visible text")
+    .toContain(goText.replace(/\s*→\s*$/, "")); // pre-fix: "Go to the next unfinished lift: <name>"
+
+  /* rest screen: #plus15 is visible with a "+15" label */
+  await page.locator("#doneBtn").click(); // extra set -> rest starts
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await expect(page.locator("#plus15")).toHaveText("+15");
+  expect(await nameOf("#plus15"), "+15 name contains its visible text")
+    .toContain("+15"); // pre-fix: "Add 15 seconds to rest"
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
