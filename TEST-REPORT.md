@@ -1,3 +1,39 @@
+# TEST-REPORT — Cell G (gym UI/UX loop, survey round 4 item T1-1)
+
+## v395 — rest-peek lift navigation keeps a visible focus landing
+
+- **Baseline (v394, HEAD f075932):** 375 unit / typecheck clean / 441 e2e; precache 337,765 B, 155 B headroom under the 330 KB ceiling (`test/size.test.js:54`: `bytes < 330 * 1024` = 337,920 B).
+- **Defect (re-verified at these lines):** `syncRestQuiet()` (`app.js:978-980`) toggles `.rest-quiet` while a rest is active/paused and no set edit is in progress; `.app.rest-quiet #exName{display:none}` (`style.css:356-369`). `openLift()` (`app.js:1751`) and `navigateLift()` (`app.js:1758` pre-fix) then called `document.getElementById("exName").focus()` unguarded. The chevron id in `index.html:105` is `#nextLift` (not `#nextLiftBtn`); `#detailsBtn` (`index.html:49`) is not in the rest-quiet hide list and stays visible while resting (`style.css:345/402`).
+- **Reachable chains — decided by live Chrome probe (channel chrome, Dec 12; one-off scripts, not shipped):**
+  - *Row chain drops to `<body>` (keyboard AND mouse):* log a set → rest → peek (`#detailsBtn`) → Back/`showDay` → Enter (or mouse-click) a lift row → `openLift` renders the lift view, the focused row's day view goes `display:none`, `focus()` on the hidden `#exName` no-ops, and Chrome settles focus off the now-hidden row to `<body>` within ~150 ms (timing probed: t=0 `LI rects=0`, t=150 `BODY`). Mouse-click activation verified identical — both activations end in the same `openLift` handler with the row rebuilt/hidden under focus, so the no-op is activation-independent.
+  - *Chevron chain does NOT drop to body in Chrome:* Enter on `#nextLift` in the peek → `navigateLift` + `focus()` no-op on hidden `#exName` → focus **stays on `#nextLift`** (the new lift's chevron). Engine-dependent: the landing is chevron-or-body depending on the browser's hidden-focus semantics, i.e. nondeterministic by engine. The fix makes it deterministic (`#detailsBtn`) everywhere.
+  - *`showDay` guard NOT included (scope, per brief):* the hypothesized peek→Progress→close-peek→Escape chain is broken at its first link in code — `style.css:519` (`.app.lift-mode #progressBtn{display:none}`) hides `#progressBtn` in the lift view, so Progress is unreachable from the resting peek's lift view (probe: `#progressBtn` has 0 rects under rest+peek; Enter re-hits the focused `#detailsBtn`). Every reachable `showDay` under rest+peek is from the lift view with the peek open, where `applyVisibility()` shows the day view and the row has rects (probe: focus lands on `.liftrow.now`). The double-Escape path (close-peek → `detailsBtn.focus()`, then `showDay`) keeps focus on the visible `#detailsBtn` in Chrome — no body drop reproduces. Not cleanly verifiable as a defect in code → left alone.
+- **Fix (`app.js:1750/1757`, inline — the house guarded pattern at `app.js:975`, no new helper):** both sites now resolve `#exName`, fall back to `#detailsBtn` (the already-bound var at `app.js:248`) when it has no client rects, and focus only a target with rects. Non-rest path unchanged (`#exName` visible → same landing as today; pinned by the pre-existing "view changes place keyboard focus where the user is looking" test).
+- **Pre-fix (failing-first), `npx playwright test e2e/a11y.spec.js -g "rest peek"`:**
+
+```
+  1) e2e/a11y.spec.js:1239:1 › rest peek: chevron and row navigation land focus on #detailsBtn, not <body> (v395) 
+
+    Error: chevron nav in a rest peek falls back to the visible #detailsBtn
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "detailsBtn"
+    Received: "nextLift"
+```
+
+The row chain's pre-fix `BODY` was recorded in isolation (temporary probe spec, deleted after the run): `ROW t=0ms: LI#(none) rects=0` → `ROW t=150ms: BODY#(none) rects=1`. The shipped test waits 200 ms before the row-chain read so the pre-fix failure is deterministic `BODY`; post-fix focus lands on `#detailsBtn` synchronously in the handler, so the wait is inert.
+
+- **Precache funding:** the two guards add +283 B (incl. a one-line `v395` tag at each site); funded inside `app.js` by condensing three historical comments — the N15/N26 assist-label pair (`app.js:577/580-581`), the bodyweight-metric note (`app.js:111-112`), and the B5-20 light-path note (`app.js:632`) — wording trimmed, rules unchanged where they live. Net precache 337,908 B, **12 B headroom** (ceiling untouched). `program.js` untouched (empty diff).
+- **Gate after fix:**
+  - `npm run check`: **375 unit pass / 0 fail**, syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: `npx playwright test e2e/a11y.spec.js e2e/restquiet.spec.js e2e/rest.spec.js` — **58 passed** (includes the new v395 rest-peek test + the pre-existing non-rest `#exName` pin).
+  - Full: `npm run e2e` — **442 passed / 0 failed** (441 baseline + 1 new test; 31.7 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `9f28a64a7777e1c1`. `gym-v395`.
+
+---
+
 # TEST-REPORT — Cell E (gym UI/UX loop, survey round 3 item 4)
 
 ## v394 — programmatic focus landings carry the author ring

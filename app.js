@@ -108,8 +108,7 @@
      deliberately skip it. */
   function progressionEntry(e) { return countsForProgression(e) && !e.deload && !Stats.isPartialEntry(e); }
 
-  /* bodyweight-aware metric: total system weight, so adding a plate to a dip
-     always moves the number up. */
+  /* bodyweight-aware metric: total system weight (dip plate always up). */
   function metricFor(e, load, reps) {
     return progressMetric(load, reps, { bw: !!(e && e.bw), assist: !!(e && e.assist), bodyweight: payload && payload.bodyweight });
   }
@@ -574,11 +573,10 @@
     svg.innerHTML = '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
     wrap.hidden = !appEl.classList.contains("show-trend");
   }
-  /* N15/N26: assisted stored number is machine HELP, shown negative ("-45"; 0 = bodyweight). */
+  /* N15/N26: assisted number is HELP, shown negative ("-45"); 0 = BW. */
   function assistLabel(load) { return load > 0 ? "-" + load : "BW"; }
   function assistWord(load) { return load > 0 ? "help " + load + " lb" : "bodyweight"; }
-  /* a bare number for prose: assisted lifts read as negative help, the rest
-     exactly as they always have */
+  /* bare number for prose: assisted = negative help; others unchanged */
   function loadNum(load, e) { return e && e.assist ? assistLabel(load) : String(load); }
   function loadLabel(load, e) {
     if (e.assist) return assistLabel(load);
@@ -631,7 +629,7 @@
       : complete ? "All " + effSets(e) + " sets done" + (s.done > effSets(e) ? " · " + (s.done - effSets(e)) + " extra" : "")
         : "Set " + (s.done + 1) + " of " + effSets(e);
   }
-  /* Light path (B5-20): hold fires 70 ms; patch in place, render on release. */
+  /* B5-20: hold 70 ms; patch in place, render on release. */
   function updateLiftReadouts() {
     var e = ex(), s = curSt();
     var wl = workingLoad(s);
@@ -1748,14 +1746,14 @@
     if (i < 0 || i >= DAYS[cur].ex.length) return;
     cancelPendingAdvance(); resetEdit();
     idx = i; view = "lift"; commit(); render();
-    document.getElementById("exName").focus();
+    var ft=document.getElementById("exName");if(!ft||!ft.getClientRects().length)ft=detailsBtn;if(ft&&ft.getClientRects().length)ft.focus(); /* v395: rest-quiet hides #exName */
   }
   function navigateLift(delta) {
     var n = idx + delta;
     if (n < 0 || n >= DAYS[cur].ex.length) return;
     cancelPendingAdvance(); resetEdit();
     idx = n; commit(); render();
-    document.getElementById("exName").focus();
+    var ft=document.getElementById("exName");if(!ft||!ft.getClientRects().length)ft=detailsBtn;if(ft&&ft.getClientRects().length)ft.focus(); /* v395: rest-quiet hides #exName */
   }
   document.getElementById("backBtn").onclick = showDay;
   document.getElementById("progressBtn").onclick = showProgress;

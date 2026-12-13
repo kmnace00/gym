@@ -1228,3 +1228,51 @@ test("dynamic button names contain their visible text (Label in Name, v393)", as
 
   expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
 });
+
+/* Rest-peek focus landings (v395): while a rest runs and the workout is
+   peeked open, rest-quiet hides #exName (style.css:356), yet openLift() /
+   navigateLift() called .focus() on it unguarded. The row path rebuilds the
+   day list under the focused row, so focus fell to <body>; the chevron path
+   left focus stranded on the chevron (engine-dependent). Both now fall back
+   to the visible #detailsBtn ("Hide workout"). Non-rest landings on #exName
+   are pinned by "view changes place keyboard focus..." above. */
+test("rest peek: chevron and row navigation land focus on #detailsBtn, not <body> (v395)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.setViewportSize({ width: 390, height: 667 });
+  await page.goto(url);
+
+  /* log a set by keyboard so the rest starts, then open the peek */
+  await page.locator(".liftrow").first().focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#doneBtn").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await page.locator("#detailsBtn").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#app")).toHaveClass(/show-details/);
+  await expect(page.locator("#app")).toHaveClass(/rest-quiet/);
+  await expect(page.locator("#exName")).toBeHidden();
+
+  /* chevron chain: keyboard-activate the next-lift chevron in the peek */
+  await page.locator("#nextLift").focus();
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.id),
+    "chevron nav in a rest peek falls back to the visible #detailsBtn").toBe("detailsBtn"); // pre-fix: "nextLift"
+
+  /* row chain: Back to the peeked day view, then open a row by keyboard */
+  await page.locator("#backBtn").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#dayView")).toBeVisible();
+  await page.locator(".liftrow").nth(2).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200); // let Chrome settle focus off the now-hidden row
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.tagName),
+    "row open in a rest peek must not drop focus to <body>").not.toBe("BODY"); // pre-fix: BODY
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.id),
+    "row open in a rest peek falls back to the visible #detailsBtn").toBe("detailsBtn");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
