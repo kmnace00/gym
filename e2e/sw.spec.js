@@ -146,3 +146,106 @@ test("coming back to the app checks for a service worker update (B3-23)", async 
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   expect(await page.evaluate(() => window.__updateCalls)).toBe(1);
 });
+
+/* N3 (v414): a deploy goes live in the SW (skipWaiting + clients.claim) but
+   the running page keeps the old build until reload — surface a passive bar
+   instead of silently stranding the user on it. The app registers only
+   under http(s) (app.js gate); this spec already serves HTTP, so the fake
+   below satisfies the gate by replacing navigator.serviceWorker before any
+   app script runs (the notify.spec.js precedent): a boot controller, a
+   capturable controllerchange listener, a registration whose update()
+   resolves. Reload proof: an init script counts boots in sessionStorage,
+   which survives location.reload() — +1 means the page really reloaded. */
+async function bootWithFakeSw(page, opts) {
+  await page.addInitScript((o) => {
+    try { sessionStorage.setItem("gym-boot-n", String(Number(sessionStorage.getItem("gym-boot-n") || 0) + 1)); } catch (e) {}
+    const listeners = {};
+    const reg = {
+      waiting: o.waiting ? { state: "installed", postMessage: () => {} } : null,
+      installing: null, active: { state: "activated" },
+      update: () => Promise.resolve(reg),
+      showNotification: () => Promise.resolve(),
+      getNotifications: () => Promise.resolve([]),
+      addEventListener: () => {}, removeEventListener: () => {}
+    };
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: {
+        controller: o.controller ? { scriptURL: location.href + "sw.js", state: "activated" } : null,
+        ready: Promise.resolve(reg),
+        register: () => Promise.resolve(reg),
+        getRegistration: () => Promise.resolve(reg),
+        addEventListener: (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); },
+        removeEventListener: () => {}
+      }
+    });
+    window.__acFire = () => { (listeners.controllerchange || []).forEach((fn) => fn({ type: "controllerchange" })); };
+  }, opts);
+  await page.goto(base);
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+}
+
+test("N3 (v414): a controller swap with a boot controller surfaces the update bar", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  await expect(page.locator("#updateBar")).toBeHidden();
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  await expect(page.locator("#updateBarText")).toHaveText("App updated — reload to use the new version.");
+  expect(await page.locator("#updateBar").getAttribute("role")).toBe("status");
+});
+
+test("N3: Later hides the bar; returning to the tab re-shows it", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  await page.locator("#updateBarLater").click();
+  await expect(page.locator("#updateBar")).toBeHidden();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("#updateBar")).toBeVisible();
+});
+
+test("N3: a waiting worker at boot (with a prior controller) surfaces the bar", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true, waiting: true });
+  await expect(page.locator("#updateBar")).toBeVisible();
+});
+
+test("N3: first install stays silent — no boot controller, no bar", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: false });
+  await expect(page.locator("#updateBar")).toHaveCount(1);
+  await page.evaluate(() => window.__acFire());
+  await page.waitForTimeout(150);
+  await expect(page.locator("#updateBar")).toBeHidden();
+});
+
+test("N3: the bar never steals focus from the control in use", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").focus();
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  expect(await page.evaluate(() => document.activeElement.id)).toBe("doneBtn");
+});
+
+test("N3: Reload while editing defers; closing the edit discharges the reload", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2") || "{}");
+    p.state = p.state || {};
+    p.state[p.cur + ":0"] = { done: 1, load: 60, reps: 6, rir: 2, sets: [{ load: 60, reps: 6, rir: 2 }] };
+    localStorage.setItem("gym-tool-v2", JSON.stringify(p));
+  });
+  await page.reload();
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+  const n0 = await page.evaluate(() => sessionStorage.getItem("gym-boot-n"));
+  await page.locator(".liftrow").first().click();
+  await page.locator('.setrow[data-set="0"]').click(); // startEdit(0) — busy
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  await page.locator("#updateBarReload").click();
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => sessionStorage.getItem("gym-boot-n")), "busy Reload must not navigate").toBe(n0);
+  await expect(page.locator(".setrow.editing")).toBeVisible(); // the edit survived, untouched
+  await page.locator("#doneBtn").click(); // finishEdit() → clean → discharge
+  await page.waitForFunction((n) => sessionStorage.getItem("gym-boot-n") === String(Number(n) + 1), n0, { timeout: 10000 });
+  await expect(page.locator(".liftrow")).toHaveCount(8); // the new build booted
+});

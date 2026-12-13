@@ -1,3 +1,38 @@
+# TEST-REPORT — Cell AC (gym UI/UX loop, round 10 item 3)
+
+## v414 — N3: SW-update surfacing (passive update bar)
+
+- **Baseline (v413, HEAD 46aff94):** 395 unit / typecheck clean / 465 e2e; precache **175 B headroom** (337,745 B under the 337,920 B ceiling; `node tools/check-sw-cache.js` OK, digest `2fde4cc394e7e3ce`).
+- **Harness design (stated before the test list):** registration is gated on `location.protocol.indexOf("http") === 0` (`app.js:2590` pre-fix) — file:// can never register, so the fake must satisfy the gate, not fight it. `e2e/sw.spec.js` already serves HTTP for B3-23, so the N3 block reuses that server and replaces `navigator.serviceWorker` via `page.addInitScript` (running before any app script — the `e2e/notify.spec.js` precedent): a boot `controller` (object or null per test), a capturable `controllerchange` listener, `register()` resolving to a fake registration (`waiting` null/object, `update()` resolving, `showNotification`/`getNotifications` resolving empty so the notify/push call sites' unguarded `.ready.then(...)` chains stay quiet), and `ready` resolving to the same reg. Reload proof: the init script increments a `sessionStorage` boot counter (`gym-boot-n`) on every boot — `location.reload()` runs init scripts again, so +1 after a click proves navigation and an unchanged count proves deferral, with no timing races. The busy-edit pin seeds the LIVE day's first lift (`p.cur + ":0"`), not a hardcoded `fri:0` — the harness clock is Sunday, so fri:0 never mounts (verified by probe: first lift = sun:0 Leg press).
+- **Registration / gate / predicate verification (code-checked, not assumed):**
+  - SW lifecycle `sw.js:13-23` (install→addAll→skipWaiting; activate→delete old→clients.claim) — new build controls immediately, running page keeps old JS until reload.
+  - Grep-verified: NO `controllerchange`/`updatefound` listener existed anywhere pre-fix; `registration.update()` throttled on visibility return only (`app.js:1244-1258`).
+  - Clean predicate: the storage handler's inline shape (`app.js:2545` pre-fix: `!saveDirty && !saveTimer && !editingValue && rest phase idle && editSet < 0 && modal.hidden && summary.hidden`) extracted verbatim into `pageIsClean()` and shared by both paths — the brief's "mirror, don't invent" followed by extraction.
+  - `apply()` (`app.js:962`) confirmed as the rest-effect choke point — BUT it never fires on edit-close: `finishEdit()` (`app.js:1308-1320`) commits + renders without touching restctl. The discharge pin failed on exactly this (bar stayed lurking, no reload after Done). One `dischargeReload()` helper (pendingReload intent only — `apply()` must never auto-reload a merely-pending update) wired at `apply()`, the visibility handler, AND `finishEdit()` end. The predicate itself excludes `editSet >= 0`, so no discharge can fire mid-edit.
+  - `#updateBar` is a separate element; `syncSaveBar` (owns `#saveBar` alone) never writes it. Print hide list (`style.css:756`) gains `#updateBar` beside `.savebar`. Bar buttons reuse `.bbact` (44 px via negative margins) inside the flex:none `.savebar` slot.
+- **Failing-first evidence (pre-fix, HEAD 46aff94 + tests only):**
+  ```
+  ✘ a11y.spec.js › update bar is a polite status with 44px actions (N3 v414)
+      TypeError: Cannot set properties of null (setting 'hidden')   ← #updateBar absent
+  ✘ a11y.spec.js › print sheet hides the update bar (N3 v414)
+      TypeError: Cannot set properties of null (setting 'hidden')   ← #updateBar absent
+  ✘ sw.spec.js › N3 (v414): a controller swap … surfaces the update bar
+      Expected: visible / element(s) not found                ← pre-fix: nothing surfaces
+  ✘ sw.spec.js › N3: first install stays silent …
+      Expected: 1 / Received: 0  (toHaveCount(1))               ← #updateBar absent
+  ```
+  (the remaining 4 N3 tests were serial-skipped after the first failure in file order — `mode:"serial"`; each fails on the same absent element when run individually, verified for the first-install pin.)
+- **Post-fix:** all 8 new pins pass; targeted `sw.spec.js` (B3-23 region) + `a11y.spec.js` + `layoutguards.spec.js` + `dayfit.spec.js` = **70 passed**.
+- **Precache funding:** feature + comments overran the 175 B headroom by ~2,811 B (340,731 B). Funded by condensing historical comments in the touched files (app.js ×18 blocks, style.css ×7 blocks + my own new comments trimmed; rules unchanged where they live, reasoning in their BACKLOG entries). Net precache **337,506 B, headroom 414 B** (ceiling untouched). `program.js` untouched.
+- **Gate after fix:**
+  - `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK (digest `6a492342af5bc0e3`); **395 unit pass / 0 fail**.
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: `npx playwright test e2e/sw.spec.js e2e/a11y.spec.js e2e/layoutguards.spec.js e2e/dayfit.spec.js` — **70 passed**.
+  - Full: `npm run e2e` — **473 passed / 0 failed** (465 baseline + 8 new).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `6a492342af5bc0e3`. `gym-v414`.
+
+commit: PENDING-LEAD
+
 # TEST-REPORT — Cell AB (gym UI/UX loop, round 10 item 6)
 
 ## v413 — v383-window unstamped partials backfilled at adoption
