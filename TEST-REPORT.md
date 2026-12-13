@@ -1,3 +1,42 @@
+# TEST-REPORT — Cell AB (gym UI/UX loop, round 10 item 6)
+
+## v413 — v383-window unstamped partials backfilled at adoption
+
+- **Baseline (v412, HEAD a089d1b):** 390 unit / typecheck clean / 465 e2e; precache **85 B headroom** (337,835 B under the 337,920 B ceiling; `node tools/check-sw-cache.js` OK, digest `88581f6ddc1e5843`).
+- **Defect (lead-verified, re-verified in code):** v383 (Dec 9) banked partials with no stamp; v386 stamps at bank time and excludes `isPartialEntry` from progression. Window entries (2026-12-09…2026-12-12) below target therefore read complete everywhere: `app.js:106 progressionEntry` (suggestion/Plan/sparkline/PR-hint), `stats.js:417 personalRecords`, `:478 topMovers`, `:282 weekStatus` completed counts.
+- **Safety verifications before building (each traced, no STOP triggered):**
+  - *s-stability:* `git diff 8d4ef4f HEAD -- program.js` — exactly one `s`-bearing change: v385 retired `fri-cable-lat` (s:3) for `fri-machine-lat` (s:3). Every lift's `s` at HEAD = its value on Dec 9 (verified `git show 8d4ef4f:program.js` vs HEAD: all s:3 except `mon-hip-abduction` s:2, present since v346). v386/v389 program diffs are comment-only. So within the window, count < s ⟺ partial.
+  - *Deload stamp:* v383's `bankLift` stamped `deload:true` (`git show 8d4ef4f:app.js` — `if (deloadActive(payload)) entry.deload = true`), and every adoption path sanitizes through `sanitizeEntry` (literal-true coercion, `store.js:216`) before reconcile. In-window deload banks therefore always carry `deload:true` → the pass skips them entirely; no `deloadSets` mirroring needed.
+  - *Choke point:* `reconcile` has exactly six app callers — boot (`app.js:2570`), backup replace (`:2074`), merge (`:2105`), snapshot-restore (`:2484`), storage reload (`:2522`), split toggle (`:2448`) — plus `mergePayload`'s normalize hands it sanitized data. Per-entry exId routing (`store.js:1136-1144`) re-homes entries before the pass; the pass additionally requires `en.exId === lift.id`, so dateless/exId-less or foreign entries under a live key stay untouched (pinned).
+  - *Persistence:* boot runs `commit()` after reconcile (`app.js:2594` → `persistNow` → `Gym.save`), and every other adoption path commits too (`:2085`, `:2109`, `:2491`, `:2455`); `sanitizeEntry` keeps literal `true` (`store.js:217`), so the stamp is stored data thereafter — proven by the save/load pin, not re-derived each boot.
+  - *Count rule:* mirrors `entrySets` exactly (`stats.js:70-71`): a non-empty `sets[]` wins; an empty/absent array falls back to `Math.max(0, Math.round(setsDone || 0))`. (Refinement of the brief's literal formula: `Array.isArray && length`, so `sets:[]` + `setsDone:1` stamps — the same number every reader synthesizes.)
+- **Failing-first evidence (pre-fix, HEAD a089d1b + tests only — `node --test test/store.test.js`):**
+  ```
+  ✖ reconcile stamps Dec 9–12 below-target entries as partial (v413)
+      AssertionError: window start, 1 of 3 sets — actual: undefined, expected: true
+  ✖ reconcile window backfill spares deload / stamped / old: / edge entries (v413)
+      AssertionError: control: unstamped in-window partial is stamped — actual: undefined, expected: true
+  ✖ reconcile window backfill counts like entrySets and reads the lift's own s (v413)
+      AssertionError: array length 2 < s 3 wins over setsDone 3 (entrySets rule) — actual: undefined, expected: true
+  ✖ reconcile window backfill is idempotent and the stamp persists (v413)
+      AssertionError: undefined == true
+  ✖ an imported unstamped window partial is stamped on adoption (v413)
+      AssertionError: imported pre-v386 bank is stamped at adoption — actual: undefined, expected: true
+  ```
+  145 pass / 5 fail in `test/store.test.js` pre-fix (all five new; every existing pin green).
+- **Fix (`store.js`, inside `reconcile` after routing + dedupe):** iterate live keys only (`DAYS[d].ex[i]` → `d:i`), skip `old:` keys inherently; per entry require `exId` match, `deload !== true`, no own `partial` key, `validDate` + window string-compare, and count < lift's `s` → `partial = true`. No signature/coupling change (`reconcile` already receives `DAYS`); no sanitize/normalize change; `program.js` untouched; out-of-window/`sessionLog`/B6-02 untouched.
+- **Precache funding:** the pass + comment overran the 85 B headroom by ~984 B (338,819 B). Funded by condensing 21 historical `store.js` comments (~1,160 B): `todayDay`, `validDay`, sanitize banner, salvage banner/case-A/`jsonStringEnd`/`primitiveEnd`/`arrayObjects`, `importRaw` B5-06, `latestHistory`, `ownToday`, `upsertHistory`, v386 `bankEntry`, per-lift-history banner, `bankSessionLifts`, `hasTodayEntry`/`removeTodayEntry`/`lastEntry`/`series`/`popHistory` JSDocs, session-lifecycle banner, `startSessionClock`, `finalizeSession`, `startSession`, `rollSession` first line, `hasData`, `backupAgeDays`/`backupDue`, v376 note, B3-17 note, `pauseSessionClock`, `importMerge` banner, reconcile banner — rules unchanged where they live, reasoning retained in their BACKLOG entries; this pass's own comment trimmed to 5 lines. Net precache **337,745 B, headroom 175 B** (ceiling untouched).
+- **Gate after fix:**
+  - `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **395 unit pass / 0 fail** (390 baseline + 5 new v413 pins; exit 0).
+  - `npm run typecheck`: clean (exit 0). `program.js` untouched.
+  - Targeted e2e: `partial.spec.js + deload.spec.js + deloadfollow.spec.js + progress.spec.js` — **54 passed**.
+  - Full: `npm run e2e` — **465 passed / 0 failed** (32.3 s; baseline 465, none added — pins are unit-level).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `2fde4cc394e7e3ce`. `gym-v413`.
+
+commit: PENDING-LEAD
+
+---
+
 # TEST-REPORT — Cell Y (gym UI/UX loop, survey round 9 F3)
 
 ## Docs-only — three stale figures corrected (no version bump, no CACHE-HASH change)

@@ -353,6 +353,139 @@ test("reconcile keeps both same-day sessions' entries", () => {
   assert.equal(out.liftHistory["fri:0"].length, 2);
 });
 
+/* ── v413: the v383 window (Dec 9–12) was banked before bankEntry stamped
+   partials at bank time (v386), so a below-target entry from those days
+   still reads as a completed session everywhere progression reads history
+   (suggestion/Plan/sparkline/PRs/movers/week-done) — a 1-set partial can
+   hold a PR indefinitely. reconcile backfills the stamp, narrowly: window
+   dates only, live keys, exId-matched, no partial key yet, non-deload.
+   The programme's set counts (s) were stable across the window
+   (git-verified: the only s-bearing change Dec 9→now is v385's new lift
+   at s:3, replacing s:3), so below-target ⟺ partial there. ── */
+
+test("reconcile stamps Dec 9–12 below-target entries as partial (v413)", () => {
+  const p = S.emptyPayload();
+  const one = { load: 60, reps: 6, rir: 2 };
+  p.liftHistory["fri:0"] = [
+    { date: "2026-12-08", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_d08", sets: [one] },
+    { date: "2026-12-09", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_d09", sets: [one] },
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 2, exId: "fri-smith-squat", sid: "ses_d10a", sets: [one, one] },
+    { date: "2026-12-10", load: 65, reps: 6, rir: 2, hitTop: false, setsDone: 3, exId: "fri-smith-squat", sid: "ses_d10b", sets: [one, one, one] },
+    { date: "2026-12-12", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_d12", sets: [one] },
+    { date: "2026-12-13", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_d13", sets: [one] }
+  ];
+  const out = S.reconcile(p, P.DAYS);
+  const get = (sid) => out.liftHistory["fri:0"].find((e) => e.sid === sid);
+  assert.equal(get("ses_d08").partial, undefined, "before the window: untouched");
+  assert.equal(get("ses_d09").partial, true, "window start, 1 of 3 sets");
+  assert.equal(get("ses_d10a").partial, true, "2 of 3 sets in-window");
+  assert.equal(get("ses_d10b").partial, undefined, "complete (3 of 3): untouched");
+  assert.equal(get("ses_d12").partial, true, "window end, 1 of 3 sets");
+  assert.equal(get("ses_d13").partial, undefined, "after the window: untouched");
+});
+
+test("reconcile window backfill spares deload / stamped / old: / edge entries (v413)", () => {
+  const p = S.emptyPayload();
+  const one = { load: 60, reps: 6, rir: 2 };
+  p.liftHistory["fri:0"] = [
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 2, deload: true, exId: "fri-smith-squat", sid: "ses_dl", sets: [one, one] },
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, partial: false, exId: "fri-smith-squat", sid: "ses_expl", sets: [one] },
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, partial: true, exId: "fri-smith-squat", sid: "ses_stamped", sets: [one] },
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_ok", sets: [one] },
+    { date: "2026-12-09!", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_bad", sets: [one] },
+    { load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_dateless", sets: [one] }
+  ];
+  p.liftHistory["old:fri-cable-lat"] = [
+    { date: "2026-12-10", load: 10, reps: 10, rir: 1, hitTop: false, setsDone: 1, exId: "fri-cable-lat", sid: "ses_old", sets: [{ load: 10, reps: 10, rir: 1 }] }
+  ];
+  p.liftHistory["fri:1"] = [
+    { date: "2026-12-10", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 1, sid: "ses_noex", sets: [{ load: 50, reps: 6, rir: 2 }] }
+  ];
+  const out = S.reconcile(p, P.DAYS);
+  const get = (k, sid) => out.liftHistory[k].find((e) => e.sid === sid);
+  assert.equal(get("fri:0", "ses_dl").partial, undefined, "deload entries are skipped entirely (their reduced target is not s)");
+  assert.equal(get("fri:0", "ses_expl").partial, false, "explicit partial:false keeps its own key");
+  assert.equal(get("fri:0", "ses_stamped").partial, true, "already stamped stays stamped");
+  assert.equal(get("fri:0", "ses_ok").partial, true, "control: unstamped in-window partial is stamped");
+  assert.equal(get("fri:0", "ses_bad").partial, undefined, "invalid date never string-matches into the window");
+  assert.equal(get("fri:0", "ses_dateless").partial, undefined, "dateless entries are never stamped");
+  assert.equal(get("old:fri-cable-lat", "ses_old").partial, undefined, "old: keys are progression-inert and untouched");
+  assert.equal(get("fri:1", "ses_noex").partial, undefined, "no exId: cannot match the routed lift");
+});
+
+test("reconcile window backfill counts like entrySets and reads the lift's own s (v413)", () => {
+  const s60 = { load: 60, reps: 6, rir: 2 };
+  const p = S.emptyPayload();
+  /* sets-array path: the array length decides, even when setsDone disagrees */
+  p.liftHistory["fri:0"] = [
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 3, exId: "fri-smith-squat", sid: "ses_arr2", sets: [s60, s60] },
+    { date: "2026-12-11", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_arr3", sets: [s60, s60, s60] }
+  ];
+  /* setsDone fallback (absent or empty sets), mirroring entrySets */
+  p.liftHistory["fri:1"] = [
+    { date: "2026-12-10", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-incline", sid: "ses_fb1" },
+    { date: "2026-12-11", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-incline", sid: "ses_fb2", sets: [] },
+    { date: "2026-12-12", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 3, exId: "fri-smith-incline", sid: "ses_fb3", sets: [] }
+  ];
+  const out = S.reconcile(p, P.DAYS);
+  const get = (k, sid) => out.liftHistory[k].find((e) => e.sid === sid);
+  assert.equal(get("fri:0", "ses_arr2").partial, true, "array length 2 < s 3 wins over setsDone 3 (entrySets rule)");
+  assert.equal(get("fri:0", "ses_arr3").partial, undefined, "array length 3 == s: complete");
+  assert.equal(get("fri:1", "ses_fb1").partial, true, "no sets: rounded setsDone 1 < 3");
+  assert.equal(get("fri:1", "ses_fb2").partial, true, "empty sets falls back like entrySets");
+  assert.equal(get("fri:1", "ses_fb3").partial, undefined, "empty sets + setsDone 3: complete");
+  /* hip abduction carries s:2 (4-day Monday) — its own target decides */
+  const p4 = S.emptyPayload();
+  const s205 = { load: 205, reps: 12, rir: 1 };
+  p4.liftHistory["mon:3"] = [
+    { date: "2026-12-10", load: 205, reps: 12, rir: 1, hitTop: false, setsDone: 1, exId: "mon-hip-abduction", sid: "ses_hip1", sets: [s205] },
+    { date: "2026-12-11", load: 205, reps: 12, rir: 1, hitTop: false, setsDone: 2, exId: "mon-hip-abduction", sid: "ses_hip2", sets: [s205, s205] }
+  ];
+  const out4 = S.reconcile(p4, P.DAYS4);
+  const get4 = (sid) => out4.liftHistory["mon:3"].find((e) => e.sid === sid);
+  assert.equal(get4("ses_hip1").partial, true, "1 < s 2");
+  assert.equal(get4("ses_hip2").partial, undefined, "2 == s 2: complete");
+});
+
+test("reconcile window backfill is idempotent and the stamp persists (v413)", () => {
+  const one = { load: 60, reps: 6, rir: 2 };
+  const mk = () => {
+    const p = S.emptyPayload();
+    p.liftHistory["fri:0"] = [
+      { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_p1", sets: [one] },
+      { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 3, exId: "fri-smith-squat", sid: "ses_c1", sets: [one, one, one] }
+    ];
+    return p;
+  };
+  const once = S.reconcile(mk(), P.DAYS);
+  const twice = S.reconcile(JSON.parse(JSON.stringify(once)), P.DAYS);
+  assert.deepEqual(twice.liftHistory, once.liftHistory, "second reconcile is a no-op");
+  /* the stamp is a stored field now: it survives the save/load boundary
+     (sanitizeEntry keeps literal true) instead of re-deriving each boot */
+  S.save(once);
+  const reloaded = S.load();
+  assert.equal(reloaded.liftHistory["fri:0"].find((e) => e.sid === "ses_p1").partial, true);
+  assert.equal(reloaded.liftHistory["fri:0"].find((e) => e.sid === "ses_c1").partial, undefined);
+});
+
+test("an imported unstamped window partial is stamped on adoption (v413)", () => {
+  const one = { load: 60, reps: 6, rir: 2 };
+  const raw = JSON.stringify({
+    v: 5, cur: "fri", idx: 0, split: "3", state: {}, sessionLog: [], bodyweight: 165,
+    active: { id: "ses_imp", date: "2026-12-13", day: "sat", startedAt: null, endedAt: null, accSec: 0, runningSince: null, status: "active" },
+    liftHistory: {
+      "fri:0": [
+        { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_win", sets: [one] },
+        { date: "2026-12-11", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, partial: false, exId: "fri-smith-squat", sid: "ses_keep", sets: [one] }
+      ]
+    }
+  });
+  const p = S.reconcile(S.migrate(raw), P.DAYS);
+  const get = (sid) => p.liftHistory["fri:0"].find((e) => e.sid === sid);
+  assert.equal(get("ses_win").partial, true, "imported pre-v386 bank is stamped at adoption");
+  assert.equal(get("ses_keep").partial, false, "explicit false survives migrate + reconcile");
+});
+
 /* ── v366, Tier 2 critic follow-ups: a signed entry from another session can
    never be "banked by this session" — not even when its sets mirror the live
    record exactly (a mid-day deload toggle changed effSets between two

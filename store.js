@@ -49,8 +49,7 @@
   /** Write a string to localStorage; false when the write is refused. */
   function write(key, val) { try { localStorage.setItem(key, val); return true; } catch (e) { return false; } }
 
-  /* open on today's training day; off days land on Fri, the next session.
-     Split "4" (Nov 26, 2026) adds Monday; Tue–Thu land on Fri. */
+  /* today's training day; off days land on Fri (split "4" adds Monday). */
   function todayDay(split) {
     var d = new Date().getDay();
     if (split === "4" && d === 1) return "mon";
@@ -62,8 +61,8 @@
     if (split === "4" && d === 1) return "mon";
     return d === 5 ? "fri" : d === 6 ? "sat" : d === 0 ? "sun" : null;
   }
-  /** True only for real training-day keys (mon exists only in the 4-day split,
-      but a session banked under it must stay valid after toggling back). */
+  /** Real training-day keys (mon valid in both modes, so a banked Monday
+      session survives toggling back to 3-day). */
   function validDay(d) { return d === "fri" || d === "sat" || d === "sun" || d === "mon"; }
   /** True only for a real-calendar "YYYY-MM-DD": components must round-trip
       through Date, so 2025-02-29 / 2026-04-31 are rejected, not rolled. */
@@ -91,7 +90,7 @@
     };
   }
 
-  /* sanitize untrusted backups at the data boundary, before innerHTML render */
+  /* sanitize untrusted backups before innerHTML render */
   function num(v, dflt) {
     var n = typeof v === "number" ? v : Number(v);
     return isFinite(n) ? n : dflt;
@@ -314,8 +313,7 @@
     return sanitizePayload(p);
   }
 
-  /* Latest history date + day key: attaches an upgraded v2 payload to its
-     session (so a completed week can roll over). */
+  /* Latest history date + day key (lets a v2 upgrade attach its session). */
   function latestHistory(p) {
     var best = null, k, arr, i, e;
     for (k in p.liftHistory) if (Object.prototype.hasOwnProperty.call(p.liftHistory, k)) {
@@ -423,8 +421,7 @@
     return normalize(p);
   }
 
-  /* ── corrupt-payload salvage (B4-02): recover as far as bytes balance;
-     truncated tail never guessed; hostile keys die in sanitize.          */
+  /* ── salvage (B4-02): recover what balances; never guess the tail. ── */
   function skipWs(s, i) {
     while (i < s.length) {
       var c = s[i];
@@ -433,7 +430,7 @@
     }
     return i;
   }
-  /** Index just past the JSON string starting at `i`, or -1 when unbalanced. */
+  /** Index past the JSON string at `i`, or -1 when unbalanced. */
   function jsonStringEnd(s, i) {
     var esc = false;
     for (i = i + 1; i < s.length; i++) {
@@ -467,7 +464,7 @@
     }
     return -1;
   }
-  /** Index of the `,` / closing bracket that ends the primitive at `i`. */
+  /** Index ending the primitive at `i`. */
   function primitiveEnd(s, i) {
     while (i < s.length) {
       var c = s[i];
@@ -481,9 +478,8 @@
     }
     return -1;
   }
-  /** Balanced object elements at the top level of the array at `start`.
-      A candidate cut short at a `,{` boundary is abandoned (one dropped piece)
-      and scanning restarts, so one mangled entry cannot swallow the rest. */
+  /** Balanced top-level objects; a cut-short candidate is abandoned (one
+      drop) and scanning restarts, so one bad entry can't swallow the rest. */
   function arrayObjects(s, start) {
     var pieces = [], dropped = 0, i = start + 1, depth = 0, cand = -1, prev = "[";
     var inStr = false, esc = false, c;
@@ -562,7 +558,7 @@
   function safeParse(s) {
     try { return JSON.parse(s); } catch (e) { return undefined; }
   }
-  /** Case A: the bytes do not parse — recover balanced pieces from the text. */
+  /** Case A: unparseable — recover balanced pieces from the text. */
   function salvageText(raw) {
     var out = { liftHistory: {}, sessionLog: [], recovered: 0, dropped: 0 };
     var at = valueStart(raw, "liftHistory"), res, g, j, obj, arr;
@@ -694,7 +690,7 @@
     if (typeof s.at !== "number" || !isFinite(s.at) || isNaN(new Date(s.at).getTime())) s.at = 0;
     return s;
   }
-  /* v376: a failed quarantine/future write (quota) keeps the bytes here. */
+  /* v376: a failed quarantine/future write keeps the bytes in memory. */
   var quarantineMem = null, futureMem = null;
   /** The raw bytes quarantined by the last failed load, or null. */
   function quarantineRaw() { return read(QUARANTINE) || quarantineMem; }
@@ -704,7 +700,7 @@
   /** Serialize a payload for export. */
   function exportPayload(p) { return JSON.stringify(p); }
 
-  /* B3-17: oversized files never reach JSON.parse (shell rejects first). */
+  /* B3-17: oversize never reaches JSON.parse. */
   var MAX_IMPORT_CHARS = 5000000;
   function checkImportSize(raw) {
     if (typeof raw !== "string" || raw.length > MAX_IMPORT_CHARS) {
@@ -712,7 +708,7 @@
     }
   }
 
-  /* B5-06: parse+save a backup; unmigratable bytes salvage like load(). */
+  /* B5-06: parse+save a backup; bad bytes salvage like load(). */
   function importRaw(raw) {
     checkImportSize(raw);
     var m = migrate(raw);
@@ -734,7 +730,7 @@
     return m;
   }
 
-  /* ── per-lift history: append or replace today's entry in place ─────────── */
+  /* ── per-lift history: append / replace today's entry ── */
   function pushHistory(p, d, i, entry) {
     if (!p.liftHistory) p.liftHistory = {};
     var k = d + ":" + i, arr = p.liftHistory[k] || (p.liftHistory[k] = []);
@@ -742,14 +738,13 @@
     while (arr.length > HISTORY_MAX) arr.shift();
     return arr;
   }
-  /* arr's newest entry: dated the live session AND banked by it (unsigned =
-     pre-v365 legacy, still ownable; another same-day session's sid is not). */
+  /* arr's newest: dated the live session AND banked by it (unsigned legacy
+     still ownable; another session's sid is not). */
   function ownToday(arr, p) {
     var e = arr && arr.length ? arr[arr.length - 1] : null;
     return !!(e && e.date === sessionDate(p) && (e.sid == null || e.sid === (p && p.active && p.active.id)));
   }
-  /** Upsert today's entry for one lift (extra sets / edits replace it; another
-      session's sid stamp appends instead — v365). */
+  /** Upsert today's entry (edits replace; another sid appends — v365). */
   function upsertHistory(p, d, i, entry) {
     if (!p.liftHistory) p.liftHistory = {};
     var k = d + ":" + i, arr = p.liftHistory[k] || (p.liftHistory[k] = []);
@@ -759,10 +754,9 @@
     while (arr.length > HISTORY_MAX) arr.shift();
     return arr;
   }
-  /* v386: the ONE banked-entry builder (finish + roll call it, so a rolled
-     session banks byte-identically). Deps injected per call (store loads
-     before stats): progressMetric/topSet from app, deloadSets from
-     program.js. Deload judged at the SESSION date, never the wall clock.
+  /* v386: the ONE banked-entry builder (finish + roll byte-identical).
+     Deps injected (store loads before stats): progressMetric/topSet from
+     app, deloadSets from program.js. Deload at the SESSION date.
      Below-target lifts stamp partial (progression excludes; volume keeps). */
   function bankEntry(p, e, s, deps) {
     if (!p || !e || !s || !Array.isArray(s.sets) || !s.sets.length) return null;
@@ -801,8 +795,7 @@
     if (typeof target === "number" && s.sets.length < target) entry.partial = true;
     return entry;
   }
-  /* Bank every lift of a closing session (finish + roll share this);
-     skips old:/exId mismatches; same-sid upserts stay idempotent. */
+  /* Bank every lift of a closing session (finish + roll share this). */
   function bankSessionLifts(p, DAYS, deps) {
     var n = 0;
     if (!p || !DAYS || !p.state) return 0;
@@ -819,33 +812,32 @@
     }
     return n;
   }
-  /** True when the lift's newest history entry is today's and ownable. */
+  /** True when the newest entry is today's and ownable. */
   function hasTodayEntry(p, d, i) {
     return ownToday(p.liftHistory && p.liftHistory[d + ":" + i], p);
   }
-  /** Drop the lift's history entry when it is today's and ownable. */
+  /** Drop today's ownable entry. */
   function removeTodayEntry(p, d, i) {
     var arr = p.liftHistory && p.liftHistory[d + ":" + i];
     if (ownToday(arr, p)) arr.pop();
   }
-  /** Newest history entry for a lift, or null. */
+  /** Newest entry, or null. */
   function lastEntry(p, d, i) {
     var arr = p.liftHistory && p.liftHistory[d + ":" + i];
     return arr && arr.length ? arr[arr.length - 1] : null;
   }
-  /** Copy of the lift's history, or its last `n` entries. */
+  /** History copy, or its last `n` entries. */
   function series(p, d, i, n) {
     var arr = (p.liftHistory && p.liftHistory[d + ":" + i]) || [];
     return n ? arr.slice(Math.max(0, arr.length - n)) : arr.slice();
   }
-  /** Remove the newest history entry for a lift; no-op when empty. */
+  /** Pop the newest entry; no-op when empty. */
   function popHistory(p, d, i) {
     var arr = p.liftHistory && p.liftHistory[d + ":" + i];
     if (arr && arr.length) arr.pop();
   }
 
-  /* ── session lifecycle: `active` is the live workout; `sessionLog`
-     keeps finished ones. History stays the per-lift index. ── */
+  /* ── session lifecycle: active = live; sessionLog keeps finished. ── */
   function activeHasData(p) {
     var st = (p && p.state) || {}, k, rec;
     for (k in st) if (Object.prototype.hasOwnProperty.call(st, k)) {
@@ -854,7 +846,7 @@
     }
     return false;
   }
-  /** Stamp the session's start/pause clock if it has not started yet. */
+  /** Stamp the session clock if unset. */
   function startSessionClock(p, now) {
     if (!p.active) p.active = emptySession(p.cur || todayDay());
     var ts = now || Date.now();
@@ -864,7 +856,7 @@
     p.active.endedAt = null;
     return p.active;
   }
-  /** Freeze the clock without ending the session (pause). */
+  /** Freeze the clock (pause). */
   function pauseSessionClock(p, now) {
     var a = p && p.active;
     if (!a || !a.runningSince) return a;
@@ -883,7 +875,7 @@
     if (a.runningSince) total += Math.max(0, (now || Date.now()) - a.runningSince) / 1000;
     return clampCount(Math.round(total), ACC_SEC_MAX);
   }
-  /** Close the current session and append its snapshot to the log. */
+  /** Close the session and log its snapshot. */
   function finalizeSession(p, now) {
     if (!p.active) return null;
     var a = p.active, ts = now || Date.now(), k;
@@ -915,7 +907,7 @@
     a.endedAt = ts; a.status = "complete";
     return entry;
   }
-  /** Clear set progress for a fresh workout while keeping working loads. */
+  /** Fresh workout: clears set progress, keeps working loads. */
   function startSession(p, day, now) {
     var d = validDay(day) ? day : todayDay(), k, rec;
     for (k in (p.state || {})) if (Object.prototype.hasOwnProperty.call(p.state, k)) {
@@ -927,7 +919,7 @@
     p.cur = d; p.idx = 0;
     return p.active;
   }
-  /** On a new calendar day, close the old session and start today's.
+  /** New day: bank+close the stale session, start today's.
       `bank` {DAYS, deps} (v386) banks the stale session's sets into
       liftHistory first; without it the roll behaves exactly as before. */
   function rollSession(p, day, now, bank) {
@@ -960,7 +952,7 @@
     var y = +m[1], mo = +m[2], d = +m[3], dt = new Date(y, mo - 1, d);
     return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? dt : null;
   }
-  /** True when history or state carries any recorded progress. */
+  /** True when history/state carries any progress. */
   function hasData(p) {
     var lh = (p && p.liftHistory) || {}, st = (p && p.state) || {}, k;
     for (k in lh) if (Object.prototype.hasOwnProperty.call(lh, k) && lh[k] && lh[k].length) return true;
@@ -969,7 +961,7 @@
   }
   /** Record that a full export happened today. */
   function markBackup(p) { p.lastBackup = dateKey(); return p.lastBackup; }
-  /** Whole days since the last export, or null when never backed up. */
+  /** Whole days since last export, or null if never. */
   function backupAgeDays(p, now) {
     var last = parseDay(p && p.lastBackup);
     if (!last) return null;
@@ -977,7 +969,7 @@
     if (!today) today = parseDay(dateKey(new Date()));
     return Math.max(0, Math.round((today.getTime() - last.getTime()) / 86400000));
   }
-  /** True when there is data and it is overdue for a backup (default 7 days). */
+  /** True when data is overdue for a backup (default 7 days). */
   function backupDue(p, days) {
     days = typeof days === "number" ? days : 7;
     if (!hasData(p)) return false;
@@ -1096,9 +1088,8 @@
     return m;
   }
 
-  /** Merge a backup into the current payload (never discards current data).
-      B5-06: unparseable bytes salvage like importRaw; the result carries a
-      `salvaged` marker.                                                  */
+  /** Merge a backup (never discards). B5-06: bad bytes salvage like
+      importRaw; result carries a `salvaged` marker. */
   function importMerge(base, raw, stats) {
     var m = prepareMerge(raw);
     var merged = mergePayload(base, m, stats);
@@ -1107,8 +1098,7 @@
     return merged;
   }
 
-  /* ── stable identity: re-home day:index records after a program reorder ──
-     (records follow their stamped exId; BACKLOG N20).                         */
+  /* ── re-home records/history by stamped exId (N20). ── */
   function reconcile(p, DAYS) {
     if (!p || !DAYS) return p;
     var idKey = Object.create(null), d, i, list, e, k, hk, arr, j, target, en;
@@ -1158,6 +1148,26 @@
       newHist[k] = merged;
     }
     p.liftHistory = newHist;
+    /* v413: v383 (Dec 9) banked partials unstamped; v386 stamps at bank
+       time, so Dec 9–12 below-target entries still read complete. Backfill
+       here (every adoption): s was stable across the window (git-verified),
+       so below-target ⟺ partial. Deload entries carry deload:true skip;
+       old: keys are inert; an existing partial key (true or false) keeps. */
+    for (d in DAYS) if (Object.prototype.hasOwnProperty.call(DAYS, d)) {
+      list = DAYS[d].ex;
+      for (i = 0; i < list.length; i++) {
+        e = list[i];
+        arr = newHist[d + ":" + i];
+        if (!e || typeof e.s !== "number" || !arr) continue;
+        for (j = 0; j < arr.length; j++) {
+          en = arr[j];
+          if (!en || en.exId !== e.id || en.deload === true || own(en, "partial")) continue;
+          if (!validDate(en.date) || en.date < "2026-12-09" || en.date > "2026-12-12") continue;
+          var n = Array.isArray(en.sets) && en.sets.length ? en.sets.length : Math.max(0, Math.round(en.setsDone || 0)); // entrySets rule (stats.js)
+          if (n < e.s) en.partial = true;
+        }
+      }
+    }
     return p;
   }
 
