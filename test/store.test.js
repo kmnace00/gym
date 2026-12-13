@@ -658,6 +658,109 @@ test("readSnapshot validates its metadata at the boundary", () => {
   assert.equal(S.readSnapshot(), null, "a non-object snapshot is dropped");
 });
 
+/* N2 v417: the snapshot slot is now a stack {v:1,undo≤3,redo≤1} (newest
+   first). Legacy single-slot values read as a depth-1 undo stack; an old
+   build reading the wrapper finds no `.payload` and hides the button. */
+const SNAP_KEY = "gym-tool-v2-snapshot";
+function snapPayload(bw) { const p = S.emptyPayload(); p.bodyweight = bw; return p; }
+
+test("snapshot stacks newest-first and reports depth (N2)", () => {
+  assert.equal(S.snapshot(snapPayload(70), "first"), true);
+  assert.equal(S.snapshot(snapPayload(71), "second"), true);
+  const st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 2, "two pushes, depth 2");
+  assert.equal(st.undo[0].label, "second", "newest first");
+  assert.equal(st.undo[1].label, "first");
+  assert.equal(st.undo[0].payload.bodyweight, 71);
+  assert.equal(st.redo.length, 0);
+  assert.equal(S.readSnapshot().label, "second", "readSnapshot stays the undo-top accessor");
+  const raw = JSON.parse(global.localStorage.getItem(SNAP_KEY));
+  assert.equal(raw.v, 1);
+  assert.equal(raw.payload, undefined, "downgrade: an old build's isObj(s.payload) check reads null, button hidden, no crash");
+});
+
+test("the fourth snapshot drops the oldest (N2)", () => {
+  ["a", "b", "c", "d"].forEach((l) => S.snapshot(snapPayload(70), l));
+  const st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 3, "depth stays 3");
+  assert.deepEqual(st.undo.map((e) => e.label), ["d", "c", "b"], "oldest (a) dropped, newest-first");
+});
+
+test("a fresh snapshot clears the redo stack (N2)", () => {
+  S.snapshot(snapPayload(70), "a");
+  S.snapshot(snapPayload(71), "b");
+  /* simulate the restore handler's undo-pop through the exported surface */
+  const st = S.readSnapshotStack();
+  st.undo.shift();
+  st.redo.unshift({ at: Date.now(), label: "pre-snapshot-restore", payload: snapPayload(72) });
+  assert.equal(S.writeSnapshotStack(st), true);
+  let now = S.readSnapshotStack();
+  assert.equal(now.redo.length, 1);
+  assert.equal(now.undo.length, 1);
+  S.snapshot(snapPayload(73), "c");
+  now = S.readSnapshotStack();
+  assert.equal(now.redo.length, 0, "pushing a new snapshot clears redo");
+  assert.equal(now.undo[0].label, "c");
+});
+
+test("oversize stacks collapse to the newest entry alone (N2)", () => {
+  const big = (tag) => ({ v: 5, tag, pad: "x".repeat(2000000) });
+  S.snapshot(big("one"), "big-one");
+  S.snapshot(big("two"), "big-two");
+  let st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1, "two ~2M-char payloads exceed the 3M-char stack budget");
+  assert.equal(st.undo[0].label, "big-two", "the newest entry is always retained");
+  assert.equal(S.snapshot({ v: 5, tag: "three", pad: "x".repeat(3500000) }, "big-three"), true,
+    "a lone oversize entry still writes, honestly reported");
+  st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1);
+  assert.equal(st.undo[0].label, "big-three");
+});
+
+test("a refused stack write leaves the prior stack intact (N2)", () => {
+  assert.equal(S.snapshot(snapPayload(70), "kept"), true);
+  const orig = global.localStorage.setItem;
+  global.localStorage.setItem = (k, v) => {
+    if (String(k).indexOf("-snapshot") >= 0) throw new Error("QuotaExceededError");
+    return orig(k, v);
+  };
+  const ok = S.snapshot(snapPayload(71), "lost");
+  global.localStorage.setItem = orig;
+  assert.equal(ok, false, "the write failure is reported, like today's saveResult bool");
+  const st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1, "first stack intact");
+  assert.equal(st.undo[0].label, "kept");
+});
+
+test("a legacy single-slot snapshot reads as depth 1 (N2)", () => {
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({ at: 1762000000000, label: "pre-clear", payload: { v: 5, bodyweight: 66 } }));
+  const st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1);
+  assert.equal(st.undo[0].label, "pre-clear");
+  assert.equal(st.redo.length, 0);
+  assert.equal(S.readSnapshot().payload.bodyweight, 66);
+});
+
+test("junk stack entries are dropped or zeroed without throwing (N2)", () => {
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({
+    v: 1,
+    undo: [
+      { at: "x", label: "a", payload: { v: 5 } },
+      { at: 1, label: "b", payload: "no" },
+      null
+    ],
+    redo: [{ at: 1e16, label: "c", payload: { v: 5 } }]
+  }));
+  const st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1, "non-object-payload entries drop");
+  assert.equal(st.undo[0].at, 0, "a junk at is zeroed");
+  assert.doesNotThrow(() => new Date(st.undo[0].at).toISOString());
+  assert.equal(st.redo.length, 1);
+  assert.equal(st.redo[0].at, 0);
+  global.localStorage.setItem(SNAP_KEY, "{not json");
+  assert.deepEqual(S.readSnapshotStack(), { undo: [], redo: [] }, "corrupt bytes read as empty stacks");
+});
+
 const HOSTILE_RAW = '{"v":3,"state":{"__proto__":{"done":5,"evil":1},"constructor":{"done":4},"fri:0":{"done":3,"sets":"oops"}},"liftHistory":{"__proto__":[{"date":"2026-11-09","load":1,"reps":1,"rir":1}],"constructor":[{"date":"2026-11-10","load":"1e999","reps":2,"rir":2}],"fri:0":[{"date":"2026-11-08","load":"1e999","reps":"six","rir":"high","sets":"oops"}]},"sessionLog":[{"id":"__proto__","date":"2026-11-08","status":"complete","durationSec":1e999,"lifts":{"__proto__":{"bad":1},"fri:0":{"done":3,"sets":"oops"}}},{"id":"constructor","date":"2026-11-09","status":"complete","durationSec":99999999999999999999999999999999999,"lifts":null}]}';
 
 test("hostile prototype keys are dropped without polluting Object.prototype", () => {

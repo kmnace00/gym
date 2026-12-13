@@ -1676,15 +1676,15 @@ test("failed import keeps the pre-merge undo snapshot (U69)", async ({ page }) =
   await page.locator("#menuBtn").click();
   await page.setInputFiles("#importFile", { name:"good.json", mimeType:"application/json", buffer:Buffer.from(backup) });
   await expect(page.locator("#modalMsg")).toContainText("Merged:");
-  const before = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).payload.state["fri:0"].load);
+  const before = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).undo[0].payload.state["fri:0"].load);
   expect(before).toBe(111);
   await page.setInputFiles("#importFile", { name:"bad.json", mimeType:"application/json", buffer:Buffer.from("not json") });
   await expect(page.locator("#modalMsg")).toContainText("Import failed");
-  const after = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).payload.state["fri:0"].load);
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).undo[0].payload.state["fri:0"].load);
   expect(after).toBe(111);
   await page.setInputFiles("#replaceFile", { name:"bad.json", mimeType:"application/json", buffer:Buffer.from("not json") });
   await expect(page.locator("#modalMsg")).toContainText("Restore failed");
-  const afterRestore = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).payload.state["fri:0"].load);
+  const afterRestore = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).undo[0].payload.state["fri:0"].load);
   expect(afterRestore).toBe(111);
 });
 
@@ -1707,7 +1707,7 @@ test("destructive undo snapshot ignores abandoned set edit (U70)", async ({ page
   await page.locator('#menuBtn').click();
   await page.locator('#resetDay').click();
   await page.locator('#resetDay').click();
-  const snapLoad = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).payload.state["fri:0"].load);
+  const snapLoad = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).undo[0].payload.state["fri:0"].load);
   expect(snapLoad).toBe(120);
 });
 

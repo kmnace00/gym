@@ -343,6 +343,45 @@ test("the undo button dates an evening snapshot by the local day, not UTC (v197)
   await context.close();
 });
 
+test("undo walks down the stack and redoes at the bottom (N2 v417)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  const day = "fri";
+  const bw = () => page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).bodyweight);
+
+  // P0 (bodyweight 90 with one logged set) → Reset day → P1 (done 0) → Clear all → P2 (empty)
+  await seed(page, { v: 5, cur: day, idx: 0, bodyweight: 90, state: { "fri:0": { done: 1, load: 60, reps: 6, rir: 2, topHits: 0, lastRir: 2, sets: [{ load: 60, reps: 6, rir: 2 }] } }, liftHistory: {}, sessionLog: [] });
+  await page.locator("#menuBtn").click();
+  await page.locator("#resetDay").click(); await page.locator("#resetDay").click();
+  const btn1 = (await page.locator("#restoreSnapshot").textContent()) || "";
+  expect(btn1, "depth 1 keeps today's exact label shape").toMatch(/^Undo Reset day( \(.+\))?$/);
+  expect(btn1, "no more-saved suffix at depth 1").not.toContain("more saved");
+  await page.locator("#clearAll").click(); await page.locator("#clearAll").click();
+  await expect(page.locator("#restoreSnapshot")).toContainText("Undo Clear (");
+  await expect(page.locator("#restoreSnapshot")).toContainText("· 1 more saved");
+  // Undo once: pre-clear (post-reset) data back; next undo names the reset
+  await page.locator("#restoreSnapshot").click();
+  await expect(page.locator("#modalMsg")).toContainText("Snapshot restored");
+  await expect(page.locator("#restoreSnapshot")).toContainText("Undo Reset day (");
+  await expect(page.locator("#restoreSnapshot")).not.toContainText("more saved");
+  expect(await bw(), "pre-clear bodyweight back").toBe(90);
+  // Undo again: pre-reset data back (two sets' worth of history marker: done 1)
+  await page.locator("#restoreSnapshot").click();
+  expect(await bw(), "pre-reset bodyweight back").toBe(90);
+  const doneNow = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).state["fri:0"].done);
+  expect(doneNow, "pre-reset set back").toBe(1);
+  // Bottom of the stack: the button offers the redo
+  await expect(page.locator("#restoreSnapshot")).toContainText("Redo snapshot restore (");
+  // Redo: pre-clear (post-reset) state again
+  await page.locator("#restoreSnapshot").click();
+  const doneRedo = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).state["fri:0"].done);
+  expect(doneRedo, "redo returns to the post-reset (pre-clear) state").toBe(0);
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
+});
+
 test("arming a second destructive button restores the first one's label (B5-10)", async ({ page }) => {
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });

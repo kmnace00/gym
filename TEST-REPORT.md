@@ -1007,3 +1007,45 @@ Two harness notes from failing-first: (a) the SHOULD-FIX 1 pin's first shape (as
 - `node tools/check-sw-cache.js`: OK — 14 assets, digest `bdc3492f7002cd0c`. `gym-v416`. Precache 337,872 B, **48 B headroom** (10 B consumed + ~1,010 B overrun funded by condensing historical comments in `app.js` — v389 persistNow header, flushSave note, N3 bar header, ND-2 suffix, N41 spoken estimate, trend-window filter, import guard, stepper header, N8 guess, N2 per-side, undo/restart, v159 guard, partials cue, alternate-load, boot-bank note, file header, plus this cell's own comments trimmed — rules unchanged where they live, reasoning in their BACKLOG entries; ceiling untouched). `program.js` untouched.
 
 commit: PENDING-LEAD
+
+## Cell AD — v417: N2 multi-level undo (round 10 item 2)
+
+### Verification of the sketch (line refs, current tree)
+
+- Key `SNAPSHOT = STORE + "-snapshot"` (`store.js:23`); old write `snapshot()` (`store.js:680-682`, one-line `write(SNAPSHOT, JSON.stringify({at,label,payload}))`); old read `readSnapshot()` (`store.js:686-692`, `isObj(s.payload)` gate, junk `at`→0). `MAX_IMPORT_CHARS` at `store.js:704` (5,000,000); `SNAPSHOT_MAX_CHARS` added beside it in the N2 block.
+- **Exactly six `snapshot()` call sites** (grep-verified): restart-lift `app.js:1586` (`pre-restart-lift`, bool→hint), replace `app.js:2109` (`pre-restore`), merge `app.js:2136` (`pre-merge`), reset-day `app.js:2403` (`pre-reset-day`), clear-all `app.js:2409` (`pre-clear`), snapshot-restore handler `app.js:2505` today (label `pre-snapshot-restore` — kept as the redo-push label). All six capture the bool (`saveResult(snapOk)` shape at `app.js:2096`; restart-lift hints instead, v404) — `snapshot()` keeps returning that bool, callers unchanged.
+- **Readers of `readSnapshot()`:** exactly two — `updateFoot()` button render (`app.js:2014`) and the restore handler (`app.js:2500`). No boot-footer reader exists (the footer's snapshot naming is the button itself; `toISOString` appears only in the unit pin). `updateFoot` now reads the stack (depth matters); the handler reads the stack (pop/push-back).
+- **`clearUndo()` (`app.js:1167`) is button-class only** (`appEl.classList.remove("can-undo")` — the set-level Undo affordance, synced by `syncUndo` `:937`). Call sites: apply-finish `994`, switchDay `1832`, replace `2117`, merge `2141`, clear-all `2413`, setSplit `2469`, restore `2527`, reloadFromStorage `2556`. None touches snapshot storage today; the destructive swaps snapshot BEFORE adopting, so the pre-swap payload becomes the undo entry by design — wiping the stack at any of these sites would destroy the undo they just created. Stack mutations therefore live only in `snapshot()` and the restore handler (minimal-risk rule, per the lead shape). Cross-split restore already `applySplit`s the adopted payload (v369, `e2e/split.spec.js:225`).
+- **Downgrade verification:** old `readSnapshot()` on the new wrapper `{v:1,undo,redo}`: `isObj(s)` true, `isObj(s.payload)` false (`payload` is `undefined`) → `null` → button hidden, no throw. Pinned in the unit block (`raw.payload === undefined` after two pushes).
+
+### Failing-first (HEAD `28bf1ac` + tests only)
+
+```
+ℹ tests 402
+ℹ pass 395
+ℹ fail 7
+✖ snapshot stacks newest-first and reports depth (N2) — TypeError: S.readSnapshotStack is not a function
+✖ the fourth snapshot drops the oldest (N2) — same
+✖ a fresh snapshot clears the redo stack (N2) — same
+✖ oversize stacks collapse to the newest entry alone (N2) — same
+✖ a refused stack write leaves the prior stack intact (N2) — same
+✖ a legacy single-slot snapshot reads as depth 1 (N2) — same
+✖ junk stack entries are dropped or zeroed without throwing (N2) — same
+```
+
+```
+e2e/enhancements.spec.js:346 › undo walks down the stack and redoes at the bottom (N2 v417)
+  Error: expect(locator).toContainText("· 1 more saved") failed
+  Received string: "Undo Clear (Nov 6)"
+```
+
+### Gate after fix
+
+- `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK (digest `7a5f9a3c34cec3b3`); **402 unit pass / 0 fail** (395 baseline + 7 new).
+- `npm run typecheck`: clean (exit 0).
+- Targeted: `npx playwright test` snapshot/undo/restart neighborhood (features/enhancements/progress/pass3/split) — **32 passed**, incl. U69/U70 (updated to `.undo[0].payload`, assertions byte-identical), v404 pair, pass3 quota pin, v369 split repaint.
+- Full: `npm run e2e` — **485 passed / 0 failed** (484 baseline + 1 new).
+- `node tools/check-sw-cache.js`: OK — 14 assets, digest `7a5f9a3c34cec3b3`. `gym-v417`. Precache 337,524 B, **396 B headroom** (48 B baseline; ~1,833 B overrun funded by condensing historical comments in `store.js`/`app.js` — rules unchanged where they live, reasoning in their BACKLOG entries; ceiling untouched). `program.js` untouched.
+- Hook updates (shape-only): `e2e/features.spec.js` U69/U70 now read `.undo[0].payload` (the newest push) instead of the single-slot `.payload`; every assertion unchanged.
+
+commit: PENDING

@@ -139,23 +139,23 @@
   /* v386: rollSession's bank bundle — resolved at call time. */
   function rollBank() { return { DAYS: DAYS, deps: bankDeps() }; }
 
-  /* immediate saves; steppers coalesce writes during press-and-hold */
+  /* immediate saves; steppers coalesce during press-and-hold */
   var saveTimer = null, saveDirty = false, saveFailed = false, dataWarn = null, saveBarMsg = "";
-  /* v389: lastSavedAt = our stamp; storage newer = another page wrote. */
+  /* v389: our stamp; storage newer = another page wrote. */
   var lastSavedAt = 0, staleSaved = false;
   function adoptStoredStamp() { lastSavedAt = Gym.storedSavedAt() || 0; }
-  /* true when storage carries a newer write than ours (refuse the write) */
+  /* storage newer than ours: refuse the write */
   function storageNewer() { var s = Gym.storedSavedAt(); return s !== null && s > lastSavedAt; }
   function syncSaveBar() {
     if (!saveBar) return;
-    /* one-shot note lives here — the backup bar is day-only */
+    /* one-shot note here */
     if (saveBarMsg) {
       saveBar.hidden = false;
       saveBarText.textContent = saveBarMsg; saveBarMsg = "";
       saveBarAction.hidden = true; saveBarDownload.hidden = true;
       return;
     }
-    /* write failure outranks warnings (B5-11); stale refuse (v389) below */
+    /* write failure outranks warnings (B5-11) */
     if (saveFailed || dataWarn === "save") {
       var le = dataWarn === "salvaged" ? (Gym.lastLoadError() || {}) : null;
       saveBar.hidden = false;
@@ -165,7 +165,7 @@
       saveBarAction.textContent = "Export";
       saveBarDownload.hidden = !le;
     } else if (staleSaved) {
-      /* v389: another tab wrote newer; our writes refuse until reload */
+      /* v389: another tab wrote newer; writes refuse until reload */
       saveBar.hidden = false;
       saveBarText.textContent = "Another tab saved newer data — reload to see it";
       saveBarAction.hidden = false;
@@ -199,7 +199,7 @@
   function persistNow() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     payload.cur = cur; payload.idx = idx;
-    /* v389: refuse fresher-tab overwrite (compare BEFORE save() re-stamps). */
+    /* v389: refuse fresher-tab overwrite (before save() re-stamps). */
     if (storageNewer()) { staleSaved = true; saveFailed = false; syncSaveBar(); scheduleDischarge(); return; }
     saveFailed = !Gym.save(payload);
     if (!saveFailed) { lastSavedAt = payload.savedAt || lastSavedAt; staleSaved = false; }
@@ -207,7 +207,7 @@
     syncSaveBar();
     scheduleDischarge();
   }
-  /* flush only with something to lose — never overwrite outside writes clean */
+  /* flush only with something to lose */
   function flushSave() { if (saveDirty || saveTimer) persistNow(); }
   function scheduleSave() {
     saveDirty = true;
@@ -255,23 +255,23 @@
   var saveBarText = document.getElementById("saveBarText");
   var saveBarAction = document.getElementById("saveBarAction");
   var saveBarDownload = document.getElementById("saveBarDownload");
-  /* N3: deploy live in the SW, old build running. Separate from #saveBar; passive. */
+  /* N3: deploy live, old build running; separate from #saveBar. */
   var updateBar = document.getElementById("updateBar");
   var updateBarText = document.getElementById("updateBarText");
   var pendingUpdate = false, pendingReload = false;
-  /* the one clean predicate (v397 storage handler + N3 discharge). */
+  /* the one clean predicate. */
   function pageIsClean() {
     return !saveDirty && !saveTimer && !editingValue && restCtl.view().phase === "idle"
       && editSet < 0 && modal.hidden && summary.hidden;
   }
-  /* v415: why a Reload can't fire yet — spoken in the bar, never silent. */
+  /* v415: why Reload can't fire yet — spoken, never silent. */
   function blockReloadCopy() {
     if (updateBarText) updateBarText.textContent = saveFailed
       ? "Can't reload yet — save failed; use the save bar above."
       : "Can't reload yet — another tab saved newer data; reload from the save bar above.";
     if (updateBar) updateBar.hidden = false;
   }
-  /* N3 v416: discharge is SCHEDULED (setTimeout 0), never sync — past the caller's stack. */
+  /* N3 v416: discharge scheduled (setTimeout 0), never sync in-handler. */
   var dischargeTimer = null;
   function scheduleDischarge() {
     if (dischargeTimer) return;
@@ -1019,7 +1019,7 @@
   function renderRestView(v) {
     syncRestInterval(v);
     syncRestQuiet();
-    if (v.phase === "active" && v.secs > 0) restEndEst = Date.now() + v.secs * 1000; // N9: stale-fire suppression anchor
+    if (v.phase === "active" && v.secs > 0) restEndEst = Date.now() + v.secs * 1000; // N9 anchor
     if (v.phase === "idle") {
       if (timerBar.contains(document.activeElement)) document.activeElement.blur();
       timerBar.classList.remove("active", "go");
@@ -1343,10 +1343,10 @@
     var db=document.getElementById("doneBtn");
     var ft=(db&&db.getClientRects().length)?db:document.querySelector('.setrow[data-set="'+ei+'"]');
     if(ft&&ft.focus) ft.focus();
-    /* N3 v416: schedule only — a mid-handler reload eats continuations. */
+    /* N3 v416: schedule only. */
     scheduleDischarge();
   }
-  /* Direct-input caps (B3-18) */
+  /* caps (B3-18) */
   var MAX_LOAD = 2000, MAX_REPS = 999;
   function clampLoad(v) { return Math.min(MAX_LOAD, Math.max(0, v)); }
   function clampReps(v) { return Math.min(MAX_REPS, Math.max(1, v)); }
@@ -1423,7 +1423,7 @@
       var lmEl = vid && document.getElementById(vid) ? /** @type {HTMLElement|null} */ (document.getElementById(vid).parentElement) : null;
       var ft = /** @type {HTMLElement|null} */ ((prev && prev instanceof HTMLElement && prev.isConnected && prev.getClientRects().length) ? prev : lmEl);
       if (!fromBlur && ft) try { ft.focus(); } catch(e){}
-      /* N3 v416: schedule only — covers the render()-only Escape path too. */
+      /* N3 v416: schedule only. */
       scheduleDischarge();
     }
     inp.onkeydown = function (ev) { if (ev.key==="Enter"||ev.key==="Escape") { ev.preventDefault(); ev.stopPropagation(); finish(ev.key==="Enter"); } };
@@ -1748,7 +1748,7 @@
   }
   function afterSummaryClose() {
     closeSummary(); render();
-    /* v416 SHOULD-FIX 2: schedule BEFORE the focus guard (guard-trip settles too). */
+    /* v416: schedule BEFORE the focus guard. */
     scheduleDischarge();
     var ae = document.activeElement;
     if (ae && ae !== document.body && !summary.contains(ae) && ae.getClientRects().length) return;
@@ -1787,7 +1787,7 @@
     /* focus the row the user left */
     var row = liftList.querySelector('.liftrow[data-i="' + left + '"]');
     if (row) row.focus();
-    /* N3 v416: schedule only — callers (sessBtn) have continuations. */
+    /* N3 v416: schedule only. */
     scheduleDischarge();
   }
   function showProgress() {
@@ -1795,14 +1795,14 @@
     resetEdit(); view = "progress"; commit(); render();
     var head = document.getElementById("progTitle");
     if (head) head.focus();
-    scheduleDischarge(); /* N3 v416: same settle as showDay */
+    scheduleDischarge();
   }
   function openLift(i) {
     if (i < 0 || i >= DAYS[cur].ex.length) return;
     cancelPendingAdvance(); resetEdit();
     idx = i; view = "lift"; commit(); render();
     var ft=document.getElementById("exName");if(!ft||!ft.getClientRects().length)ft=detailsBtn;if(ft&&ft.getClientRects().length)ft.focus(); /* v395: rest-quiet hides #exName */
-    scheduleDischarge(); /* N3 v416: resetEdit settle — schedule, never sync */
+    scheduleDischarge();
   }
   function navigateLift(delta) {
     var n = idx + delta;
@@ -1810,7 +1810,7 @@
     cancelPendingAdvance(); resetEdit();
     idx = n; commit(); render();
     var ft=document.getElementById("exName");if(!ft||!ft.getClientRects().length)ft=detailsBtn;if(ft&&ft.getClientRects().length)ft.focus(); /* v395: rest-quiet hides #exName */
-    scheduleDischarge(); /* N3 v416: resetEdit settle — schedule, never sync */
+    scheduleDischarge();
   }
   document.getElementById("backBtn").onclick = showDay;
   document.getElementById("progressBtn").onclick = showProgress;
@@ -1835,7 +1835,7 @@
     var open = firstOpen(0);
     idx = open >= 0 ? open : 0;
     commit(); render();
-    /* N3 v416: schedule only — sessBtn/continueBtn continuations follow. */
+    /* N3 v416: schedule only. */
     scheduleDischarge();
   }
   function stepDay(dir) {
@@ -2011,17 +2011,23 @@
     menuBtn.classList.toggle("needs-backup", Gym.backupDue(payload));
     var snapBtn = document.getElementById("restoreSnapshot");
     if (snapBtn) {
-      var snap = Gym.readSnapshot();
-      if (!snap) {
+      var stk = Gym.readSnapshotStack();
+      if (!stk.undo.length && !stk.redo.length) {
         snapBtn.hidden = true;
         snapBtn.textContent = "Undo last reset / restore";
       } else {
         snapBtn.hidden = false;
+        var snap = stk.undo.length ? stk.undo[0] : stk.redo[0];
         // name the snapshot: what it was and when it was taken (B3-20)
-        var label = String(snap.label || "last change").replace(/^pre-/, "").replace(/-/g, " ");
-        label = label.charAt(0).toUpperCase() + label.slice(1);
         var when = snap.at ? fmtDate(Gym.dateKey(new Date(snap.at))) : "";
-        snapBtn.textContent = "Undo " + label + (when ? " (" + when + ")" : "");
+        if (stk.undo.length) {
+          var label = String(snap.label || "last change").replace(/^pre-/, "").replace(/-/g, " ");
+          label = label.charAt(0).toUpperCase() + label.slice(1);
+          var more = stk.undo.length > 1 ? " · " + (stk.undo.length - 1) + " more saved" : "";
+          snapBtn.textContent = "Undo " + label + (when ? " (" + when + ")" : "") + more;
+        } else {
+          snapBtn.textContent = "Redo snapshot restore" + (when ? " (" + when + ")" : "");
+        }
       }
     }
     renderBw();
@@ -2087,7 +2093,7 @@
   replaceBtn.onclick = function () { twoTap(this, "Tap again to replace", openReplacePicker); };
   /* Import button clicks the hidden file input (keyboard path). */
   document.getElementById("importBtn").onclick = function () { document.getElementById("importFile").click(); };
-  /* Import size guard (B3-17): reject before reading (a multi-MB file freezes the tab). */
+  /* Import size guard (B3-17): reject before reading. */
   var MAX_IMPORT_SIZE = 5000000; // 5 MB
   function rejectOversized(ev) {
     setMsg("File too large — backups must be under 5 MB");
@@ -2497,12 +2503,17 @@
     }
   });
   document.getElementById("restoreSnapshot").onclick = function () {
-    var snap = Gym.readSnapshot();
+    var stk = Gym.readSnapshotStack();
+    var redoing = !stk.undo.length && stk.redo.length > 0;
+    var snap = redoing ? stk.redo[0] : (stk.undo.length ? stk.undo[0] : null);
     if (!snap || !snap.payload) { setMsg("No snapshot saved yet."); return; }
     var restored = Gym.migrate(JSON.stringify(snap.payload));
     if (!restored || restored.__future) { setMsg("Snapshot is not readable."); return; }
     resetEdit(); planMsg = ""; timerIdle("", "");
-    var snapOk = Gym.snapshot(payload, "pre-snapshot-restore");
+    /* N2: persist stack move before adopting; failure keeps prior stack. */
+    var moved = { at: Date.now(), label: "pre-snapshot-restore", payload: payload };
+    if (redoing) { stk.redo.shift(); stk.undo.unshift(moved); } else { stk.undo.shift(); stk.redo = [moved]; }
+    var snapOk = Gym.writeSnapshotStack(stk);
     adoptStoredStamp(); /* v389: user-intended replace wins over storage */
     applySplit(restored);
     payload = Gym.reconcile(restored, DAYS);

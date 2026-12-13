@@ -366,13 +366,8 @@
     return p;
   }
 
-  /* v411 (N1): foreign-shape sniffing on the RAW parse: every present
-     payload key must be the right container AND the parse must carry
-     ≥1 datum (dated/numeric entry or record field, dated session) or
-     ≥1 signal (active object, finite savedAt, bodyweight>0). Shape
-     signals only, never counts (a fresh empty export carries active +
-     bodyweight). Key names + a bodyweight still slips through —
-     provenance is unprovable; sanitize + the pre-restore snapshot bound it. */
+  /* v411: foreign sniff on raw: right containers + ≥1 datum or signal
+     (active/savedAt/bodyweight); shape only, never counts. */
   function finNum(o, k) { return own(o, k) && typeof o[k] === "number" && isFinite(o[k]); }
   function entryDatum(e) {
     return isObj(e) && (validDate(e.date) || finNum(e, "load") || finNum(e, "reps") || finNum(e, "setsDone"));
@@ -402,10 +397,7 @@
     return false;
   }
 
-  /* v1 → v2 → v3 → v4 → v5; future flagged, never dropped. v4 bodyweightSet:
-     165=unset default, else a real choice. The v400 own-key guard is now
-     looksLikeGym (v411): still BEFORE migration synthesizes keys, still
-     AFTER the future check (keyless v99 flags). */
+  /* v1→v5; future flagged. v411 sniff before migration synthesizes keys. */
   function migrate(raw) {
     var p;
     try { p = JSON.parse(raw); } catch (e) { return null; }
@@ -676,19 +668,45 @@
   /** The currently stored payload's write stamp (fresh read), or null. */
   function storedSavedAt() { return savedAtOf(read(STORE)); }
 
-  /** Snapshot the current payload before a destructive action. */
-  function snapshot(p, label) {
-    return write(SNAPSHOT, JSON.stringify({ at: Date.now(), label: label || "pre-destructive", payload: p }));
+  /* N2 v417: stack at same key; legacy readable; old build hides button. */
+  var SNAPSHOT_MAX_CHARS = 3000000;
+  function snapEntry(e) {
+    if (!isObj(e) || !isObj(e.payload)) return null;
+    if (typeof e.at !== "number" || !isFinite(e.at) || isNaN(new Date(e.at).getTime())) e.at = 0;
+    return e;
   }
-  /** Parse the snapshot written by snapshot(); null when absent or corrupt.
-      Metadata is validated here: a junk `at` would throw in the boot
-      footer's toISOString() and blank the app, so it is zeroed instead.    */
-  function readSnapshot() {
+  function snapList(raw) {
+    var out = [], i, e;
+    if (!Array.isArray(raw)) return out;
+    for (i = 0; i < raw.length; i++) { e = snapEntry(raw[i]); if (e) out.push(e); }
+    return out;
+  }
+  function readSnapshotStack() {
     var s;
-    try { s = JSON.parse(read(SNAPSHOT)); } catch (e) { return null; }
-    if (!isObj(s) || !isObj(s.payload)) return null;
-    if (typeof s.at !== "number" || !isFinite(s.at) || isNaN(new Date(s.at).getTime())) s.at = 0;
-    return s;
+    try { s = JSON.parse(read(SNAPSHOT)); } catch (e) { return { undo: [], redo: [] }; }
+    if (!isObj(s)) return { undo: [], redo: [] };
+    if (s.v === 1 && Array.isArray(s.undo)) {
+      return { undo: snapList(s.undo).slice(0, 3), redo: snapList(s.redo).slice(0, 1) };
+    }
+    var e = snapEntry(s);
+    return e ? { undo: [e], redo: [] } : { undo: [], redo: [] };
+  }
+  function trimStack(st) {
+    while ((st.undo.length > 3 || JSON.stringify(st).length > SNAPSHOT_MAX_CHARS) && st.undo.length > 1) st.undo.pop();
+    return st;
+  }
+  function writeSnapshotStack(st) {
+    return write(SNAPSHOT, JSON.stringify(trimStack({ v: 1, undo: st.undo || [], redo: st.redo || [] })));
+  }
+  function snapshot(p, label) {
+    var st = readSnapshotStack();
+    st.undo.unshift({ at: Date.now(), label: label || "pre-destructive", payload: p });
+    st.redo = [];
+    return writeSnapshotStack(st);
+  }
+  function readSnapshot() {
+    var u = readSnapshotStack().undo;
+    return u.length ? u[0] : null;
   }
   /* v376: a failed quarantine/future write keeps the bytes in memory. */
   var quarantineMem = null, futureMem = null;
@@ -738,8 +756,7 @@
     while (arr.length > HISTORY_MAX) arr.shift();
     return arr;
   }
-  /* arr's newest: dated the live session AND banked by it (unsigned legacy
-     still ownable; another session's sid is not). */
+  /* newest dated the live session and banked by it; other sid not ownable. */
   function ownToday(arr, p) {
     var e = arr && arr.length ? arr[arr.length - 1] : null;
     return !!(e && e.date === sessionDate(p) && (e.sid == null || e.sid === (p && p.active && p.active.id)));
@@ -754,10 +771,7 @@
     while (arr.length > HISTORY_MAX) arr.shift();
     return arr;
   }
-  /* v386: the ONE banked-entry builder (finish + roll byte-identical).
-     Deps injected (store loads before stats): progressMetric/topSet from
-     app, deloadSets from program.js. Deload at the SESSION date.
-     Below-target lifts stamp partial (progression excludes; volume keeps). */
+  /* v386: ONE banked-entry builder (finish + roll). Below-target partial. */
   function bankEntry(p, e, s, deps) {
     if (!p || !e || !s || !Array.isArray(s.sets) || !s.sets.length) return null;
     if (!deps || !deps.progressMetric || !deps.topSet || !deps.deloadSets) return null;
@@ -1067,8 +1081,7 @@
     return normalize(out);
   }
 
-  /* v401: importMerge's parse phase, split out so the shell can validate
-     BEFORE abandoning live edit state (U17/U22/U28). Pure.                */
+  /* v401: merge parse phase; shell validates before abandoning edits. */
   function prepareMerge(raw) {
     checkImportSize(raw);
     var m = migrate(raw);
@@ -1088,8 +1101,7 @@
     return m;
   }
 
-  /** Merge a backup (never discards). B5-06: bad bytes salvage like
-      importRaw; result carries a `salvaged` marker. */
+  /** Merge a backup; bad bytes salvage; carries `salvaged` marker. */
   function importMerge(base, raw, stats) {
     var m = prepareMerge(raw);
     var merged = mergePayload(base, m, stats);
@@ -1112,8 +1124,7 @@
     var newState = {};
     for (k in p.state) if (Object.prototype.hasOwnProperty.call(p.state, k)) {
       var rec = p.state[k];
-      /* N20: a record whose stamped exId retired follows its id to a retired
-         key; without an exId it stays put. */
+      /* N20: retired exId follows its id; no exId stays put. */
       target = rec && rec.exId ? (idKey[rec.exId] || "old:" + rec.exId) : k;
       if (newState[target]) {
         var a = newState[target], b = rec;
@@ -1125,8 +1136,7 @@
     var newHist = {};
     for (hk in p.liftHistory) if (Object.prototype.hasOwnProperty.call(p.liftHistory, hk)) {
       arr = p.liftHistory[hk] || [];
-      /* per-entry routing: each entry follows its own exId; retired lands on
-         "old:" + id. No exId → stays put. */
+      /* per-entry routing by exId; retired → "old:"+id; none stays. */
       for (j = 0; j < arr.length; j++) {
         en = arr[j];
         target = en && en.exId ? (idKey[en.exId] || "old:" + en.exId) : hk;
@@ -1148,11 +1158,8 @@
       newHist[k] = merged;
     }
     p.liftHistory = newHist;
-    /* v413: v383 (Dec 9) banked partials unstamped; v386 stamps at bank
-       time, so Dec 9–12 below-target entries still read complete. Backfill
-       here (every adoption): s was stable across the window (git-verified),
-       so below-target ⟺ partial. Deload entries carry deload:true skip;
-       old: keys are inert; an existing partial key (true or false) keeps. */
+    /* v413: Dec 9–12 unstamped partials read complete; backfill below-target
+       (s stable in window). Deload/old:/stamped keep. */
     for (d in DAYS) if (Object.prototype.hasOwnProperty.call(DAYS, d)) {
       list = DAYS[d].ex;
       for (i = 0; i < list.length; i++) {
@@ -1241,7 +1248,7 @@
     HISTORY_MAX: HISTORY_MAX, SESSION_MAX: SESSION_MAX,
     SETS_MAX: SETS_MAX, DONE_MAX: DONE_MAX, ACC_SEC_MAX: ACC_SEC_MAX,
     emptyPayload: emptyPayload, emptySession: emptySession, migrate: migrate, load: load, save: save,
-    lastLoadError: lastLoadError, quarantineRaw: quarantineRaw, futureRaw: futureRaw, salvage: salvage, snapshot: snapshot, readSnapshot: readSnapshot,
+    lastLoadError: lastLoadError, quarantineRaw: quarantineRaw, futureRaw: futureRaw, salvage: salvage, snapshot: snapshot, readSnapshot: readSnapshot, readSnapshotStack: readSnapshotStack, writeSnapshotStack: writeSnapshotStack,
     exportPayload: exportPayload, importRaw: importRaw,
     pushHistory: pushHistory, upsertHistory: upsertHistory, bankEntry: bankEntry, bankSessionLifts: bankSessionLifts, hasTodayEntry: hasTodayEntry,
     removeTodayEntry: removeTodayEntry, lastEntry: lastEntry, series: series, popHistory: popHistory,
