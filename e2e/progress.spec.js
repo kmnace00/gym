@@ -92,7 +92,9 @@ test("a 6 MB backup is rejected before it is ever read (B3-17)", async ({ page }
   await expect(page.locator("#modalMsg")).toContainText("File too large");
 
   // the store still works: a normal import succeeds afterwards
-  const backup = JSON.stringify({ v: 2, cur: "fri", idx: 0, state: {}, liftHistory: {}, sessionLog: [] });
+  /* v411: a bodyweight signal makes this a backup at all (foreign-shape
+     guard) — the B3-17 too-large pin above is unchanged. */
+  const backup = JSON.stringify({ v: 2, cur: "fri", idx: 0, bodyweight: 75, state: {}, liftHistory: {}, sessionLog: [] });
   await page.setInputFiles("#importFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
   await expect(page.locator("#modalMsg")).toContainText("Merged:");
 

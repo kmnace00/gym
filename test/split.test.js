@@ -75,10 +75,12 @@ test("day helpers read the passed program set", () => {
 });
 
 test("split field: defaults to 3, only the exact string 4 survives normalize", () => {
+  /* v411: each shell carries a bodyweight signal so it is a backup —
+     the split normalization pinned below is unchanged. */
   assert.equal(S.emptyPayload().split, "3");
-  assert.equal(S.migrate(JSON.stringify({ v: 5, split: "4", state: {}, liftHistory: {} })).split, "4");
-  assert.equal(S.migrate(JSON.stringify({ v: 5, split: "9", state: {}, liftHistory: {} })).split, "3");
-  assert.equal(S.migrate(JSON.stringify({ v: 5, state: {}, liftHistory: {} })).split, "3");
+  assert.equal(S.migrate(JSON.stringify({ v: 5, split: "4", state: {}, liftHistory: {}, bodyweight: 165 })).split, "4");
+  assert.equal(S.migrate(JSON.stringify({ v: 5, split: "9", state: {}, liftHistory: {}, bodyweight: 165 })).split, "3");
+  assert.equal(S.migrate(JSON.stringify({ v: 5, state: {}, liftHistory: {}, bodyweight: 165 })).split, "3");
 });
 
 test("todayDay/actualDay: the 4-day mode adds Monday, the default does not", () => {

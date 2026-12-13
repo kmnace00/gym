@@ -302,11 +302,9 @@
     /* 1dp like saveBw (app.js): imported fractions don't display verbatim (v406) */
     p.bodyweight = typeof p.bodyweight === "number" && isFinite(p.bodyweight) && p.bodyweight > 0 && p.bodyweight <= BODYWEIGHT_MAX ? Math.round(p.bodyweight * 10) / 10 : 165;
     p.bodyweightSet = p.bodyweightSet === true;
-    /* B6-09: the deload start date is additive on v5 — kept only when it is a
-       real date, otherwise null (no version bump).                          */
+    /* B6-09: deloadSince is additive on v5 — kept only as a real date. */
     p.deloadSince = validDate(p.deloadSince) ? p.deloadSince : null;
-    /* Nov 26, 2026: the split toggle is additive on v5, like deloadSince —
-       kept only when it is exactly "4", otherwise the 3-day default.     */
+    /* the split toggle is additive on v5 — kept only as exactly "4". */
     p.split = p.split === "4" ? "4" : "3";
     if (!isObj(p.active)) p.active = emptySession(p.cur);
     sanitizeSession(p.active);
@@ -316,8 +314,8 @@
     return sanitizePayload(p);
   }
 
-  /* Latest history date + day key, used to attach an upgraded v2 payload to the
-     session it actually belongs to (so a completed week can roll over).       */
+  /* Latest history date + day key: attaches an upgraded v2 payload to its
+     session (so a completed week can roll over). */
   function latestHistory(p) {
     var best = null, k, arr, i, e;
     for (k in p.liftHistory) if (Object.prototype.hasOwnProperty.call(p.liftHistory, k)) {
@@ -331,9 +329,8 @@
     return best;
   }
 
-  /* v1 / v2 → v3. The old key name is kept; the payload version is the source
-     of truth. Old history entries become the per-lift index; sessions are
-     counted by distinct history dates, so no lossy regrouping is needed.     */
+  /* v1/v2 → v3: the old key name is kept; old history entries become the
+     per-lift index, sessions counted by distinct history dates. */
   function migrateV2(p) {
     var out = {
       v: 3,
@@ -352,8 +349,7 @@
     return out;
   }
 
-  /* v3 stored the bodyweight scalar (and every banked `bwKg`) in kg, while
-     the programme's loads were always pounds. Convert once, on load/migrate. */
+  /* v3 stored bodyweight/bwKg in kg; the programme's loads were lb. Convert once. */
   function migrateV3(p) {
     var K = 2.20462, k, arr, i;
     if (typeof p.bodyweight === "number" && isFinite(p.bodyweight) && p.bodyweight > 0) {
@@ -372,15 +368,52 @@
     return p;
   }
 
+  /* v411 (N1): foreign-shape sniffing on the RAW parse: every present
+     payload key must be the right container AND the parse must carry
+     ≥1 datum (dated/numeric entry or record field, dated session) or
+     ≥1 signal (active object, finite savedAt, bodyweight>0). Shape
+     signals only, never counts (a fresh empty export carries active +
+     bodyweight). Key names + a bodyweight still slips through —
+     provenance is unprovable; sanitize + the pre-restore snapshot bound it. */
+  function finNum(o, k) { return own(o, k) && typeof o[k] === "number" && isFinite(o[k]); }
+  function entryDatum(e) {
+    return isObj(e) && (validDate(e.date) || finNum(e, "load") || finNum(e, "reps") || finNum(e, "setsDone"));
+  }
+  function looksLikeGym(p) {
+    var present = false, k, i, arr, r, s;
+    if (own(p, "state")) { if (!isObj(p.state)) return false; present = true; }
+    if (own(p, "liftHistory")) { if (!isObj(p.liftHistory)) return false; present = true; }
+    if (own(p, "sessionLog")) { if (!Array.isArray(p.sessionLog)) return false; present = true; }
+    if (!present) return false;
+    if (isObj(p.active) || finNum(p, "savedAt") ||
+        (finNum(p, "bodyweight") && p.bodyweight > 0)) return true;
+    if (isObj(p.state)) for (k in p.state) if (own(p.state, k)) {
+      r = p.state[k];
+      if (isObj(r) && (finNum(r, "done") || finNum(r, "load") || finNum(r, "reps") ||
+          finNum(r, "rir") || finNum(r, "topHits") || finNum(r, "swapLoad") ||
+          typeof r.swapAlt === "string")) return true;
+    }
+    if (isObj(p.liftHistory)) for (k in p.liftHistory) if (own(p.liftHistory, k) && Array.isArray(p.liftHistory[k])) {
+      arr = p.liftHistory[k];
+      for (i = 0; i < arr.length; i++) if (entryDatum(arr[i])) return true;
+    }
+    if (Array.isArray(p.sessionLog)) for (i = 0; i < p.sessionLog.length; i++) {
+      s = p.sessionLog[i];
+      if (isObj(s) && validDate(s.date)) return true;
+    }
+    return false;
+  }
+
   /* v1 → v2 → v3 → v4 → v5; future flagged, never dropped. v4 bodyweightSet:
-     165=unset default, else a real choice. v400: bare {"v":N} → null BEFORE
-     migration synthesizes keys, AFTER the future check (keyless v99 flags). */
+     165=unset default, else a real choice. The v400 own-key guard is now
+     looksLikeGym (v411): still BEFORE migration synthesizes keys, still
+     AFTER the future check (keyless v99 flags). */
   function migrate(raw) {
     var p;
     try { p = JSON.parse(raw); } catch (e) { return null; }
     if (!p || typeof p !== "object") return null;
     if (typeof p.v === "number" && p.v > CURRENT) return { __future: p };
-    if (!own(p, "state") && !own(p, "liftHistory") && !own(p, "sessionLog")) return null;
+    if (!looksLikeGym(p)) return null;
     if (p.v === CURRENT) return normalize(p);
     if (p.v === 1 || p.v === 2) p = migrateV3(migrateV2(p));
     else if (p.v === 3) p = migrateV3(p);
@@ -542,7 +575,7 @@
           obj = safeParse(res.groups[g].pieces[j]);
           if (!isObj(obj)) { out.dropped++; continue; }
           obj = sanitizeEntry(obj);
-          if (!obj) { out.dropped++; continue; }
+          if (!obj || !entryDatum(obj)) { out.dropped++; continue; } // v411: junk counts as dropped, never recovered
           arr.push(obj); out.recovered++;
         }
         if (arr.length) out.liftHistory[res.groups[g].key] = arr;
@@ -572,7 +605,7 @@
           e = arr[i];
           if (!isObj(e)) { out.dropped++; continue; }
           e = sanitizeEntry(e);
-          if (!e) { out.dropped++; continue; }
+          if (!e || !entryDatum(e)) { out.dropped++; continue; } // v411: junk counts as dropped, never recovered
           if (!own(out.liftHistory, k)) out.liftHistory[k] = [];
           out.liftHistory[k].push(e); out.recovered++;
         }
@@ -726,14 +759,11 @@
     while (arr.length > HISTORY_MAX) arr.shift();
     return arr;
   }
-  /* v386: the ONE banked-entry builder — finish (app.js) and the roll path
-     both call it, so a rolled session banks byte-identically (a second
-     builder would drift stamps and silently mis-value tonnage/PRs). Deps are
-     injected per call (store.js loads before stats.js — the restctl seam):
-     progressMetric + topSet from the app, deloadSets from program.js.
-     Deload is judged at the SESSION's date, never the wall clock (a roll
-     banks yesterday). A lift with fewer sets than its effective target is
-     stamped partial (progression excludes it; volume keeps it). */
+  /* v386: the ONE banked-entry builder (finish + roll call it, so a rolled
+     session banks byte-identically). Deps injected per call (store loads
+     before stats): progressMetric/topSet from app, deloadSets from
+     program.js. Deload judged at the SESSION date, never the wall clock.
+     Below-target lifts stamp partial (progression excludes; volume keeps). */
   function bankEntry(p, e, s, deps) {
     if (!p || !e || !s || !Array.isArray(s.sets) || !s.sets.length) return null;
     if (!deps || !deps.progressMetric || !deps.topSet || !deps.deloadSets) return null;
@@ -814,10 +844,8 @@
     if (arr && arr.length) arr.pop();
   }
 
-  /* ── session lifecycle ────────────────────────────────────────────────────
-     `active` is the workout in progress; `sessionLog` keeps finished ones
-     (duration + snapshot) for the summary. History stays the per-lift
-     index, so old payloads keep working. */
+  /* ── session lifecycle: `active` is the live workout; `sessionLog`
+     keeps finished ones. History stays the per-lift index. ── */
   function activeHasData(p) {
     var st = (p && p.state) || {}, k, rec;
     for (k in st) if (Object.prototype.hasOwnProperty.call(st, k)) {
@@ -909,16 +937,13 @@
       if (bank && bank.DAYS && bank.deps && (p.active.status !== "complete" || activeHasData(p))) bankSessionLifts(p, bank.DAYS, bank.deps);
       if (p.active.status !== "complete" || activeHasData(p)) finalizeSession(p, ts);
       startSession(p, validDay(day) ? day : todayDay(), ts);
-      /* B6-09: a deload is a 7-day mode — once it has run its course the
-         rolled session clears the flag (day 6 still counts as active).      */
+      /* B6-09: the rolled session clears an expired deload flag. */
       if (p.deloadSince && !deloadActive(p, today)) p.deloadSince = null;
     }
     return p;
   }
 
-  /* B6-09: true while `deloadSince` is set and fewer than 7 whole days have
-     passed (day 6 active, day 7 not). Pure: reads only the payload and `now`
-     (a "YYYY-MM-DD" string or a timestamp; defaults to today).              */
+  /* B6-09: true while deloadSince is set and <7 whole days passed (day 6 active). Pure. */
   function deloadActive(p, now) {
     var since = p && validDate(p.deloadSince) ? parseDay(p.deloadSince) : null;
     if (!since) return false;
@@ -1195,9 +1220,8 @@
     return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
   }
 
-  /* the date the live workout belongs to: a session that crosses midnight
-     keeps banking into the day it started, so its lifts never split across
-     two dates (the week strip, CSV, PR dates and undo all key off this).    */
+  /* the live workout's date: a session crossing midnight keeps banking
+     into its start day, so lifts never split across two dates. */
   function sessionDate(p) {
     return p && isObj(p.active) && validDate(p.active.date) ? p.active.date : dateKey();
   }

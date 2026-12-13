@@ -762,3 +762,51 @@ All three fail containment on the defect itself, not on harness plumbing. The co
 - `node tools/check-sw-cache.js`: OK — 14 assets, digest `bf67a00edb64ce10`. `gym-v393`. Precache 337,735 B, **185 B headroom**.
 
 commit: PENDING-LEAD
+
+## Cell Z — v411: N1 foreign-shape sniffing + the salvage-junk fold-in (round 10 item 1)
+
+**Defect.** `migrate()` (`store.js`) rejected only zero-payload-key files (v400). A parseable file copying Gym key names with foreign-shaped values — `{"v":5,"liftHistory":{"foo":1}}`, a state record of foreign fields, a junk history entry — passed, `normalize`+sanitize emptied it, and Restore reported success over the real log (the pre-restore snapshot was the only backstop). Folded in (round-10 T1): `salvagePayload`/`salvageText` counted any `sanitizeEntry`-survivor as recovered, so `{"foo":"bar"}` "recovered" and saved via `importRaw`/`load()`.
+
+**Fix.** `looksLikeGym(p)` on the RAW parse in `migrate()`, after the future check, before `migrateV2`/`V3` synthesize keys: (a) ≥1 of `state`/`liftHistory`/`sessionLog` present AND every present one the right container; (b) ≥1 datum (entry with valid date or finite numeric `load`/`reps`/`setsDone`; state record with finite numeric `done`/`load`/`reps`/`rir`/`topHits`/`swapLoad` or string `swapAlt`; sessionLog object with valid date) OR ≥1 signal (`active` object, finite `savedAt`, finite `bodyweight > 0`). Shape signals only, never counts. The same `entryDatum` predicate gates both salvage `recovered++` sites; sessionLog branches already required `validDate`, left as-is. `mergePayload`/`__future` untouched; `load`/`importRaw`/`importMerge` and snapshot-restore inherit through `migrate()`.
+
+**Legit shapes re-verified against the predicate (all pass):** full/clean app export — `exportWithFreshBackup` stamps `lastBackup` and every stored/snapshot payload carries `active` + `bodyweight` (signals), `save()` stamps `savedAt` — incl. a fresh-install EMPTY export with zero entries (signal-admitted, pinned); slim v5 history-only (`test/store.test.js:1371`, datum); v1/v2 raw under `migrateV2`'s keys (`store.js:341-342` reads `p.state`/`p.liftHistory`, datum); keyed bodyweight-only v4 (`:1206/:1383`, signal); truncated-real salvage via `salvageText` (dated entries — unaffected, recovered 1 unchanged). **Residual:** a foreign file copying key names AND a numeric `bodyweight` still imports as near-empty — provenance unprovable by shape; sanitize + pre-restore snapshot bound it. Not attempted.
+
+**Existing-fixture adjustments (pinned behavior unchanged; v400 precedent):** datum-less/signal-less fixture shells gained a payload key — unit: v2 round-trip (`:40`, now carries `{done:1}`), v371 `lastBackup` (`:197`), null-record `importMerge` (`:623`, dated entry added) and `backupDue` (`:660`, signal-only so `hasData` stays false), idx pins (`:1676`, `bodyweight` signal), `deloadSince` pins (`:1872`, signal), v380 300k-`{}` perf pin (`:1885`, signal — dated fillers would have bust the 5 MB ceiling), split pins (`test/split.test.js:79-81`, signal); e2e: `split.spec.js` seeds (`:116/:224/:258`, signal), `v133.spec.js` `openDay` (signal), B3-17 small-merge fixture (`progress.spec.js:95`, signal). No assertion text changed except the v2 fixture's expected `state`.
+
+### Failing-first evidence (pre-fix, HEAD `64da2b4`)
+
+Unit (`node --test test/store.test.js`):
+
+```
+✖ foreign-shaped files are rejected at the migrate boundary (v411) (0.3055ms)
+✖ salvage counts no datum-less entry as recovered (v411 fold-in) (0.069333ms)
+✔ a fresh install's legitimately-empty export still imports (v411) (0.044291ms)   ← accept-pin, green pre-fix by design
+```
+
+```
+AssertionError [ERR_ASSERTION]: foreign liftHistory scalar: migrate must refuse
+  actual: { v: 5, liftHistory: { foo: [] }, state: {}, … normalized empty payload … }
+  expected: null
+AssertionError [ERR_ASSERTION]: a junk entry carries no datum — nothing recovered
+  actual: 1
+  expected: 0
+```
+
+E2E (`npx playwright test e2e/enhancements.spec.js -g "foreign-shaped"`):
+
+```
+expect(locator).toContainText(expected) failed
+Locator: locator('#modalMsg')
+Expected substring: "Restore failed — not a Gym backup"
+Received string:    "Backup restored — current data replaced ✓"
+```
+
+### Gate after fix
+
+- `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **390 unit pass / 0 fail** (387 baseline + 3 new).
+- `npm run typecheck`: clean (exit 0).
+- Targeted: `npx playwright test e2e/enhancements.spec.js` — **19 passed** (incl. the new v411 foreign-shape pin; the v400 bare-`{v:5}` pin green beside it).
+- Full: `npm run e2e` — **464 passed / 0 failed** (463 baseline + 1 new).
+- `node tools/check-sw-cache.js`: OK — 14 assets, digest `07ef4fed90569502`. `gym-v411`. Precache 337,912 B, **8 B headroom** (330 KB ceiling untouched; funded by condensing nine historical `store.js` comments).
+
+commit: PENDING-LEAD
