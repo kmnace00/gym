@@ -199,3 +199,48 @@ for (const vp of [{ width: 360, height: 800 }, { width: 390, height: 844 }]) {
     expect(view.scrollH, "day view still fits one screen").toBeLessThanOrEqual(view.innerH + 1);
   });
 }
+
+/* Dec 13 (round-10 item 4) — the 360px header is full to the pixel under SF
+   (content 332.00px in a 332px row, 0.00px slack — Dec-12 CI entry), so any
+   wider font spills the all-flex:none row past the header's left edge
+   (Linux layoutguards failure). A ≤380px tier reclaims ~22px of padding and
+   gaps. Verdana (probe: +20% widths) reproduces the spill on macOS:
+   pre-fix tab 0 sits at x 6.08 against the header edge 14 (7.92px out);
+   post-fix the whole row is contained, tabs still ≥44px, no overlaps. */
+test("header holds under a wide font at 360x800 (Verdana injection)", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(url);
+  await seedRunningSession(page);
+  await page.addStyleTag({ content: "*{font-family:Verdana!important}" });
+  await page.waitForTimeout(200);
+
+  const m = await boxes(page, {
+    header: ".header",
+    clusterTabs: "all:#dayCluster .daytab",
+    progress: "#progressBtn",
+    menu: "#menuBtn",
+    pill: "#sessBtn"
+  });
+
+  for (const tab of m.clusterTabs) expectContained(m.header, tab, "day tab (Verdana)");
+  expectContained(m.header, m.progress, "progress (Verdana)");
+  expectContained(m.header, m.menu, "menu (Verdana)");
+  expectContained(m.header, m.pill, "session pill (Verdana)");
+
+  m.clusterTabs.forEach((tab, i) => {
+    expect(tab.h, `day tab ${i} height ≥44px (Verdana)`).toBeGreaterThanOrEqual(44);
+    expect(tab.w, `day tab ${i} width ≥44px (Verdana)`).toBeGreaterThanOrEqual(44);
+  });
+
+  const controls = [["progress", m.progress], ["menu", m.menu], ["pill", m.pill]];
+  m.clusterTabs.forEach((tab, i) => {
+    for (const [name, b] of controls) {
+      expect(overlapArea(tab, b), `day tab ${i} must not overlap ${name} (Verdana)`).toBeLessThanOrEqual(1);
+    }
+  });
+  for (let i = 0; i < controls.length; i++) {
+    for (let j = i + 1; j < controls.length; j++) {
+      expect(overlapArea(controls[i][1], controls[j][1]), `${controls[i][0]} must not overlap ${controls[j][0]} (Verdana)`).toBeLessThanOrEqual(1);
+    }
+  }
+});

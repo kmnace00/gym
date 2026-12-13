@@ -4,7 +4,15 @@
    invisible. The clamp is now 3. These checks assert GEOMETRY, not pixels:
    the tempo line must end inside the guide block and the cue's lines must
    fit the clamp, on every Sunday superset lift, at both phone sizes. The
-   control (Calf press, short cue) pins the case that always fit.          */
+   control (Calf press, short cue) pins the case that always fit.
+   Dec 13 (round-10 item 4): under wider-than-SF fonts the tempo chunk still
+   clipped — the nowrap chunk couldn't fit after the 105-char cue's line 3,
+   wrapped whole to line 4 and the 3-line clamp cut it (Linux CI measured
+   tempoBottom 324.03 vs guideBottom 304.03; SF leaves ~293px free for the
+   225.5px tempo, so macOS never saw it). The clamp is now 4 (a max, not a
+   height — byte-identical under SF) and the tempo wraps. The wide-font
+   tests below inject Verdana (~20% wider: cue measures 872.3px vs SF's
+   724.6px — probe Dec 13) and assert the same geometry; they fail pre-fix. */
 const { test, expect } = require("@playwright/test");
 const path = require("path");
 
@@ -58,6 +66,17 @@ function expectGuideFits(m, label) {
     .toBeLessThanOrEqual(m.guideClientH);
 }
 
+/* Widest common face on the test runner (probe Dec 13: Verdana 872.3px vs
+   SF 724.6px for the superset cue — +20.4%). Injected per test, never
+   persisted: it stands in for Linux/Android-like substitution, the other
+   runs' clip. */
+const WIDE_STYLE = "*{font-family:Verdana!important}";
+
+async function injectWideFont(page) {
+  await page.addStyleTag({ content: WIDE_STYLE });
+  await page.waitForTimeout(200);
+}
+
 for (const size of [{ width: 390, height: 667 }, { width: 390, height: 844 }]) {
   test.describe(`guide clamp 390x${size.height}`, () => {
     test.use({ viewport: size });
@@ -89,3 +108,43 @@ for (const size of [{ width: 390, height: 667 }, { width: 390, height: 844 }]) {
     });
   });
 }
+
+/* Dec 13 — wide-font (Verdana) reproductions at the tall gate viewport,
+   390x844. Pre-fix the superset rows clip (row 3: tempoBottom 325.03 vs
+   guideBottom 304.03 — the nowrap chunk wrapped whole to line 4 past the
+   3-line clamp) and the control loses it too (row 5's cue alone needs 3
+   wide lines, tempo a 4th). Post-fix (clamp 4, tempo wraps) the tempo ends
+   inside the guide; the one-screen check is dropped here — under wide
+   fonts the guide legitimately grows a line and the lift view scrolls
+   (scroll beats an invisible tempo; the SF one-screen pins above stand). */
+test.describe("guide clamp under a wide font (Verdana) 390x844", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the tempo line paints inside the guide on every Sunday superset lift", async ({ page }) => {
+    await seedSunday(page);
+    await injectWideFont(page);
+    for (const row of SUPERSET_ROWS) {
+      await page.locator(".liftrow").nth(row).click();
+      await expect(page.locator("#exName")).toBeVisible();
+      await expect(page.locator("#tempoLine")).toBeAttached();
+
+      const m = await guideGeometry(page);
+      expect(m.tempoBottom, m.name + ": the tempo line must end inside the guide block under Verdana (the 3-line clamp + nowrap hid it)")
+        .toBeLessThanOrEqual(m.guideBottom + 0.5);
+
+      await page.locator("#backBtn").click();
+    }
+  });
+
+  test("the short-cue control still fits and shows the tempo under Verdana", async ({ page }) => {
+    await seedSunday(page);
+    await injectWideFont(page);
+    await page.locator(".liftrow").nth(CONTROL_ROW).click();
+    await expect(page.locator("#exName")).toBeVisible();
+
+    const m = await guideGeometry(page);
+    expect(m.name, "the control is Calf press").toBe("Calf press");
+    expect(m.tempoBottom, m.name + ": the tempo line must end inside the guide block under Verdana")
+      .toBeLessThanOrEqual(m.guideBottom + 0.5);
+  });
+});

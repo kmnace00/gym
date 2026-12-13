@@ -1120,3 +1120,49 @@ E2E (critic repro, 1 new beside the v417 walk; its asserts untouched):
 - **Concurrent-tree caveat (for the lead):** a second session edited this same checkout mid-cell — `program.js` (Sunday fly ↔ DB-lateral superset dropped, Khang's Dec 13 ask) + its staged tests (`test/program.test.js`, `e2e/features.spec.js`, `e2e/guideclamp.spec.js`, `e2e/sunday.spec.js`) and had already bumped `version.js` to gym-v418 / `sw.js` CACHE-HASH. The gate above was therefore run in an isolated worktree of `be0eb7c` + this cell's diff only (**407 / typecheck clean / 486**, digest `176cf47de6e9b0da`), then the fix was transported to this tree and the hash recomputed over both sessions' assets (`70d765c71b899259`, `check-sw-cache OK`, precache 337,863 B incl. their `program.js`). Only this cell's six files are in this commit; `program.js` is untouched *by this cell* — the other session must reconcile its hash when it commits (or the lead sequences them).
 
 commit: PENDING-LEAD
+
+## Cell AE — round-10 item 4: font-metric tempo clip + 360px header overflow (gym-v421)
+
+Isolated worktree `gym-ae-wt` at HEAD `5e51979` (gym-v420). Baseline lead-verified: 408 unit / typecheck clean / 487 e2e; precache headroom 10 B. Ships **gym-v421** (+3 e2e). NOTE: this worktree s `e2e/guideclamp.spec.js` is the PRE-drop version (both superset rows); the parallel session s rewrite of that file lands separately at merge (lead sequences) — the two versions were deliberately not reconciled here.
+
+### Failing-first evidence (wide-font injection)
+
+Font availability in the test Chromium (canvas measure of the 105-char superset cue, 15px 600): `system-ui` (SF) 724.6px, **Verdana 872.3px (+20.4%)**, DejaVu Sans 651.8px (still narrower than SF — rejected), Georgia 782.1px, Tahoma 776.4px, Arial 722.7px, monospace 942.2px. `document.fonts.check` true for Verdana. Plain Verdana (`*{font-family:Verdana!important}` via `addStyleTag`, no letter-spacing strengthening) reproduces BOTH defects on macOS — it is not merely a proxy: the guide geometry matches the Dec-12 Linux CI shape (guideBottom 304.03 pre-fix).
+
+Pre-fix probe (temporary spec, deleted after capture):
+- Guide, Verdana, 390x844, row 3 (Incline DB fly / DB lateral raise): `guideBottom 304.03, tempoBottom 325.03 (+21.00px below the clip), cueLines 3`.
+- Header, Verdana, 360x800 (running session): tabs x 6.08 / 53.08 / 103.09, widths 44 / 47.02 / 54.63, pill 82.28 — **margin −7.92px** (tab 0 left of the header edge at 14). SF baseline: margin 0.00 (332.00 in 332).
+
+Permanent pins run pre-fix (`npx playwright test e2e/guideclamp.spec.js e2e/layoutguards.spec.js --reporter=list`):
+```
+  ✘   1 e2e/guideclamp.spec.js:123:3 › guide clamp under a wide font (Verdana) 390x844 › the tempo line paints inside the guide on every Sunday superset lift
+    Error: Incline DB fly ↔ DB lateral raise: the tempo line must end inside the guide block under Verdana (the 3-line clamp + nowrap hid it)
+    Expected: <= 304.53125
+    Received:    325.03125
+
+  ✘   6 e2e/layoutguards.spec.js:210:1 › header holds under a wide font at 360x800 (Verdana injection)
+    Error: day tab (Verdana) left inside
+    Expected: >= 12
+    Received:    6.078125
+
+  2 failed / 10 passed
+```
+
+### Post-fix geometry (temporary probe, deleted)
+
+- Guide, Verdana, 390x844: row 3 `guideBottom 327.22, tempoBottom 325.03 (inside; tempo wraps 2 lines)`, `scrollH 844 = innerH`; row 5 / control / row-3-at-667 all inside.
+- Header, 360x800: SF tabs 44/44/46.17 + pill 72.55 (margin 0, right slack 0); Verdana 44/44/48.63 + pill 76.28 (margin 0, right slack 0). Row is still full by construction under both metrics — the pre-fix 7.92px Verdana overshoot is absorbed by the 22px reclaim. No tap target < 44px.
+
+### Pin sweep (exact-width header risks)
+
+Swept `e2e/layoutguards.spec.js`, `dayweek`, `a11y` for exact width/padding pins on `.daytab`/`.pill`/`.header`: all pins are containment + ≥44 + overlap + header-height ≤56 — none encodes the old padding exactly. No existing test needed updating.
+
+### Gate after fix
+
+- `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK (digest `a72c08e972ebf93a`); **408 unit pass / 0 fail**.
+- `npm run typecheck`: clean (exit 0).
+- Targeted: `npx playwright test e2e/guideclamp.spec.js e2e/layoutguards.spec.js --reporter=list` — **12 passed** (9 existing incl. every SF pin byte-green + 3 new wide-font pins).
+- Full: `npm run e2e` — **490 passed / 0 failed** (487 baseline + 3 new).
+- `node tools/check-sw-cache.js`: OK — 14 assets, digest `a72c08e972ebf93a`. `gym-v421`. Precache 337,910 → **337,072 B, headroom 848 B** (10 B baseline; overrun funded by condensing historical comments in `style.css` — rules unchanged where they live, reasoning in the BACKLOG v421 entry; ceiling untouched). `program.js` untouched.
+
+commit: PENDING-LEAD
