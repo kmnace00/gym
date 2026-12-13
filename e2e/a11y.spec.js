@@ -1460,3 +1460,172 @@ test("direct-edit inputs have field-specific names (v396)", async ({ page }) => 
 
   expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
 });
+
+/* ND-2 (v408): assisted loads read as bare negatives ("-45") to screen
+   readers. The visual negative convention (N26) is deliberate and unchanged;
+   the accessible layer expands it — role=button surfaces carry aria-labels
+   with the help wording, static lines carry sr-only suffixes. Pre-fix every
+   assertion below fails (names read "minus 45 …" / no .sr-only anywhere). */
+async function seedAssist(page, over) {
+  await seed(page, {
+    v: 5, cur: "sun", idx: 1, bodyweight: 165, sessionLog: [],
+    state: { "sun:1": { done: over.done, load: over.load, reps: over.reps, rir: over.rir, sets: over.sets } },
+    liftHistory: over.history || {}
+  });
+  await page.locator('.liftrow[data-i="1"]').click();
+}
+
+test("assisted set-log rows and load mid announce help, not bare negatives (ND-2)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.setViewportSize({ width: 390, height: 667 });
+  await seedAssist(page, {
+    done: 1, load: 45, reps: 6, rir: 2,
+    sets: [{ load: 45, reps: 6, rir: 2 }],
+    /* one banked entry so renderPrev's normal path paints "Prev: -45×6" */
+    history: { "sun:1": [
+      { date: "2026-11-01", load: 45, reps: 6, rir: 2, hitTop: true, setsDone: 3, assist: true, exId: "sun-pullups" }
+    ] }
+  });
+
+  /* Group A.1: the done set row (role=button) names the help */
+  const row = page.locator('.setrow[data-set="0"]');
+  await expect(row).toHaveAccessibleName(/help 45 lb/);
+  expect(await row.getAttribute("aria-label")).toContain("-45");
+
+  /* Group A.2: the load mid's name contains its visible "-45" + the help */
+  const mid = page.locator("#loadVal").locator("..");
+  await expect(mid).toHaveAccessibleName(/help 45 lb/);
+  expect(await mid.getAttribute("aria-label")).toContain("Load (lb) -45");
+
+  /* stepper clicks move the assist value — the mid's name must follow */
+  await page.locator("#loadUp").click();
+  await expect(page.locator("#loadVal")).toHaveText("-42.5");
+  await expect(mid).toHaveAccessibleName(/help 42\.5 lb/);
+
+  /* Group A.3: the direct-edit input names the help amount */
+  await mid.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".vin")).toHaveValue("-42.5");
+  await expect(page.locator(".vin")).toHaveAccessibleName(/amount of help/);
+  await page.keyboard.press("Escape");
+
+  /* live patch on edit (A.1 second path): a stepper click while editing
+     set 1 must refresh the row's name, not just its visible text. The hold
+     repeater (400 ms + 70 ms ticks) makes the exact landing count fluid, so
+     assert the CONTRACT: the row name tracks whatever loadVal shows. */
+  await row.click();
+  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
+  await page.locator("#loadDown").click();
+  await expect(row).toHaveAccessibleName(/help [\d.]+ lb/);
+  const shown = (await page.locator("#loadVal").textContent()).replace(/^[-–]/, "");
+  expect(shown, "load mid shows a value").toMatch(/^[\d.]+$/);
+  await expect(row).toHaveAccessibleName(new RegExp("help " + shown.replace(".", "\\.") + " lb")); // patched name follows the step
+
+  /* Group B.4: the prev line carries the sr-only suffix on the banked set.
+     The seeded entry has no sets[] so it paints "Prev: -45×6 × 3 sets";
+     -45 + sr-only " lb help" sits between "Prev: " and "×6" — textContent
+     reads "Prev: -45 lb help×6 × 3 sets"; minus the clipped span it reads
+     exactly "Prev: -45×6 × 3 sets". */
+  await expect(page.locator("#prevLine .sr-only")).toHaveCount(1);
+  expect(await page.locator("#prevLine .sr-only").textContent()).toBe(" lb help");
+  await expect(page.locator("#prevLine")).toHaveText("Prev: -45 lb help×6 × 3 sets");
+  const prevVisible = await page.evaluate(() => {
+    const el = document.getElementById("prevLine");
+    const walk = (n) => n.nodeType === 3 ? n.textContent
+      : (n.classList && n.classList.contains("sr-only")) ? "" : Array.from(n.childNodes).map(walk).join("");
+    return Array.from(el.childNodes).map(walk).join("");
+  });
+  expect(prevVisible, "visible glyphs unchanged").toBe("Prev: -45×6 × 3 sets");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
+test("assisted suggest line carries sr-only help suffixes (ND-2)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.setViewportSize({ width: 390, height: 667 });
+  /* sunday.spec.js:136's proven shape: two hitTop entries at reps 8 (the
+     top of the assisted pull-up's 6–6 range… its r is 6, top 6 — 8 hits the
+     bar) so suggestLoad qualifies twice and the "try" branch paints */
+  await seedAssist(page, {
+    done: 0, load: 0, reps: 8, rir: 2, sets: [],
+    history: { "sun:1": [
+      { date: "2026-10-25", load: 45, reps: 8, rir: 2, hitTop: true, setsDone: 3, assist: true, exId: "sun-pullups" },
+      { date: "2026-11-01", load: 45, reps: 8, rir: 2, hitTop: true, setsDone: 3, assist: true, exId: "sun-pullups" }
+    ] }
+  });
+
+  /* qualified=2 branch: base ("Last …: -45 …") + try number both suffixed */
+  await expect(page.locator("#suggestText")).toContainText("hit top twice");
+  expect(await page.locator("#suggestText .sr-only").count(), "base + try suffixes").toBe(2);
+  /* visible glyphs: strip every sr-only span (clipped text still counts in
+     innerText) — the rendered line must read exactly as pre-fix painted it */
+  const visible = await page.evaluate(() => {
+    const el = document.getElementById("suggestText");
+    const walk = (n) => n.nodeType === 3 ? n.textContent
+      : (n.classList && n.classList.contains("sr-only")) ? "" : Array.from(n.childNodes).map(walk).join("");
+    return Array.from(el.childNodes).map(walk).join("");
+  });
+  expect(visible, "visible glyphs byte-identical").toBe("Last Nov 1: -45 × 8 @2 RIR (hit top twice) → try -42.5");
+
+  /* visible glyphs byte-identical; textContent gains the two sr-only
+     suffixes verbatim ("-45"→"-45 lb help", "-42.5"→"-42.5 lb help") */
+  await expect(page.locator("#suggestText")).toHaveText("Last Nov 1: -45 lb help × 8 @2 RIR (hit top twice) → try -42.5 lb help");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
+test("assisted rest-prep load carries sr-only help suffix; non-assist surfaces stay bare (ND-2)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.setViewportSize({ width: 390, height: 667 });
+  await page.clock.install({ time: new Date("2026-11-08T10:00:00") });
+  await page.goto(url);
+  await page.evaluate(() => {
+    localStorage.clear();
+    const state = {};
+    state["sun:0"] = { done: 2, load: 180, reps: 10, rir: 2, sets: [] };
+    state["sun:1"] = { done: 0, load: 45, reps: 8, rir: 2, sets: [] };
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: "sun", idx: 0, bodyweight: 75, state, liftHistory: {}, sessionLog: [],
+      active: { id: "ses_nd2", date: "", day: "sun", startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" }
+    }));
+  });
+  await page.reload();
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click();
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+
+  /* Group B.6: sr-only " lb help" after the visible "-45" */
+  await expect(page.locator("#restPrepLoad .sr-only")).toHaveCount(1);
+  expect(await page.locator("#restPrepLoad .sr-only").textContent()).toBe(" lb help");
+  /* textContent carries the sr-only suffix ("-45 lb help"); the visible
+     glyphs (text minus the clipped span) still read exactly "-45" */
+  await expect(page.locator("#restPrepLoad")).toHaveText("-45 lb help");
+  const restVisible = await page.evaluate(() => {
+    const el = document.getElementById("restPrepLoad");
+    const sr = el.querySelector(".sr-only");
+    return Array.from(el.childNodes).filter((n) => n !== sr).map((n) => n.textContent).join("");
+  });
+  expect(restVisible, "visible glyphs unchanged: bare -45").toBe("-45");
+
+  /* Group A.2 non-assist inverse: the load mid of a plain lift keeps NO
+     aria-label and its name stays its visible text (v353 pattern). skipRest
+     lands on sun:1 (the pull-up just prepped) — back out, open sun:0 */
+  await page.locator("#skipRest").click();
+  await page.locator("#backBtn").click();
+  await page.locator(".liftrow").first().click();
+  await expect(page.locator("#loadVal")).toHaveText("180");
+  expect(await page.locator("#loadVal").locator("..").getAttribute("aria-label"), "non-assist mid: no label invented").toBeNull();
+  await expect(page.locator("#loadVal").locator("..")).toHaveAccessibleName(/180/);
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+

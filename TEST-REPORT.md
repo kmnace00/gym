@@ -1,4 +1,70 @@
-# TEST-REPORT — Cell U (gym UI/UX loop, ND-1)
+# TEST-REPORT — Cell V (gym UI/UX loop, ND-2)
+
+## v408 — assisted loads read as help to screen readers, not bare negatives
+
+- **Baseline (v407, HEAD f73641f):** 385 unit / typecheck clean / 459 e2e; precache **10 B headroom** (337,910 B under the 337,920 B ceiling; `node tools/check-sw-cache.js` OK, digest `fdbcfaf4a3389263`).
+- **Defect:** `assistLabel` (`app.js:584`) renders `"-45"`/`"BW"` and `assistWord` (`:585`) `"help 45 lb"`/`"bodyweight"`. The visual negative convention (N26) is deliberate and unchanged; the accessible layer never expanded it — SRs heard "minus 45" on six surfaces. Group A (focusable/role=button, no aria alternative): set-log rows (`role="button"`, name = content only), the load mid, the direct-edit input. Group B (static text): Prev line, Suggest line, rest-prep load. Group C already correct, untouched: `#exPres`, day rows, up-next/restNext, PR hint.
+
+### Suffix scheme (one, everywhere)
+
+- assist number > 0 → sr-only `" lb help"` after the number (spelled by `assistSr(load)`, `app.js:591`).
+- 0 help → sr-only `" bodyweight"` (mirrors `assistWord`'s 0-branch).
+- Visible glyphs byte-identical on every Group B surface (asserted in tests by stripping `.sr-only` spans — Chrome's `innerText` includes clipped text, so visible-glyph checks walk child nodes instead).
+
+### Group A — aria-labels (must contain the visible text, v393)
+
+1. **Set-log rows:** assist rows only (non-assist rows keep name = content, zero blast radius). Render: `aria-label="-45 × 6, help 45 lb, at 2 RIR"`; live patch in `updateLiftReadouts` keeps it in step while editing (stepper clicks previously left it stale). Attribute built with `esc(...).replace(/"/g, "&quot;")` — `esc()` escapes `&<>` only, and a bare `"` terminated the attribute in the first failing run (`Received: "\"-45"` with junk attributes `×="" 2="" 6,…`).
+2. **Load mid:** both render painters (`updateLiftReadouts`, `renderLift`) replaced by one writer, `loadMid(e, s, wl)` — grep-verified the only `#loadVal` writer (typed edits + Apply funnel through `commit(); render()`; step held updates through `updateLiftReadouts`; rest-prep steppers never touch it). Assist (non-swapped): `"Load (lb) -45, help 45 lb"` / `"Load (lb) 0, bodyweight"` — contains the visible `Load (lb)` + `-45`. Every other row **removes** the attribute (the v353 "visible text is the name" pattern at `:1403`).
+3. **Direct-edit input:** implemented **with zero plumbing** — `editValue` already branches on `valueEl.id` (v396); the assist state reads `ex()/curSt()` in scope there. Assisted non-swapped → `"Enter load (lb) — amount of help"`; otherwise v396 strings unchanged (the v396 a11y pin still passes on a plain lift).
+
+### Group B — sr-only suffixes (esc'd innerHTML)
+
+4. **Prev** (`renderPrev`): both branches converted `textContent → innerHTML`; the swap branch deliberately **stays `textContent`** (it interpolates `newest.swap`, a user-imported string — no assist semantics there, and the e2e swap pins at `alts.spec.js:302` / `features.spec.js:887` are DOM-text-exact anyway).
+5. **Suggest** (`renderSuggest`): `loadNumSr()` = `esc(loadNum(...))` + suffix, on deload base + "try", stall reset, qualified-2 "try", and both "keep" branches (the last two converted `textContent → innerHTML`).
+6. **Rest-prep** (`renderRestPrep`): assist rows paint `esc(prepLoad)` + suffix (`prepLoad === "BW"` → `" bodyweight"`); non-assist unchanged `textContent`.
+
+### Escaping audit (perconverted site)
+
+- **Provably-number/fixed values:** `loadLabel` output (sanitize-bounded number, or fixed glyph `BW`/`light`/`—`), `loadNum` output (same sources), `st.reps`, `su.last.reps/rir`, `newest.reps/setsDone`, `dl/stall.load/su.suggest` (program/store-derived numbers) — store.js clamps + rounds every one at the v406 boundary; in-app writers round too.
+- **`fmtDate` output:** regex `^(\d{4})-(\d{2})-(\d{2})$` → static month word + integer day; `DAY_LABEL` is static program text. `esc()`'d anyway.
+- **`prepLoad`:** built in `prep()` from `assistLabel/swLoadText/loadText` over bounded numbers; `esc()`'d, and the only markup is our own `.sr-only` span.
+- **No user-controlled string** (lift names, swap alts) reaches any converted site — lift names never interpolate into Prev/Suggest at all. The one user-string site (Prev-swap `newest.swap`) was left on `textContent`. `program.js` untouched — `esc` was already exported (`program.js:184`).
+
+### Failing-first evidence (pre-fix, HEAD f73641f labels)
+
+New tests in `e2e/a11y.spec.js` (3), all failed on the defect itself (`npx playwright test e2e/a11y.spec.js -g "ND-2"`):
+
+```
+1) assisted set-log rows and load mid announce help, not bare negatives (ND-2)
+    Error: expect(locator).toHaveAccessibleName(/help 45 lb/) failed
+    Received string:  "1 -45 × 6 @2 RIR"
+
+2) assisted suggest line carries sr-only help suffixes (ND-2)
+    Error: base + try suffixes
+    Expected: 2
+    Received: 0
+
+3) assisted rest-prep load carries…
+    Error: expect(locator).toHaveCount(1) failed — locator('#restPrepLoad .sr-only')
+    Expected: 1
+    Received: 0
+```
+
+Findings during the loop (each fixed in-test or in-code, all recorded): `esc()` does not escape `"` — the first render attempt spilled the label into junk attributes (`aria-label=""-45"`, then `×="" 2="" 6,…`); `.replace(/"/g, "&quot;")` added. Chrome's `innerText` **includes** clipped `.sr-only` text — `not.toContainText("-45 lb")` style assertions can't prove visible-glyph identity, so the committed tests strip `.sr-only` spans by walking child nodes. The hold-repeater (400 ms + 70 ms ticks) makes stepper landing counts fluid under Playwright clicks — the live-patch assertion is relational (the row name must track whatever `#loadVal` shows) rather than an exact −45 landing, which is the honest contract. An early seed shape landed on the "keep" branch (not "hit top twice") — replaced with `sunday.spec.js:136`'s proven reps-8 shape. Also found: `sunday.spec.js:99`'s pin must flip (below).
+
+### Existing-pin update
+
+- `e2e/sunday.spec.js:99-101` (the v172 rest-prep pin): `toHaveText("-45")` → textContent exactly `"-45 lb help"` + visible-glyph check (children minus `.sr-only` === `"-45"`) + `.sr-only` text `" lb help"`. Reason: the sr-only suffix legitimately rides in `textContent`; the v172 guarantee — the *visible* card reads bare `-45`, never `-45 lb` — is preserved and now asserted exactly. No other existing pin broke (full-suite run below).
+
+### Gate after fix
+
+- `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **385 unit pass / 0 fail**. (One JSDoc cast added for `el.parentNode` — typecheck clean.)
+- `npm run typecheck`: clean (exit 0). `program.js` untouched.
+- Targeted: `e2e/a11y.spec.js e2e/sunday.spec.js e2e/rest.spec.js e2e/alts.spec.js e2e/deload.spec.js e2e/deloadfollow.spec.js e2e/phase2.spec.js` — **111 passed**.
+- Full: `npm run e2e` — **462 passed / 0 failed** (459 baseline + 3 new ND-2 tests; 31.6 s).
+- `node tools/check-sw-cache.js`: OK — 14 assets, digest `392492ab3780780a`. `gym-v408`. Precache 337,910 → **336,808 B, headroom 10 → 1,112 B** (funded by condensing ~20 historical app.js comments — rules unchanged where they live, reasoning in their BACKLOG entries — plus one-liner trimming of this change's own comments; ceiling untouched).
+
+commit: PENDING-LEAD
 
 ## v407 — a PR on a partials-flagged finish appends after the partials cue instead of vanishing
 

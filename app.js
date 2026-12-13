@@ -102,9 +102,7 @@
   function rampText(ramp) {
     return (ramp.kind === "full" ? "Ramp: " : ramp.kind === "feeler" ? "Feeler: " : "Warm-up: ") + ramp.steps.map(function (s2) { return s2.load + "×" + s2.reps; }).join(" · ");
   }
-  /* B6-10: the one progression-read filter — excludes swaps (B6-06),
-     deload sessions (B6-09) and partials (v386); volume/completion reads
-     deliberately skip it. */
+  /* B6-10: progression-read filter (excl. swaps, deloads, partials). */
   function progressionEntry(e) { return countsForProgression(e) && !e.deload && !Stats.isPartialEntry(e); }
 
   /* bodyweight-aware metric: total system weight (dip plate always up). */
@@ -145,8 +143,7 @@
 
   /* immediate saves; steppers coalesce writes during press-and-hold */
   var saveTimer = null, saveDirty = false, saveFailed = false, dataWarn = null, saveBarMsg = "";
-  /* v389: two-tab freshness — `lastSavedAt` is OUR stamp (updated only on a
-     successful persist); storage newer than it means another page wrote. */
+  /* v389: lastSavedAt = our stamp; storage newer = another page wrote. */
   var lastSavedAt = 0, staleSaved = false;
   function adoptStoredStamp() { lastSavedAt = Gym.storedSavedAt() || 0; }
   /* true when storage carries a newer write than ours (refuse the write) */
@@ -160,8 +157,7 @@
       saveBarAction.hidden = true; saveBarDownload.hidden = true;
       return;
     }
-    /* a live write failure outranks load warnings; salvage counts are folded
-       into its copy (B5-11). A refused stale write (v389) sits below it. */
+    /* write failure outranks warnings (B5-11); stale refuse (v389) below */
     if (saveFailed || dataWarn === "save") {
       var le = dataWarn === "salvaged" ? (Gym.lastLoadError() || {}) : null;
       saveBar.hidden = false;
@@ -265,7 +261,7 @@
   var editSet = -1, editBackup = null, editSetOrig = null;
   var swapOpen = false; // N14
 
-  /* ── theme ─────────────────────────────────────────────────────────────── */
+  /* -- theme -- */
   function applyTheme(t) {
     document.documentElement.setAttribute("data-theme", t);
     document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute("content", t === "light" ? "#f7f7f8" : "#121417"); });
@@ -284,7 +280,7 @@
     applyTheme(t);
   };
 
-  /* ── visibility: only one view (and the right chrome) shows at a time ──── */
+  /* -- visibility: only one view (and the right chrome) shows at a time -- */
   function applyVisibility() {
     var resting = appEl.classList.contains("resting");
     var peek = appEl.classList.contains("show-details");
@@ -296,7 +292,7 @@
     header.style.display = (resting && !peek) ? "none" : "flex";
   }
 
-  /* ── render ────────────────────────────────────────────────────────────── */
+  /* -- render -- */
   function setNavDisabled() {
     var first = idx === 0, last = idx === DAYS[cur].ex.length - 1;
     document.getElementById("prevLift").disabled = first;
@@ -377,12 +373,8 @@
     }
   }
 
-  /* v403: beforeprint fires synchronously before the sheet renders; the
-     print CSS resurrects #dayView, whose DOM render() never touches while
-     a lift or Progress is open (render dispatches to the current view
-     only), so a boot-painted sheet would lie about sets logged since.
-     Refresh the day here — renderDay rebuilds only #dayView internals,
-     which hold no focus outside day view, so the open view is undisturbed. */
+  /* v403: the print CSS resurrects #dayView, which render() leaves stale
+     in lift/Progress view — refresh it synchronously before paint. */
   window.addEventListener("beforeprint", function () { renderDay(); });
 
   function renderDay() {
@@ -495,20 +487,24 @@
     }
     if (newest && (newest.deload || Stats.isPartialEntry(newest))) {
       var de = ex(), dtxt;
-      if (newest.sets && newest.sets.length) dtxt = newest.sets.map(function (st) { return loadLabel(st.load, de) + "×" + st.reps; }).join(" · ");
-      else dtxt = loadLabel(newest.load, de) + "×" + newest.reps + " × " + (newest.setsDone || 1) + ((newest.setsDone || 1) === 1 ? " set" : " sets");
-      el.textContent = "Prev (" + (newest.deload ? "deload" : "partial") + "): " + dtxt;
+      /* ND-2: esc'd innerHTML — every value here is a sanitize-bounded number
+         or a fixed glyph/word; no user string rides (audit in BACKLOG). */
+      var prevLoad = function (l) { return esc(loadLabel(l, de)) + (de.assist ? assistSr(l) : ""); };
+      if (newest.sets && newest.sets.length) dtxt = newest.sets.map(function (st) { return prevLoad(st.load) + "×" + esc(st.reps); }).join(" · ");
+      else dtxt = prevLoad(newest.load) + "×" + esc(newest.reps) + " × " + esc(newest.setsDone || 1) + ((newest.setsDone || 1) === 1 ? " set" : " sets");
+      el.innerHTML = "Prev (" + (newest.deload ? "deload" : "partial") + "): " + dtxt;
       el.hidden = false;
       return;
     }
     if (!su || !su.last) { el.hidden = true; return; }
     var e = ex(), txt;
+    var prevLoad2 = function (l) { return esc(loadLabel(l, e)) + (e.assist ? assistSr(l) : ""); };
     if (su.last.sets && su.last.sets.length) {
-      txt = su.last.sets.map(function (st) { return loadLabel(st.load, e) + "×" + st.reps; }).join(" · ");
+      txt = su.last.sets.map(function (st) { return prevLoad2(st.load) + "×" + esc(st.reps); }).join(" · ");
     } else {
-      txt = loadLabel(su.last.load, e) + "×" + su.last.reps + " × " + (su.last.setsDone || 1) + ((su.last.setsDone || 1) === 1 ? " set" : " sets");
+      txt = prevLoad2(su.last.load) + "×" + esc(su.last.reps) + " × " + esc(su.last.setsDone || 1) + ((su.last.setsDone || 1) === 1 ? " set" : " sets");
     }
-    el.textContent = "Prev: " + txt;
+    el.innerHTML = "Prev: " + txt;
     el.hidden = false;
   }
   function renderSuggest() {
@@ -527,9 +523,10 @@
       var dp = planFor(ex(), pri);
       if (dp && typeof dp.load === "number" && (dp.load > 0 || ex().assist)) {
         var dl = deloadLoad(ex(), dp.load);
+        /* ND-2: fmtDate is regex-derived, the rest sanitize-bounded numbers */
         var dwhen = fmtDate(su.last.date) || DAY_LABEL[cur] || "";
-        var dbase = "Last " + dwhen + ": " + esc(loadNum(su.last.load, ex())) + " × " + esc(su.last.reps) + " @" + esc(su.last.rir) + " RIR";
-        txt.innerHTML = "Deload week → " + dbase + " · try <b>" + esc(loadNum(dl, ex())) + "</b>";
+        var dbase = "Last " + esc(dwhen) + ": " + loadNumSr(su.last.load, ex()) + " × " + esc(su.last.reps) + " @" + esc(su.last.rir) + " RIR";
+        txt.innerHTML = "Deload week → " + dbase + " · try <b>" + loadNumSr(dl, ex()) + "</b>";
         applyBtn.hidden = false;
         applyBtn.setAttribute("data-load", String(dl));
         line.hidden = false;
@@ -537,22 +534,22 @@
       }
     }
     var when = fmtDate(su.last.date) || DAY_LABEL[cur] || "";
-    var base = "Last " + when + ": " + esc(loadNum(su.last.load, ex())) + " × " + esc(su.last.reps) + " @" + esc(su.last.rir) + " RIR";
+    var base = "Last " + esc(when) + ": " + loadNumSr(su.last.load, ex()) + " × " + esc(su.last.reps) + " @" + esc(su.last.rir) + " RIR";
     if (stall) {
       /* a plateau — double progression can't help, so recommend the stall reset */
-      txt.innerHTML = base + " · 3 sessions stalled → reset to <b>" + esc(loadNum(stall.load, ex())) + "</b>";
+      txt.innerHTML = base + " · 3 sessions stalled → reset to <b>" + loadNumSr(stall.load, ex()) + "</b>";
       applyBtn.hidden = false;
       applyBtn.setAttribute("data-load", String(stall.load));
     } else if (su.qualified === 2 && su.suggest !== su.last.load) {
-      txt.innerHTML = base + " (hit top twice) → try <b>" + esc(loadNum(su.suggest, ex())) + "</b>";
+      txt.innerHTML = base + " (hit top twice) → try <b>" + loadNumSr(su.suggest, ex()) + "</b>";
       applyBtn.hidden = false;
       applyBtn.setAttribute("data-load", String(su.suggest));
     } else if (su.qualified === 1 && qualifies(ex(), last)) {
       /* latest session cleared the bar, but it takes two in a row */
-      txt.textContent = base + " → keep " + loadNum(su.last.load, ex()) + " · one more top session to go up";
+      txt.innerHTML = base + " → keep " + loadNumSr(su.last.load, ex()) + " · one more top session to go up";
       applyBtn.hidden = true;
     } else {
-      txt.textContent = base + " → keep " + loadNum(su.last.load, ex());
+      txt.innerHTML = base + " → keep " + loadNumSr(su.last.load, ex());
       applyBtn.hidden = true;
     }
     line.hidden = false;
@@ -583,6 +580,21 @@
   /* N15/N26: assisted number is HELP, shown negative ("-45"); 0 = BW. */
   function assistLabel(load) { return load > 0 ? "-" + load : "BW"; }
   function assistWord(load) { return load > 0 ? "help " + load + " lb" : "bodyweight"; }
+  /* ND-2: sr-only suffix after an assist number (>0: " lb help", 0: " bodyweight") */
+  function assistSr(load) { return '<span class="sr-only">' + (load > 0 ? " lb help" : " bodyweight") + "</span>"; }
+  function loadNumSr(load, e) { return esc(loadNum(load, e)) + (e && e.assist ? assistSr(load) : ""); }
+  /* ND-2: the ONLY #loadVal writer (2 render painters; steppers/typed/apply
+     funnel through render). Assist mids get a label holding the visible text
+     (v393); all others REMOVE it — visible text is the name. */
+  function loadMid(e, s, wl) {
+    var el = document.getElementById("loadVal");
+    el.textContent = s.swapAlt ? swLoadLabel(wl)
+      : e.assist ? (s.load > 0 ? "-" + s.load : "0")
+      : ((e.load === null && s.load === 0) ? "—" : s.load);
+    var mid = /** @type {HTMLElement} */ (el.parentNode);
+    if (!s.swapAlt && e.assist) mid.setAttribute("aria-label", "Load (lb) " + el.textContent + ", " + assistWord(s.load));
+    else mid.removeAttribute("aria-label");
+  }
   /* bare number for prose: assisted = negative help; others unchanged */
   function loadNum(load, e) { return e && e.assist ? assistLabel(load) : String(load); }
   function loadLabel(load, e) {
@@ -598,8 +610,7 @@
   }
   /* B6-07: swapped load is the alternate's plain added weight (BACKLOG). */
   function workingLoad(s) { return s.swapAlt ? (typeof s.swapLoad === "number" ? s.swapLoad : 0) : s.load; }
-  /* swapped sets use the alternate's real external weight (bw:false,
-     assist:false), never bodyweight-minus-help; bankLift/showSummary share this rule. */
+  /* swapped sets: real external weight (bw:false, assist:false). */
   function liftValuation(e, s) {
     return (s && s.swapAlt) ? { bw: false, assist: false } : { bw: !!e.bw, assist: !!e.assist };
   }
@@ -622,7 +633,11 @@
       var cls = "setrow" + (done ? " done" : (i === s.done ? " now" : ""))
         + (i === editSet ? " editing" : "");
       var mark = done ? "✓" : (i === s.done ? "●" : "");
-      html += '<div class="' + cls + '"' + (done ? ' data-set="' + i + '" role="button" tabindex="0"' : "") + '>'
+      /* ND-2: assist rows only — "-45 × 6, help 45 lb, at 2 RIR" (bounds are
+         numbers; esc + &quot;). Non-assist: no label, name = text. */
+      var rowLabel = done && !s.swapAlt && e.assist
+        ? ' aria-label="' + esc(assistLabel(rec.load) + " × " + rec.reps + ", " + assistWord(rec.load) + ", at " + rec.rir + " RIR").replace(/"/g, "&quot;") + '"' : "";
+      html += '<div class="' + cls + '"' + (done ? ' data-set="' + i + '" role="button" tabindex="0"' + rowLabel : "") + '>'
         + '<span class="sn">' + (i + 1) + '</span>'
         + '<span class="sr">' + (s.swapAlt ? swLoadLabel(rec.load) : loadLabel(rec.load, e)) + " × " + rec.reps + '</span>'
         + '<span class="srir">@' + rec.rir + ' RIR</span>'
@@ -640,10 +655,7 @@
   function updateLiftReadouts() {
     var e = ex(), s = curSt();
     var wl = workingLoad(s);
-    document.getElementById("loadVal").textContent = s.swapAlt
-      ? swLoadLabel(wl)
-      : e.assist ? (s.load > 0 ? "-" + s.load : "0")
-        : ((e.load === null && s.load === 0) ? "—" : s.load);
+    loadMid(e, s, wl);
     document.getElementById("repVal").textContent = s.reps;
     var rirTxt = lastRirTxt(e, s);
     var effRest = restDuration(e.rest, s.rir);
@@ -661,6 +673,8 @@
     if (row) {
       row.querySelector(".sr").textContent = (s.swapAlt ? swLoadLabel(wl) : loadLabel(s.load, e)) + " × " + s.reps;
       row.querySelector(".srir").textContent = "@" + s.rir + " RIR";
+      /* ND-2: theediting row's name tracks its visible text */
+      if (!s.swapAlt && e.assist) row.setAttribute("aria-label", assistLabel(s.load) + " × " + s.reps + ", " + assistWord(s.load) + ", at " + s.rir + " RIR");
     }
     paintRamp(e, s, wl, !!s.swapAlt);
   }
@@ -775,10 +789,7 @@
     var complete = s.done >= effSets(e);
     renderSetLog(e, s);
 
-    document.getElementById("loadVal").textContent = sw
-      ? swLoadLabel(wl)
-      : e.assist ? (s.load > 0 ? "-" + s.load : "0")
-        : ((e.load === null && s.load === 0) ? "—" : s.load);
+    loadMid(e, s, wl);
     document.getElementById("repVal").textContent = s.reps;
     rirRow.querySelectorAll(".rir").forEach(function (b) {
       var on = s.rir === parseInt(b.getAttribute("data-rir"), 10);
@@ -822,7 +833,7 @@
     renderSuggest();
     renderSpark();
   }
-  /* ── progress view ─────────────────────────────────────────────────────── */
+  /* -- progress view -- */
   function renderProgress() {
     var todayKey = Gym.dateKey();
     var snap = Stats.progressSnapshot(payload, DAYS, progressMetric, todayKey, DAY_LIFTS, DAY_KEYS);
@@ -1099,7 +1110,14 @@
     }
     restPrepIdx = v.prepIdx;
     document.getElementById("restPrepName").textContent = v.prepName;
-    document.getElementById("restPrepLoad").textContent = v.prepLoad;
+    /* ND-2 (B.6): assist rows paint "-45"+sr " lb help" (BW → " bodyweight").
+       prepLoad is bounded numbers only — esc'd innerHTML, own span only. */
+    (function () {
+      var pl = document.getElementById("restPrepLoad");
+      var pv = v.prepIdx >= 0 ? st(cur, v.prepIdx) : null, pe = v.prepIdx >= 0 ? DAYS[cur].ex[v.prepIdx] : null;
+      if (pv && pe && !pv.swapAlt && pe.assist) pl.innerHTML = esc(v.prepLoad) + assistSr(v.prepLoad === "BW" ? 0 : workingLoad(pv));
+      else pl.textContent = v.prepLoad;
+    })();
     document.getElementById("restPrepReps").textContent = v.prepReps;
     var rampEl = document.getElementById("restPrepRamp");
     if (rampEl) {
@@ -1152,7 +1170,7 @@
   undoBtn.onclick = undoSet;
   undoSetBtn.onclick = undoSet;
 
-  /* ── session timer — derived from the persisted active session clock ───── */
+  /* -- session timer — derived from the persisted active session clock -- */
   var sInt = null;
   function sessionSecs() { return Gym.sessionElapsedSec(payload); }
   function tickSession() {
@@ -1208,7 +1226,7 @@
     startSessionTimer();
   };
 
-  /* ── wake lock — best effort, silent if unavailable ────────────────────── */
+  /* -- wake lock — best effort, silent if unavailable -- */
   var wakeLock = null;
   function keepAwake() {
     if (!("wakeLock" in navigator)) return;
@@ -1264,7 +1282,7 @@
     })(ri);
   }
 
-  /* ── steppers — tap once, press-and-hold repeats ───────────────────────── */
+  /* -- steppers — tap once, press-and-hold repeats -- */
   /** Write the working load/reps/RIR into the set currently being edited. */
   function applySetEdit() {
     var s = curSt(), e = ex();
@@ -1312,9 +1330,7 @@
     var s = st(cur, tIdx), e = DAYS[cur].ex[tIdx];
     /* the working load field follows the swap mode (B6-07) */
     var wl = workingLoad(s);
-    /* N26: an assisted lift's number is displayed as negative help, so ▲ adds
-       strength (LESS help) and ▼ adds help — the visible number always moves
-       toward "harder" when it rises. */
+    /* N26: assisted shows negative help, so ▲ = LESS help (harder). */
     var dir = (!s.swapAlt && e.assist) ? -d : d;
     setWorkingLoad(s, clampLoad(Math.round((wl + dir * e.step) * 100) / 100));
     if (editSet >= 0) applySetEdit();
@@ -1368,7 +1384,9 @@
     var mid = valueEl.parentNode, prev = document.activeElement;
     var inp = document.createElement("input");
     inp.type = "number"; inp.inputMode = "decimal"; inp.step = String(step);
-    inp.className = "vin"; inp.value = String(current); inp.setAttribute("aria-label", valueEl.id === "loadVal" ? "Enter load (lb)" : "Enter reps");
+    /* ND-2 (A.3): assisted non-swapped field shows negative help — name it */
+    var assistHint = valueEl.id === "loadVal" && !curSt().swapAlt && ex().assist;
+    inp.className = "vin"; inp.value = String(current); inp.setAttribute("aria-label", assistHint ? "Enter load (lb) — amount of help" : valueEl.id === "loadVal" ? "Enter load (lb)" : "Enter reps");
     valueEl.style.display = "none"; mid.appendChild(inp); inp.focus(); inp.select();
     function finish(commit, fromBlur) {
       if (!editingValue) return;
@@ -1388,9 +1406,7 @@
     /* the field prefills the same signed number it displays ("-45" of help) */
     var shown = (!s.swapAlt && cur_ex.assist && wl > 0) ? -wl : wl;
     editValue(document.getElementById("loadVal"), shown, cur_ex.step, function (v) {
-      /* N26: on an assisted lift the field shows negative help ("-45"); typing
-         either -45 or 45 means 45 lb of help, and the stored value stays the
-         positive help number every rule in program.js expects. */
+      /* N26: −45 or 45 typed on assist = 45 help (stored positive). */
       var typed = (!s.swapAlt && cur_ex.assist) ? Math.abs(v) : v;
       setWorkingLoad(s, clampLoad(Gym.round2(typed))); if (editSet >= 0) applySetEdit(); commit(); render(); renderRestPrep(restCtl.view()); syncRestNext();
     });
@@ -1437,7 +1453,7 @@
     return t;
   }
 
-  /* ── set done ──────────────────────────────────────────────────────────── */
+  /* -- set done -- */
   document.getElementById("doneBtn").onclick = function () {
     var e = ex(), s = curSt();
     /* Day-switch guard (v159): active session is date-dated; another day mis-dates. */
@@ -1621,7 +1637,7 @@
     commit(); render(); syncRestNext();
   };
 
-  /* ── finish workout + one-screen summary ───────────────────────────────── */
+  /* -- finish workout + one-screen summary -- */
   function nextTrainingGap() {
     var order = DAY_KEYS, orderDow = { fri: 5, sat: 6, sun: 0, mon: 1 };
     var now = new Date(), dow = now.getDay(), t = Gym.actualDay(splitMode());
@@ -1647,9 +1663,7 @@
       vol += Stats.entryVolume({ sets: s.sets || [], load: s.load, reps: s.reps, setsDone: s.done || 0, bw: val.bw, assist: val.assist }, payload.bodyweight);
     }
     vol = Math.round(vol);
-    /* session date, not wall clock: a pre-midnight workout banks on its start day (B3-11);
-       v405: signed PRs must carry this session's sid (finalize keeps active.id === entry.id);
-       unsigned legacy bests keep the date fallback. */
+    /* session date, not wall clock (B3-11); v405 sid rule — see finishSid. */
     var sessionDay = Gym.sessionDate(payload);
     var finishSid = entry ? entry.id : (payload.active && payload.active.id);
     var prs = Stats.personalRecords(payload, DAYS, progressMetric).filter(function (p) { return p.sid ? p.sid === finishSid : p.date === sessionDay; }).length;
@@ -1688,8 +1702,7 @@
     if (payload.active && payload.active.day !== cur) { cur = payload.active.day; idx = 0; }
     timerIdle("", "Workout complete — nice work."); // a live rest must not outlive the workout
     if (sInt) pauseSession();
-    /* a partial workout still performed its sets: bank every lift with sets
-       (v386: through the shared session banker, so finish and roll agree) */
+    /* a partial finish banks every lift with sets (v386 shared banker) */
     Gym.bankSessionLifts(payload, DAYS, bankDeps());
     var entry = Gym.finalizeSession(payload);
     commit();
@@ -2103,7 +2116,7 @@
     ev.target.value = "";
   });
 
-  /* ── rest-complete notifications (opt-in, best effort) ─────────────────── */
+  /* -- rest-complete notifications (opt-in, best effort) -- */
   var NOTIFY_KEY = "gym-notify";
   function notifyOn() { try { return localStorage.getItem(NOTIFY_KEY) === "1"; } catch (e) { return false; } }
   function notifyAllowed() { return "Notification" in window && !!window.Notification && window.Notification.permission === "granted"; }
@@ -2166,9 +2179,7 @@
     try { scheduleNotifyClose(new Notification(title, opts)); } catch (e) {}
   }
 
-  /* ── Web Push (P2): away rest banners ride a Cloudflare Worker (see
-     worker/README.md). PUSH_API empty = dormant; iOS needs the Home Screen
-     install + a toggle tap for permission. */
+  /* -- Web Push (P2): away banners via worker (worker/README.md) -- */
   var PUSH_API = "https://gym-push.kmnace00.workers.dev";
   var PUSH_VAPID = "BGcLQOgsyVbUdYDML85oLfRD4RP9JbIPKbfSmMULCOoao4hh1pWHjplpp0SQiYAueoOagoyNLX3LlpRN1LE4NqM";
   /* gym-push-api/vapid localStorage overrides serve `wrangler dev` only —
@@ -2179,8 +2190,7 @@
       PUSH_VAPID = localStorage.getItem("gym-push-vapid") || PUSH_VAPID;
     } catch (e) {}
   }
-  var PUSH_GO_DELAY = 4000; /* GO push fires this long after the in-app GO so a
-                               live page's cancel (restctl go()) wins the race */
+  var PUSH_GO_DELAY = 4000; /* GO push delay so the in-app cancel wins (restctl) */
   var pushRec = null, pushIntent = null, pushChain = null;
   function pushReady() { return !!(PUSH_API && PUSH_VAPID && pushRec && pushRec.id); }
   function loadPushRec() { try { pushRec = JSON.parse(localStorage.getItem("gym-push") || "null"); } catch (e) { pushRec = null; } }
@@ -2216,8 +2226,7 @@
         /* 404 = Worker dropped our sub (410 upstream) — stop pretending it works */
         if (r.status === 404) {
           clearPushRec();
-          /* silent when the user just switched off (its own cancel 404s) —
-             only interrupt if pushes were supposed to still be armed     */
+          /* silent when user just switched off (own cancel 404s) */
           if (notifyOn()) { try { localStorage.setItem(NOTIFY_KEY, "0"); } catch (e) {} renderNotify(); if (!document.hidden) setMsg("Away pushes ended — tap the notifications toggle to re-arm"); }
           return undefined;
         }
@@ -2235,8 +2244,7 @@
   function applyPushEffect(e) {
     if (e.type === "pushSchedule") {
       pushIntent = { goAt: e.goAt, prepAt: e.prepAt || 0, lift: pushLiftLine() };
-      /* visible: only GO armed — the 15 s heads-up joins at visibilitychange,
-         so an on-app rest never banners (v204 guard)                        */
+      /* only GO armed here — heads-up joins at visibilitychange (v204) */
       pushPost("/api/schedule", {
         goAt: e.goAt + PUSH_GO_DELAY,
         prepAt: e.prepAt && document.hidden ? e.prepAt : 0,
@@ -2385,9 +2393,8 @@
   document.getElementById("resetDay").onclick = function () { twoTap(this, "Tap again to reset day", doResetDay); };
   document.getElementById("clearAll").onclick = function () { twoTap(this, "Tap again to erase everything", doClearAll); };
 
-  /* ── bodyweight + snapshot recovery ───────────────────────────────────── */
-  /* N17: persist legal bodyweight values on every input event — a render or
-     dismissed keypad can swallow `change`. Never clobber a focused field. */
+  /* -- bodyweight + snapshot recovery -- */
+  /* N17: persist on input (change can be swallowed); never clobber focus. */
   function saveBw(raw) {
     var v = parseFloat(raw);
     if (!(isFinite(v) && v >= 66 && v <= 700)) return false;
@@ -2508,9 +2515,7 @@
     downloadText(Gym.quarantineRaw() || "", "gym-quarantine-" + Gym.dateKey() + ".json", "application/json");
   };
 
-  /* v389: reload the payload from storage in place (the boot sequence minus
-     one-shot wiring). The explicit Reload action is user consent; the
-     storage-event path calls it only when the page is provably clean. */
+  /* v389: reload payload in place (boot minus wiring); consent or clean. */
   function reloadFromStorage() {
     resetEdit(); planMsg = ""; timerIdle("", "");
     var loaded = Gym.load();
@@ -2528,14 +2533,12 @@
     lastSavedAt = payload.savedAt || 0; staleSaved = false;
     clearUndo();
     render(); syncClock();
-    /* v392: render rebuilt the tabs/list, so focus (tab, row, or the hidden
-       Reload button) is gone — land on the reloaded day's tab (v215 pattern). */
+    /* v392: render rebuilt tabs/list — focus is gone; land on the day tab. */
     var dt = document.querySelector('.daytab[data-day="' + cur + '"]');
     if (dt) dt.focus();
     if (!dataWarn) { saveBarMsg = "Updated in another tab ✓"; syncSaveBar(); }
   }
-  /* storage events fire only in OTHER documents — a clean page adopts fresh
-     data; a busy page does nothing here and refuses honestly at write time. */
+  /* storage events fire only cross-document: clean pages adopt, busy refuse. */
   window.addEventListener("storage", function (ev) {
     if (!ev || ev.key !== Gym.STORE) return;
     var incoming = Gym.savedAtOf(ev.newValue || "");
@@ -2543,15 +2546,13 @@
     if (!saveDirty && !saveTimer && !editingValue && restCtl.view().phase === "idle" && editSet < 0 && modal.hidden && summary.hidden) reloadFromStorage(); /* v397 */
   });
 
-  /* ── boot ──────────────────────────────────────────────────────────────── */
-  /* Home-Screen iOS under-reports viewport height (a strip of body shows);
-     pin the shell to window.innerHeight, kept in step with rotation/URL bar. */
+  /* -- boot -- */
+  /* Home-Screen iOS under-reports height; pin shell to innerHeight. */
   function syncViewportHeight() {
     var h = window.innerHeight;
     var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
       /** @type {any} */ (window.navigator).standalone === true;
-    /* Standalone paints to the screen edge (852px on a 15 Pro) but the usable
-       box is innerHeight (793px); reserve the difference at the bottom. safe-area lies. */
+    /* standalone paints full-screen; usable box is innerHeight — the gap. */
     var gap = 0;
     if (standalone && window.screen && window.screen.height > h && window.screen.height - h <= 200) {
       gap = window.screen.height - h;
