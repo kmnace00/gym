@@ -464,7 +464,7 @@ commit: bbeb18a
   - Full: `npm run e2e` — **448 passed / 0 failed** (447 baseline + 1 new; 31.3 s).
   - `node tools/check-sw-cache.js`: OK — 14 assets, digest `fbbd01beee0aac26`. `gym-v400`.
 
-commit: PENDING
+commit: 70f2d1a (Cell AD; TEST-REPORT hash line updated to the committed digest after the last app edit — see BACKLOG for the funding record)
 
 ---
 
@@ -1048,4 +1048,4 @@ e2e/enhancements.spec.js:346 › undo walks down the stack and redoes at the bot
 - `node tools/check-sw-cache.js`: OK — 14 assets, digest `7a5f9a3c34cec3b3`. `gym-v417`. Precache 337,524 B, **396 B headroom** (48 B baseline; ~1,833 B overrun funded by condensing historical comments in `store.js`/`app.js` — rules unchanged where they live, reasoning in their BACKLOG entries; ceiling untouched). `program.js` untouched.
 - Hook updates (shape-only): `e2e/features.spec.js` U69/U70 now read `.undo[0].payload` (the newest push) instead of the single-slot `.payload`; every assertion unchanged.
 
-commit: PENDING
+commit: 70f2d1a (Cell AD; TEST-REPORT hash line updated to the committed digest after the last app edit — see BACKLOG for the funding record)
