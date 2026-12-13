@@ -1,3 +1,22 @@
+# TEST-REPORT — Cell Y (gym UI/UX loop, survey round 9 F3)
+
+## Docs-only — three stale figures corrected (no version bump, no CACHE-HASH change)
+
+- **Baseline (v410, HEAD 51db0a0):** 387 unit / typecheck clean / 463 e2e; precache digest `c5b0179ef28e3ea2` (`node tools/check-sw-cache.js` OK). Docs are not precached assets — this cell touches `GLOSSARY.md`, `RESEARCH.md`, `BACKLOG.md`, `TEST-REPORT.md` only; `version.js` stays `gym-v410`.
+- **Correction 1 — GLOSSARY.md:19-21 (Per-side set):** deleted "cable lateral raise" from the examples. Verified: `grep 'per: "side"' program.js` → exactly two lifts (`fri-bulgarian`, `program.js:27`; `sat-preacher-curl`, `:50`). `fri-machine-lat` (`program.js:38`) carries no `per:"side"` — pinned bilateral at `test/program.test.js:193` (`assert.ok(!lat.per)`) — and "Cable lateral raise" survives only as an alternate name in its `alts`. Definition sentence and the "About *set counting*, not load units" clarification preserved; examples now read "(Bulgarian split squat, preacher curl)".
+- **Correction 2 — GLOSSARY.md:30-34 (Bodyweight lift):** removed "weighted dips and pull-ups" as the plain-bw exemplars. Verified: both real bw lifts are `assist:true` — `fri-weighted-dip` (`program.js:39`, `assist: true`, no `bw`) and `sun-pullups` (`program.js:66`, `bw: true, assist: true`) — and the assist branch wins valuation in both engines: `stats.js:115` (`eff = Math.max(0, bw - load)`, comment "N15: assistance counts as bodyweight minus help") and `program.js:285` (`isAssist ? bw - load : isBw ? bw + load : load`). Plain-bw valuation (`bw + load`) still exists in code (`stats.js:116`, `program.js:275-276` comment) but no current lift takes it (`bw:true` grep → only `sun-pullups`, which is also assist). New wording: "a plain bodyweight lift with added load (a belt/vest; today's program carries none, both bw lifts being assisted — see below)". The "one place Load is not per side" clarification kept (still true for plain bw); the adjacent Assisted-lift entry (`:36-38`) needed no change and now reads consistently with no duplication.
+- **Correction 3 — RESEARCH.md:419 (4-day minutes):** `80/80/90/77` → `90/80/81/77` (Fri–Mon order) and week total `~327` → `~328` min. Verified live: `3day 105/98/100 / 4day 90/80/81/77` (`node -e` on `dayMins`) and pinned at `test/split.test.js:62-65` (fri 90 / sat 80 / sun 81 / mon 77). Root cause (git history): the sequence was correct when written at v346 (`9fb7418`; split test then pinned fri 80 / sun 90). v361 (`a683f03`, Dec 6) moved `sat-rear-delt` Upper B → Upper A and re-pinned fri 90 / sun 81 in the test but never updated the Nov 26 prose. Corrected in place with an inline Dec 13 note ("the Dec 6 crossover move re-pinned these from the v346 figures in the test, not in this prose") — per the v385 in-place-correction house pattern; no dated conclusions rewritten beyond the numbers. **Sweep (every 80-instance dispositioned):** `grep -E '80 min|80/80|90/80|81 min|303|327|105/98'` on RESEARCH.md → only line 419 (fixed). Line 563 "Day minutes verified unchanged (105 / 98 / 100; 4-day 90)" — still true (90 = Friday 4-day), left. Line 147 "~73.5 / 69 / 72 min" — an older dated rest-pass estimate from before the honest clock, historical, left. BACKLOG.md:779 (Nov 15) "Pull-ups are assisted … day totals do not move (Fri 105 / Sat 98 / Sun 100)" — accurate as written, left. DESIGN.md — no matching figures (grep clean).
+- **Not changed (verified, declined):** RESEARCH.md:147 and :563 (above); GLOSSARY.md Tonnage/Load/Assisted entries (no stale claims found); the Nov 26 "Layout" bullet's lift names (dated design record — the Dec 6 move is already annotated in-line there).
+- **Gate after fix (full re-run for the record; docs cannot break e2e, but the loop's rule is evidence over assumption):**
+  - `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **387 unit pass / 0 fail** (exit 0).
+  - `npm run typecheck`: clean (exit 0).
+  - `npm run e2e`: **463 passed / 0 failed** (31.1 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `c5b0179ef28e3ea2` (unchanged). `gym-v410`.
+
+commit: PENDING-LEAD
+
+---
+
 # TEST-REPORT — Cell X (gym UI/UX loop, survey round 9 F2)
 
 ## v410 — the import boundary rounds count fields too
