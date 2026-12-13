@@ -147,7 +147,7 @@ test("coming back to the app checks for a service worker update (B3-23)", async 
   expect(await page.evaluate(() => window.__updateCalls)).toBe(1);
 });
 
-/* N3 (v414): a deploy goes live in the SW (skipWaiting + clients.claim) but
+/* N3 (v414; v415 fixup): a deploy goes live in the SW (skipWaiting + clients.claim) but
    the running page keeps the old build until reload — surface a passive bar
    instead of silently stranding the user on it. The app registers only
    under http(s) (app.js gate); this spec already serves HTTP, so the fake
@@ -248,4 +248,162 @@ test("N3: Reload while editing defers; closing the edit discharges the reload", 
   await page.locator("#doneBtn").click(); // finishEdit() → clean → discharge
   await page.waitForFunction((n) => sessionStorage.getItem("gym-boot-n") === String(Number(n) + 1), n0, { timeout: 10000 });
   await expect(page.locator(".liftrow")).toHaveCount(8); // the new build booted
+});
+
+/* v415 critic-fixup pins (Cell AD-Fix): the v414 discharge wiring had two
+   verified defects — apply()-entry discharge ate pending rest effects
+   (a two-tap finish vanished into a reload, session never banked), and
+   clean-making transitions outside apply()/visibility/finishEdit never
+   discharged at all while the busy-Reload hide stranded the intent
+   invisibly. These pin the fixed shape: discharge only at settled
+   user-action ends, never mid-effect; the bar stays up while deferred. */
+const bootCount = (page) => page.evaluate(() => Number(sessionStorage.getItem("gym-boot-n") || 0));
+const bootBecomes = (page, n) =>
+  page.waitForFunction((x) => Number(sessionStorage.getItem("gym-boot-n") || 0) === x, n, { timeout: 10000 });
+
+test("N3 (v415): a deferred reload never eats a two-tap finish (BLOCKER 2)", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  // Seed: every Fri lift done except fri:7 (Assisted dip) at 2 of 3 sets.
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2") || "{}");
+    p.state = p.state || {};
+    p.cur = "fri";
+    Gym.DAYS.fri.ex.forEach((e, i) => {
+      if (i === 7) {
+        p.state["fri:7"] = { done: 2, load: 45, reps: 6, rir: 2, sets: [{ load: 45, reps: 6, rir: 2 }, { load: 45, reps: 6, rir: 2 }] };
+      } else {
+        p.state["fri:" + i] = { done: 3, load: e.load || 100, reps: e.r, rir: e.rir, sets: [0, 1, 2].map(() => ({ load: 100, reps: 6, rir: 2 })) };
+      }
+    });
+    p.active = { id: "ses_v415", date: Gym.dateKey(), day: "fri", startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" };
+    localStorage.setItem("gym-tool-v2", JSON.stringify(p));
+  });
+  await page.reload();
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+  const n0 = await bootCount(page);
+  await page.locator('.liftrow[data-i="7"]').click();
+  await page.locator("#doneBtn").click(); // logs set 3 → rest starts, finish pending
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  await page.locator("#updateBarReload").click(); // busy (rest live) → defers, bar stays up
+  await page.waitForTimeout(200);
+  expect(await bootCount(page), "busy Reload must not navigate mid-rest").toBe(n0);
+  await page.locator("#skipRest").click(); // arm the two-tap finish
+  await expect(page.locator("#skipRest")).toHaveText("Tap again to finish");
+  await page.locator("#skipRest").click(); // the finish must complete — never eaten by the reload
+  // pre-fix the page reloads here: the boot counter moves and neither the
+  // summary nor the bank appears — poll for either shape, then assert.
+  await page.waitForFunction(
+    (n) => document.getElementById("summary") && !document.getElementById("summary").hidden
+      || Number(sessionStorage.getItem("gym-boot-n") || 0) !== n,
+    n0, { timeout: 10000 }
+  );
+  await expect(page.locator("#summary")).toBeVisible();
+  expect(await bootCount(page), "no reload may preempt the finish").toBe(n0);
+  const banked = await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2") || "{}");
+    return {
+      hist: (p.liftHistory["fri:7"] || []).length,
+      status: p.active && p.active.status,
+    };
+  });
+  expect(banked.hist, "the last lift must be banked").toBeGreaterThan(0);
+  expect(banked.status, "the session must be finalized").toBe("complete");
+  await expect(page.locator("#updateBar")).toBeVisible(); // still up while deferred (never stranded hidden)
+  await page.locator("#sumDone").click(); // summary close = clean → the deferred reload discharges
+  await bootBecomes(page, n0 + 1);
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+});
+
+test("N3 (v415): closing a direct value edit discharges a deferred reload (BLOCKER 1)", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  await page.locator(".liftrow").first().click();
+  await page.locator("#loadVal").click(); // open the direct-edit input — busy
+  await expect(page.locator("input.vin")).toBeVisible();
+  await page.evaluate(() => window.__acFire());
+  const n0 = await bootCount(page);
+  // evaluate-click: a real pointer click would blur the input first, and the
+  // blur-finish would make the page clean before the handler even runs.
+  await page.evaluate(() => document.getElementById("updateBarReload").click()); // busy (editingValue) → defers
+  await page.waitForTimeout(200);
+  expect(await bootCount(page), "busy Reload must not navigate mid-edit").toBe(n0);
+  await page.locator("input.vin").fill("62.5");
+  await page.locator("input.vin").press("Enter"); // editValue.finish → clean → discharge, no visibility change
+  await bootBecomes(page, n0 + 1);
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+});
+
+test("N3 (v415): closing the menu modal discharges a deferred reload (BLOCKER 1)", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  await page.setViewportSize({ width: 390, height: 844 }); // phone form factor: the sheet close settles
+  await page.locator("#menuBtn").click();
+  await expect(page.locator("#modal")).toBeVisible();
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  const n0 = await bootCount(page);
+  // the modal overlay covers the bar — invoke the same handler directly
+  await page.evaluate(() => document.getElementById("updateBarReload").click()); // busy (modal open) → defers
+  await page.waitForTimeout(200);
+  expect(await bootCount(page), "busy Reload must not navigate under the modal").toBe(n0);
+  await page.locator("#modalClose").click(); // slide-out settle → sheetFinishClose → discharge
+  await bootBecomes(page, n0 + 1);
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+});
+
+test("N3 (v415): closing the summary discharges a deferred reload (BLOCKER 1)", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2") || "{}");
+    p.state = p.state || {};
+    p.cur = "fri";
+    Gym.DAYS.fri.ex.forEach((e, i) => {
+      p.state["fri:" + i] = { done: 3, load: e.load || 100, reps: e.r, rir: e.rir, sets: [0, 1, 2].map(() => ({ load: 100, reps: 6, rir: 2 })) };
+    });
+    p.active = { id: "ses_v415s", date: Gym.dateKey(), day: "fri", startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" };
+    localStorage.setItem("gym-tool-v2", JSON.stringify(p));
+  });
+  await page.reload();
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+  await page.locator("#finishBtn").click();
+  await expect(page.locator("#summary")).toBeVisible();
+  await page.evaluate(() => window.__acFire());
+  const n0 = await bootCount(page);
+  // the summary overlay covers the bar — invoke the same handler directly
+  await page.evaluate(() => document.getElementById("updateBarReload").click()); // busy (summary open) → defers
+  await page.waitForTimeout(200);
+  expect(await bootCount(page), "busy Reload must not navigate over the summary").toBe(n0);
+  await page.locator("#sumDone").click(); // afterSummaryClose → clean → discharge
+  await bootBecomes(page, n0 + 1);
+  await expect(page.locator(".liftrow")).toHaveCount(8);
+});
+
+test("N3 (v415): Reload under a failed save explains itself in the bar (SHOULD-FIX 3)", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  const n0 = await bootCount(page);
+  await page.evaluate(() => {
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (k === "gym-tool-v2") throw new Error("quota");
+      return orig.call(this, k, v);
+    };
+  });
+  await page.locator(".liftrow").first().click(); // openLift commits → the write fails → saveFailed
+  await expect(page.locator("#saveBar")).toBeVisible();
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  await page.locator("#updateBarReload").click(); // must say why, not dead-click silently
+  await expect(page.locator("#updateBarText")).toHaveText("Can't reload yet — save failed; use the save bar above.");
+  await expect(page.locator("#updateBar")).toBeVisible();
+  expect(await bootCount(page), "a blocked Reload must not navigate").toBe(n0);
+});
+
+test("N3 (v415): Reload on a clean page reloads immediately", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  const n0 = await bootCount(page);
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  await page.locator("#updateBarReload").click();
+  await bootBecomes(page, n0 + 1);
+  await expect(page.locator(".liftrow")).toHaveCount(8);
 });

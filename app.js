@@ -113,8 +113,7 @@
     var val = liftValuation(e, s);
     return progressMetric(load, reps, { bw: val.bw, assist: val.assist, bodyweight: payload && payload.bodyweight });
   }
-  /* bodyweight at the weight in force when banked — fixing today's weight
-     never rewrites past PRs. */
+  /* bw at the weight in force when banked (v413 BACKLOG). */
   function bwFor(entry) {
     return Stats.resolveBodyweight(entry, payload && payload.bodyweight);
   }
@@ -200,8 +199,8 @@
   function persistNow() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     payload.cur = cur; payload.idx = idx;
-    /* v389: refuse to overwrite a fresher tab's write — compare BEFORE
-       save() re-stamps; our stamp advances only on success. */
+    /* v389 / v413 BACKLOG: refuse fresher-tab overwrite (compare BEFORE
+       save() re-stamps; stamp advances only on success). */
     if (storageNewer()) { staleSaved = true; saveFailed = false; syncSaveBar(); return; }
     saveFailed = !Gym.save(payload);
     if (!saveFailed) { lastSavedAt = payload.savedAt || lastSavedAt; staleSaved = false; }
@@ -257,19 +256,29 @@
   var saveBarAction = document.getElementById("saveBarAction");
   var saveBarDownload = document.getElementById("saveBarDownload");
   /* N3: deploy live in the SW, old build still running. Separate bar from
-     #saveBar (syncSaveBar's alone); passive — never focuses or reloads. */
+     #saveBar (syncSaveBar's alone); passive — never focuses. v415: while a
+     reload is deferred the bar STAYS up; Later dismisses it. */
   var updateBar = document.getElementById("updateBar");
+  var updateBarText = document.getElementById("updateBarText");
   var pendingUpdate = false, pendingReload = false;
   /* the one clean predicate (v397 storage handler + N3 discharge). */
   function pageIsClean() {
     return !saveDirty && !saveTimer && !editingValue && restCtl.view().phase === "idle"
       && editSet < 0 && modal.hidden && summary.hidden;
   }
-  /* N3: a busy Reload click defers here until the page is truly clean. */
+  /* v415: why a Reload can't fire yet — spoken in the bar, never silent. */
+  function blockReloadCopy() {
+    if (updateBarText) updateBarText.textContent = saveFailed
+      ? "Can't reload yet — save failed; use the save bar above."
+      : "Can't reload yet — another tab saved newer data; reload from the save bar above.";
+    if (updateBar) updateBar.hidden = false;
+  }
+  /* N3 v415: discharge ONLY at settled action ends, never in apply()
+     (an apply-check reloads mid-finishWorkout and eats the finish). */
   function dischargeReload() {
     if (!pendingReload || !pageIsClean()) return false;
     flushSave();
-    if (saveFailed || staleSaved) return false;
+    if (saveFailed || staleSaved) { pendingReload = false; blockReloadCopy(); return false; }
     pendingReload = false;
     location.reload();
     return true;
@@ -491,8 +500,7 @@
   /* per-set history: what the last session actually did, one compact line */
   function renderPrev(su) {
     var el = document.getElementById("prevLine");
-    /* Prev reads the newest entry even when it is a swap (B6-06/07); the
-       suggestion does not */
+    /* Prev reads newest even for swaps (v408 BACKLOG); suggestion doesn't. */
     var all = Gym.series(payload, cur, idx);
     var newest = all.length ? all[all.length - 1] : null;
     if (newest && newest.swap) {
@@ -502,8 +510,7 @@
     }
     if (newest && (newest.deload || Stats.isPartialEntry(newest))) {
       var de = ex(), dtxt;
-      /* ND-2: esc'd innerHTML — every value here is a sanitize-bounded number
-         or a fixed glyph/word; no user string rides (audit in BACKLOG). */
+      /* ND-2: esc'd innerHTML, bounded numbers/fixed words (v415 BACKLOG). */
       var prevLoad = function (l) { return esc(loadLabel(l, de)) + (de.assist ? assistSr(l) : ""); };
       if (newest.sets && newest.sets.length) dtxt = newest.sets.map(function (st) { return prevLoad(st.load) + "×" + esc(st.reps); }).join(" · ");
       else dtxt = prevLoad(newest.load) + "×" + esc(newest.reps) + " × " + esc(newest.setsDone || 1) + ((newest.setsDone || 1) === 1 ? " set" : " sets");
@@ -646,8 +653,7 @@
       var cls = "setrow" + (done ? " done" : (i === s.done ? " now" : ""))
         + (i === editSet ? " editing" : "");
       var mark = done ? "✓" : (i === s.done ? "●" : "");
-      /* ND-2: assist rows only — "-45 × 6, help 45 lb, at 2 RIR" (bounds are
-         numbers; esc + &quot;). Non-assist: no label, name = text. */
+      /* ND-2 (v408): assist rows carry the help-word label. */
       var rowLabel = done && !s.swapAlt && e.assist
         ? ' aria-label="' + esc(assistLabel(rec.load) + " × " + rec.reps + ", " + assistWord(rec.load) + ", at " + rec.rir + " RIR").replace(/"/g, "&quot;") + '"' : "";
       html += '<div class="' + cls + '"' + (done ? ' data-set="' + i + '" role="button" tabindex="0"' + rowLabel : "") + '>'
@@ -795,8 +801,7 @@
         }
       }
     }
-    /* N7: ramp guide — display only, before set 1, off a real load (a guess
-       never qualifies). */
+    /* N7 (v415 BACKLOG note): ramp is display-only, before set 1. */
     paintRamp(e, s, wl, sw);
 
     var complete = s.done >= effSets(e);
@@ -975,8 +980,7 @@
     }
   });
   function apply(out) {
-    /* N3: the rest-effect choke point — a deferred reload discharges here. */
-    if (dischargeReload()) return;
+    /* v415: never discharge here — entry discharge ate finishWorkout. */
     var fx = out.effects, i, e;
     for (i = 0; i < fx.length; i++) {
       e = fx[i];
@@ -1125,8 +1129,7 @@
     }
     restPrepIdx = v.prepIdx;
     document.getElementById("restPrepName").textContent = v.prepName;
-    /* ND-2 (B.6): assist rows paint "-45"+sr " lb help" (BW → " bodyweight").
-       prepLoad is bounded numbers only — esc'd innerHTML, own span only. */
+    /* ND-2 (B.6, v408): assist prep paints help-word suffix (bounded). */
     (function () {
       var pl = document.getElementById("restPrepLoad");
       var pv = v.prepIdx >= 0 ? st(cur, v.prepIdx) : null, pe = v.prepIdx >= 0 ? DAYS[cur].ex[v.prepIdx] : null;
@@ -1271,9 +1274,10 @@
     if (document.visibilityState !== "visible") return;
     /* N9: re-acquire the wake lock on return while a session/rest is live */
     if (sInt || appEl.classList.contains("resting")) keepAwake();
-    /* N3: clean on return → discharge; else resurface the dismissed bar. */
+    /* N3 v415: clean on return → discharge; the bar otherwise stays up
+       while deferred (v414 suppressed this reshow, stranding the intent). */
     if (dischargeReload()) return;
-    if (pendingUpdate && !pendingReload) updateBar.hidden = false;
+    if (pendingUpdate) updateBar.hidden = false;
     checkForDeploy(); initNotify();
   });
 
@@ -1337,7 +1341,7 @@
     var db=document.getElementById("doneBtn");
     var ft=(db&&db.getClientRects().length)?db:document.querySelector('.setrow[data-set="'+ei+'"]');
     if(ft&&ft.focus) ft.focus();
-    /* N3: closing the edit is the clean transition a deferred reload waits on */
+    /* N3 v415: closing the edit is a clean transition — settle, then drain. */
     dischargeReload();
   }
   /* Direct-input caps (B3-18) */
@@ -1417,6 +1421,8 @@
       var lmEl = vid && document.getElementById(vid) ? /** @type {HTMLElement|null} */ (document.getElementById(vid).parentElement) : null;
       var ft = /** @type {HTMLElement|null} */ ((prev && prev instanceof HTMLElement && prev.isConnected && prev.getClientRects().length) ? prev : lmEl);
       if (!fromBlur && ft) try { ft.focus(); } catch(e){}
+      /* N3 v415: direct-edit close is a clean transition — drain last. */
+      dischargeReload();
     }
     inp.onkeydown = function (ev) { if (ev.key==="Enter"||ev.key==="Escape") { ev.preventDefault(); ev.stopPropagation(); finish(ev.key==="Enter"); } };
     inp.onblur = function () { finish(true, 1); };
@@ -1702,8 +1708,7 @@
     var txt = "Next " + (DAY_LABEL[nx.day] || "session") + (nx.gap > 0 ? " in " + nx.gap + "d" : "");
     if (Gym.backupDue(payload)) txt += " · Back up tonight";
     document.getElementById("sumNext").textContent = txt;
-    /* N10/R4: once the clock has learned his pace, grade the estimate
-       against the actual — full days only, where the two are comparable. */
+    /* N10/R4: estimate-vs-actual, full days only. */
     var estEl = document.getElementById("sumEst");
     if (estEl) {
       if (learnedCal() && doneLifts === list.length && dur) {
@@ -1745,6 +1750,8 @@
     if (ae && ae !== document.body && !summary.contains(ae) && ae.getClientRects().length) return;
     var t = [document.getElementById("continueBtn"), document.getElementById("finishBtn"), menuBtn].find(function (b) { return b && !b.hidden && b.getClientRects().length; });
     if (t) t.focus();
+    /* N3 v415: summary close is a clean transition — drain last. */
+    dischargeReload();
   }
   document.getElementById("sumDone").onclick = afterSummaryClose;
   document.getElementById("sumClose").onclick = afterSummaryClose;
@@ -1778,18 +1785,22 @@
     /* focus the row the user left */
     var row = liftList.querySelector('.liftrow[data-i="' + left + '"]');
     if (row) row.focus();
+    /* N3 v415: resetEdit may settle the last dirty term — drain last. */
+    dischargeReload();
   }
   function showProgress() {
     cancelPendingAdvance();
     resetEdit(); view = "progress"; commit(); render();
     var head = document.getElementById("progTitle");
     if (head) head.focus();
+    dischargeReload(); /* N3 v415: same settle as showDay */
   }
   function openLift(i) {
     if (i < 0 || i >= DAYS[cur].ex.length) return;
     cancelPendingAdvance(); resetEdit();
     idx = i; view = "lift"; commit(); render();
     var ft=document.getElementById("exName");if(!ft||!ft.getClientRects().length)ft=detailsBtn;if(ft&&ft.getClientRects().length)ft.focus(); /* v395: rest-quiet hides #exName */
+    dischargeReload(); /* N3 v415: resetEdit settle — drain last */
   }
   function navigateLift(delta) {
     var n = idx + delta;
@@ -1797,6 +1808,7 @@
     cancelPendingAdvance(); resetEdit();
     idx = n; commit(); render();
     var ft=document.getElementById("exName");if(!ft||!ft.getClientRects().length)ft=detailsBtn;if(ft&&ft.getClientRects().length)ft.focus(); /* v395: rest-quiet hides #exName */
+    dischargeReload(); /* N3 v415: resetEdit settle — drain last */
   }
   document.getElementById("backBtn").onclick = showDay;
   document.getElementById("progressBtn").onclick = showProgress;
@@ -1811,11 +1823,9 @@
   });
   document.getElementById("prevLift").onclick = function () { navigateLift(-1); };
   document.getElementById("nextLift").onclick = function () { navigateLift(1); };
-  /* N12: the ‹ › chevrons beside the day title cycle days, sharing switchDay
-     with the header day tabs (#dayCluster, N24). */
+  /* N12: ‹ › chevrons cycle days via switchDay (N24). */
   function switchDay(d) {
-    /* reset edit before switching: the backup restores into curSt(), so
-       switching first writes into the wrong day's lift (B5-05). */
+    /* reset edit before switching (B5-05: backup restores into curSt()). */
     cancelPendingAdvance();
     resetEdit(); clearUndo();
     cur = d;
@@ -1823,6 +1833,8 @@
     var open = firstOpen(0);
     idx = open >= 0 ? open : 0;
     commit(); render();
+    /* N3 v415: day switch settles (resetEdit + commit) — drain last. */
+    dischargeReload();
   }
   function stepDay(dir) {
     var i = DAY_KEYS.indexOf(cur);
@@ -1835,8 +1847,7 @@
   var lastFocus = null;
   var mqSheet = window.matchMedia("(max-width:560px)");
   var mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-  /* ── phone sheet drag (U126, BACKLOG v360): finger tracks 1:1; dismiss
-     past 35% or on flick, else snap back (transitions, not keyframes). */
+  /* ── sheet drag U126 (v360): 1:1 track, flick/35% dismiss. */
   var drag = null, sheetSeq = 0, sheetPendingBack = null;
   function sheetCard() { return /** @type {HTMLElement} */ (modal.querySelector(".modal-card")); }
   function sheetDim(p) { modal.style.background = p >= 1 ? "rgba(0,0,0,0)" : "rgba(0,0,0," + (0.6 * (1 - p)).toFixed(3) + ")"; }
@@ -1870,6 +1881,8 @@
     if (modal.contains(document.activeElement) && menuBtn && menuBtn.getClientRects().length) menuBtn.focus();
     if (modal.contains(document.activeElement) && document.activeElement) document.activeElement.blur();
     modal.hidden = true;
+    /* N3 v415: modal close is the clean transition — drain last. */
+    dischargeReload();
   }
   function openModal() {
     lastFocus = document.activeElement;
@@ -2070,8 +2083,7 @@
   var replaceBtn = document.getElementById("replaceBtn"), replaceFile = document.getElementById("replaceFile");
   var openReplacePicker = function () { replaceFile.click(); };
   replaceBtn.onclick = function () { twoTap(this, "Tap again to replace", openReplacePicker); };
-  /* Import is a plain button so the keyboard can reach the recovery path;
-     it clicks the hidden file input. */
+  /* Import button clicks the hidden file input (keyboard path). */
   document.getElementById("importBtn").onclick = function () { document.getElementById("importFile").click(); };
   /* Import size guard (B3-17): reject before reading, so a multi-MB file can't freeze the tab. */
   var MAX_IMPORT_SIZE = 5000000; // 5 MB
@@ -2157,8 +2169,7 @@
     renderCalib();
     setMsg("Clock learning reset — starter values until 3 new timed sessions.");
   };
-  /* SW registration (iOS rejects the constructor); heads-up + GO share the
-     `gym-rest` tag, closed after 30 s (v204). */
+  /* SW/notify (v204): heads-up + GO share the `gym-rest` tag, 30 s TTL. */
   var restEndEst = 0, notifyCloseT = null;
   var NOTIFY_TTL_MS = 30000;
   function closeRestNotification(handle) {
@@ -2200,8 +2211,7 @@
   /* -- Web Push (P2): away banners via worker (worker/README.md) -- */
   var PUSH_API = "https://gym-push.kmnace00.workers.dev";
   var PUSH_VAPID = "BGcLQOgsyVbUdYDML85oLfRD4RP9JbIPKbfSmMULCOoao4hh1pWHjplpp0SQiYAueoOagoyNLX3LlpRN1LE4NqM";
-  /* gym-push-api/vapid localStorage overrides serve `wrangler dev` only —
-     localhost only, so a phone can't be pointed at 127.0.0.1 */
+  /* push overrides are localhost-only (wrangler dev). */
   if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
     try {
       PUSH_API = localStorage.getItem("gym-push-api") || PUSH_API;
@@ -2224,8 +2234,7 @@
   /* one promise chain + monotonic seq (keepalive = cancels outlive page) */
   function pushPost(path, payload) {
     if (!pushReady()) return;
-    /* two live pages share gym-push — take max(memory, storage) so a slept
-       page can't spend a seq the other page already spent               */
+    /* two live pages share gym-push — take max(seq) (v415 BACKLOG). */
     try {
       var stored = JSON.parse(localStorage.getItem("gym-push") || "null");
       if (stored && stored.id === pushRec.id && (stored.seq || 0) > (pushRec.seq || 0)) pushRec.seq = stored.seq;
@@ -2505,8 +2514,7 @@
     setMsg("Snapshot restored" + saveResult(snapOk));
   };
 
-  /* corrupt payload → offer the quarantined bytes; newer-version payload →
-     offer the preserved copy; failed save → export now */
+  /* save-bar action: corrupt/future→download; failed save→export. */
   saveBarAction.onclick = function () {
     if (saveFailed) { openModal(); return; }   /* "Export" — the write is failing, not the load */
     if (staleSaved) { reloadFromStorage(); return; }   /* v389: "Reload" — explicit consent */
@@ -2617,10 +2625,12 @@
   }
   document.getElementById("updateBarReload").onclick = function () {
     flushSave();
-    if (saveFailed || staleSaved) return; /* nothing saved — keep the bar, never strand the data */
+    if (saveFailed || staleSaved) { blockReloadCopy(); return; } /* say why — never a silent dead click */
     if (pageIsClean()) { pendingReload = true; location.reload(); return; }
+    /* v415: busy → defer; the bar STAYS up (Later dismisses it) so the
+       intent is never stranded invisibly. */
     pendingUpdate = true; pendingReload = true;
-    if (updateBar) updateBar.hidden = true; /* discharged at the next clean check */
+    if (updateBar) updateBar.hidden = false;
   };
   document.getElementById("updateBarLater").onclick = function () {
     if (updateBar) updateBar.hidden = true; /* resurfaces on the next visible return */

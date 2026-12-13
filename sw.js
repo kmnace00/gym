@@ -3,7 +3,7 @@
    return index.html (parse error in the gym basement) — only navigations
    get the shell. B3-31: CACHE/CACHE-HASH move together (check-sw-cache.js). */
 importScripts("./version.js");          // single source for the deploy tag (B3-33)
-const CACHE = GYM_VERSION; // CACHE-HASH: 6a492342af5bc0e3
+const CACHE = GYM_VERSION; // CACHE-HASH: 86918dbc4976296a
 const ASSETS = [
   "./", "./index.html", "./version.js", "./style.css",
   "./program.js", "./store.js", "./timer.js", "./machine.js", "./stats.js", "./rest.js", "./restctl.js", "./app.js",

@@ -913,3 +913,46 @@ Received string:    "8 lifts · 24 sets · ~105 min · Planned +2"
 - `node tools/check-sw-cache.js`: OK — 14 assets, digest `88581f6ddc1e5843`. `gym-v412`. Precache 337,835 B, **85 B headroom** (was 8 B; 330 KB ceiling untouched; funded by condensing the ND-2 `loadMid` header at `app.js:586-588` — rule fully recorded in the v408 BACKLOG entry — to one line, net −77 B after the fix line).
 
 commit: PENDING-LEAD
+
+# TEST-REPORT — Cell AD-Fix (v414 critic fixup, round 10 item 3)
+
+## v415 — N3 fixup: discharge only at settled ends; the bar never strands
+
+- **Baseline (v414, HEAD `be43de4`):** 395 unit / typecheck clean / 473 e2e; precache **414 B headroom** (337,506 B under the 337,920 B ceiling; `node tools/check-sw-cache.js` OK, digest `6a492342af5bc0e3`). Lead-verified critic findings, re-verified in code before building (all line refs confirmed at HEAD): BLOCKER 2 — `dischargeReload()` at `apply()` entry (`app.js:979`) ahead of the effect loop; restctl idles state before returning effects (`restctl.js:211/:220`, `finishWorkout` effect at `:221`), so a skip-to-idle arrived clean and the reload ate `finishWorkout()` (banking/finalize/summary skipped). BLOCKER 1 — discharge wired only at `apply()`/visibility/`finishEdit()`; summary close, modal close, navigation-via-`resetEdit`, and `editValue.finish()` never evaluated it, while busy-Reload hid the bar (`:2623`) and visibility reshow was suppressed while `pendingReload` (`:1276`). The `saveFailed`/`staleSaved` early-return (`:272`) compounded both.
+- **Design decision (A = option ii, hook-only; apply-end variant rejected on evidence):** an apply-END discharge during `finishWorkout` reads `pageIsClean() === true` whenever no save timer is armed (`resetEdit` ran, `timerIdle` idled, `commit()` not yet called — banking still pending at apply-end), so it would reload before `bankSessionLifts` unless gated by a finishing flag. The hook-only shape needs no flag: every hook is a settled user-action end, so nothing pending exists when discharge runs. `persistNow`-end discharge likewise rejected (fires inside `finishWorkout`'s commit — reload would replace the summary). `pageIsClean()` predicate byte-equivalent; `hadController` guard, passive-never-focus, print-hidden untouched.
+- **Hook enumeration (every `dischargeReload()` call, post-fix):** `editValue.finish()` (after focus restore), `finishEdit()` (kept, after focus restore), `afterSummaryClose()` (after close+render+focus), `sheetFinishClose()` (the single modal-close choke — ×, backdrop, Escape, drag-dismiss, animated settle all route through it), navigation family `showDay`/`showProgress`/`openLift`/`navigateLift`/`switchDay` (after `resetEdit()+commit()+render()` + focus settle; `resetEdit`'s other callers are mid-action and deliberately NOT hooked), and the visibility-return handler (kept; reshow suppression removed). EXPLICITLY NOT hooked: `apply()` (entry or end), `persistNow()`/timer-commit, `commit()` — all can fire mid-flow.
+- **Un-strand + copy:** busy Reload keeps the bar visible (`pendingReload=true ⟹ bar visible`; Later still dismisses, visibility-return re-shows); a save-blocked discharge clears `pendingReload` and shows the explanation; Reload under `saveFailed`/`staleSaved` writes bar copy ("Can't reload yet — save failed; use the save bar above." / stale variant) instead of dead-clicking. SHOULD-FIX 4: the restructured branches are pinned (clean immediate, busy defer + each discharge hook, saveBlocked gate).
+
+### Failing-first evidence (pre-fix, HEAD `be43de4` + tests only — `npx playwright test e2e/sw.spec.js -g v415`, run per-pin since the file is serial)
+
+```
+✘ BLOCKER 2 — two-tap finish (sw.spec.js:264)
+    locator('#summary') Expected: visible / Received: hidden — acc snapshot shows
+    "Day 24/24 sets · done" + "Workout complete — nice work" (idle msg) with NO
+    summary and NO banked sessionLog: the reload ate apply()'s finishWorkout effect.
+✘ BLOCKER 1 — editValue close (sw.spec.js:319)
+    TimeoutError: page.waitForFunction (boot counter never moved — editValue.finish
+    never evaluated discharge; intent stranded, no visibility change involved).
+✘ BLOCKER 1 — modal close (sw.spec.js:337)
+    TimeoutError: page.waitForFunction (sheetFinishClose never discharged).
+✘ BLOCKER 1 — summary close (sw.spec.js:354)
+    TimeoutError: page.waitForFunction (afterSummaryClose never discharged).
+✘ SHOULD-FIX 3 — Reload under saveFailed (sw.spec.js:381)
+    locator('#updateBarText') Expected: "Can't reload yet — save failed; use the
+    save bar above." / Received: "App updated — reload to use the new version."
+    (static copy — silent dead click; save bar itself DID show).
+✓ clean immediate-reload (sw.spec.js:401) — PASSED pre-fix (accept-pin; the
+    branch was unpinned, now pinned).
+```
+
+Two harness subtleties found failing-first (drivers fixed, app untouched): (a) the BLOCKER 2 seed session must carry `day:"fri"` — the boot session is Sunday's, and the day-switch guard (`app.js:1481`) correctly refuses set logging on another day's session, so no rest ever started; (b) a real pointer click on Reload while a `.vin` input is open blurs it first — blur-finish commits and cleans BEFORE the handler runs, so the deferral never engages (the fix's semantics are correct either way; the pin uses an `evaluate`-click to exercise the busy path and keeps every post-click assertion). Pre-fix, the BLOCKER 2 pin additionally polls for "summary visible OR boot counter moved" so the failure asserts on the summary instead of timing out opaquely.
+
+### Gate after fix
+
+- `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK (digest `86918dbc4976296a`); **395 unit pass / 0 fail**.
+- `npm run typecheck`: clean (exit 0).
+- Targeted: `npx playwright test e2e/sw.spec.js e2e/a11y.spec.js` — **69 passed** (incl. 6 new pins; the 2 v414 a11y N3 pins pass unchanged).
+- Full: `npm run e2e` — **479 passed / 0 failed** (473 baseline + 6 new).
+- `node tools/check-sw-cache.js`: OK — 14 assets, digest `86918dbc4976296a`. `gym-v415`. Precache 337,910 B, **10 B headroom** (414 B consumed + ~1,313 B overrun funded by condensing historical comments in `app.js` — bwFor banked-weight header, v389 fresher-tab, Prev-swap read, ND-2 ×3, N7 ramp, estimate grade, N12 chevrons, B5-05 switch note, import-button, SW/notify header, push overrides ×2, save-bar action header — rules unchanged where they live, reasoning in their BACKLOG entries; ceiling untouched). `program.js` untouched.
+
+commit: PENDING-LEAD
