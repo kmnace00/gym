@@ -183,6 +183,75 @@ test("Import backup is reachable and activatable by keyboard", async ({ page }) 
   expect(await page.evaluate(() => window.__importClicked), "Enter opens the file picker").toBe(true);
 });
 
+/* Programmatic focus landings carry the author ring (v394). The v213/v217
+   landings — #restTime (after Set Done), #exName (openLift/navigateLift/
+   rest-end), #progTitle (showProgress) — are tabindex="-1" divs/h1, outside
+   the style.css:53 rule (button/[role="button"]/input only), so keyboard
+   users lost the visible ring until the next Tab. Probe (real Chrome,
+   Dec 12): after keyboard activation :focus-visible MATCHES these
+   landings (focus-visible = true), so the fix extends the existing rule
+   with [tabindex="-1"]:focus-visible — plain :focus would also paint
+   after a mouse-click landing, where focus-visible is deliberately
+   quiet, so :focus-visible is the honest selector. Pin the
+   COMPUTED outline (2px solid var(--accent), offset 2px), not selector
+   presence: pre-fix each reads the UA default (1px auto rgb(0,95,204) /
+   none). */
+test("programmatic landings show the author ring: #restTime, #exName, #progTitle (v394)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  const outlineOf = (sel) => page.evaluate((s) => {
+    const el = document.querySelector(s);
+    const cs = getComputedStyle(el);
+    /* computed --accent read through a throwaway probe div: the raw token
+       string ("#1b1d21") never equals the serialized outline color. */
+    const probe = document.createElement("div");
+    probe.style.color = "var(--accent)";
+    document.body.appendChild(probe);
+    const accent = getComputedStyle(probe).color;
+    probe.remove();
+    return {
+      id: document.activeElement && document.activeElement.id,
+      style: cs.outlineStyle, width: cs.outlineWidth,
+      color: cs.outlineColor, offset: cs.outlineOffset, accent
+    };
+  }, sel);
+  const expectRing = async (sel, where) => {
+    const r = await outlineOf(sel);
+    expect(r.id, `${where}: focus landed on ${sel}`).toBe(sel.slice(1));
+    expect(r.style, `${where}: ${sel} outline-style`).toBe("solid"); // pre-fix: auto (UA) / none
+    expect(r.width, `${where}: ${sel} outline-width`).toBe("2px"); // pre-fix: 1px (UA) / 3px none
+    expect(r.accent, `${where}: --accent token`).toBeTruthy();
+    expect(r.color, `${where}: ${sel} outline-color is --accent`).toBe(r.accent);
+    expect(r.offset, `${where}: ${sel} outline-offset`).toBe("2px");
+  };
+
+  await page.goto(url);
+  /* #restTime: log a set with the keyboard (Enter on Set Done) */
+  await page.locator(".liftrow").first().focus();
+  await page.keyboard.press("Enter");
+  await expectRing("#exName", "openLift by Enter");
+
+  await page.locator("#doneBtn").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await expectRing("#restTime", "Set Done by Enter");
+
+  /* #progTitle: open Progress by keyboard from day view — first end rest /
+     back out of the lift */
+  await page.locator("#skipRest").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#timerBar")).not.toHaveClass(/active/);
+  await page.locator("#backBtn").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#progressBtn").focus();
+  await page.keyboard.press("Enter");
+  await expectRing("#progTitle", "showProgress by Enter");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
 test("the day title names the day; the day chevrons are labelled (N12)", async ({ page }) => {
   await page.goto(url);
   await expect(page.locator(".day")).toHaveCount(0);

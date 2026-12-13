@@ -1,3 +1,41 @@
+# TEST-REPORT — Cell E (gym UI/UX loop, survey round 3 item 4)
+
+## v394 — programmatic focus landings carry the author ring
+
+- **Baseline (v393, HEAD a342f8e):** 375 unit pass, typecheck clean, 440 e2e pass (per BACKLOG v393; precache 337,735 B, 185 B headroom under the 330 KB ceiling — measured: `wc -c` over the 14 ASSETS = 337,735 B; the ceiling tool prints only digest/OK).
+- **Defect:** `style.css:53` scoped the author focus ring to `button, [role="button"], input` only. The three programmatic landings — `#restTime` (`app.js:1512`, after Set Done, v213), `#exName` (`app.js:1751/1758/975`, lift open/nav/rest-end), `#progTitle` (`app.js:1745`, progress) — are `tabindex="-1"` divs/h1 with no author ring. Audit: `grep tabindex` over index.html + app.js finds exactly three `tabindex="-1"` elements (also `index.html:38/107/156`) and no other `-1`; every other `.focus()` target is a native `button`, an `input`, a `[role="button"]` lift/set row or `.mid`, or a modal/summary control — already covered by the existing rule. Load-bearing non-matches kept ring-less intentionally: the v246 `focusLift` fallback prefers `doneBtn`/edited row during an edit (never `#exName`); GO pre-move at `app.js:1092` targets `#skipRest` (a covered button).
+- **Fix (`style.css:53`, one selector):** extended the rule with `[tabindex="-1"]:focus-visible` — minimal, covers all three plus any future landing, reuses the house token `2px solid var(--accent)` + 2px offset.
+- **`:focus-visible` vs `:focus` — decided by live probe (real Chrome, channel chrome, Dec 12; one-off scripts, not shipped):**
+  - After keyboard activation (Enter on lift row → `openLift`; Enter on `#doneBtn` → `#restTime`; Enter on `#progressBtn`), `element.matches(":focus-visible")` is `true` on all three landings, and an injected `[tabindex="-1"]:focus-visible{outline:3px solid rgb(255,0,0)}` paints (3px red). So `:focus-visible` covers the defect scenario.
+  - After a mouse click (row click → `openLift`; `#doneBtn` click), `:focus-visible` does **not** match (`outline-style: none`, width `3px` initial) — deliberately quiet. A `[tabindex="-1"]:focus` rule **does** paint there (probed: 3px green `solid`) — that is the house behaviour for buttons (no ring after click), so `:focus` on landings would be the inconsistent choice; `:focus-visible` matches every other control's rule.
+  - Probe caveat noted: one `probe 2` reading (`B3c`) and the bare-script-focus case (`P3`) both read `BODY` — script `focus()` to `#restTime` from a page where `#restTime` sat inside a `display:none` timer never lands; that is pre-existing app behaviour, not ring-related, and the e2e drives the real flows. Also noted: iOS Safari's `:focus-visible` support/behaviour could not be probed here (no WebKit run) — the fix behaves at worst as today.
+- **Clipping audit:** ancestor chains measured in Chrome — `#restTime`: `.timer` (visible, 22px padding rests) → `.app` → `body`; `#exName`: `h1` (`overflow:hidden` at `:187` — clips its contents, not its own outline) → `#liftView` → `.app` → `body`; `#progTitle`: `.phead` → `#progressView` → `.app` → `body`. No `overflow:hidden` ancestor clips the 2px-offset outline; no inset/box-shadow workaround needed.
+- **Pre-fix (failing-first), `npx playwright test e2e/a11y.spec.js -g "programmatic landings"`:**
+
+```
+  1) e2e/a11y.spec.js:199:1 › programmatic landings show the author ring: #restTime, #exName, #progTitle (v394) 
+
+    Error: openLift by Enter: #exName outline-style
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "solid"
+    Received: "auto"
+```
+
+Post-fix the same test passes (computed outline `solid`/`2px`/`--accent` colour/offset `2px` on all three landings — not selector presence). One test-authoring correction along the way: the raw `--accent` token string (`#1b1d21`) never equals the serialized `rgb(27, 29, 33)` computed colour, so the test reads the token through a probe div. Precache 337,771 B, **149 B headroom** (net +36 B; no comment funding).
+
+### Gate after fix
+
+- `npm run check`: **375 unit pass / 0 fail**, syntax + check-assets + check-ids + check-sw-cache OK.
+- `npm run typecheck`: clean (exit 0).
+- Targeted: `npx playwright test e2e/a11y.spec.js` — **44 passed** (includes the new v394 landing test).
+- Full: `npm run e2e` — **441 passed / 0 failed** (440 baseline + 1 new test; 31.6 s).
+- `node tools/check-sw-cache.js`: OK — 14 assets, digest `9a476a5a97c3c010`. `gym-v394`.
+- `program.js` diff empty.
+
+---
+
 # TEST-REPORT — Cell B (gym UI/UX loop, survey round 3 item 1)
 
 ## v391 — notifications toggle truthfulness after Worker 404 / subscribe failure
