@@ -1,3 +1,32 @@
+# TEST-REPORT — Cell AF (gym UI/UX loop, round 10 item 2)
+
+## test-only — ND-1 rest-message composition pinned at 844×390 landscape
+
+- **Baseline (v421, HEAD 5bda007):** 408 unit / typecheck clean / 490 e2e; `node tools/check-sw-cache.js` OK, digest `a72c08e972ebf93a`; `version.js` reads `gym-v421`. This cell touches `e2e/shortheight.spec.js`, `BACKLOG.md`, `TEST-REPORT.md` only — no production code, no asset change, no version bump, no CACHE-HASH change.
+- **Gap (survey round 10 angle-2):** no spec drove the ND-1 composition (partials cue + PR hint appended, `rest.js` `restMsg`) at 844×390 landscape. The v407 pin (`e2e/features.spec.js:85-109`) proves the composition at portrait; `e2e/shortheight.spec.js:34-50` drove only a plain first set at short height. The ≤560px tiers (`style.css:731-741` guide clamp-1 + compact timer; `:779-784` `#liftView`/`timer` internal scroll) are the regression surface.
+- **Placement decision:** `shortheight.spec.js`, appended as `:60` — the file is already file-wide `test.use({ viewport: 844×390 })` (`:11`) with house geometry bounds (scrollHeight / boundingBox / `+1` tolerances), so the pin inherits the viewport + assertion idiom for free. `features.spec.js` was checked and has no viewport-parametric describes (`test.use`/`describe` absent file-wide) — adding one there would restructure its harness for no gain; instead the proven v407 seed shape is copied verbatim (Fri idx 4 Pec deck `partial:1`, done 2, earlier sets 100×6, final 100×8 @RIR 1 beating both today's metric 87.5 and the seeded 50×6 history).
+- **Live probe before writing the pin (HEAD, 844×390, throwaway spec deleted after):**
+  ```
+  restMsgText: "+30s for 0–1 RIR · Add bottom-half partials to failure — then rest. New PR — 100 × 8 (est. 1RM 127)"
+  restMsg span : top 157.48 bottom 195.27 h 37.78 scrollH 38 clientH 38  (no internal clip)
+  restLive (.tlabel): top 127.84 bottom 195.27
+  skipRest: top 229.52 bottom 279.52 h 50  (≥44; boundingBox x 486 y 229.52 108×50)
+  hit-test: elementFromPoint(540, 254.52) === #skipRest  (no overlap)
+  page: docScrollH 390 = innerH 390 ; timer clientH 367 / scrollH 457 overflow-y:auto (internal scroll by design)
+  ```
+  Screenshot confirms the message wraps fully visible inside the card with End rest painted in-view; the `.rprep` steppers below the fold are the designed internal-scroll content (covered by the existing `:34` pin's `scrollIntoViewIfNeeded` idiom). **Pin PASSES on HEAD — no defect found, no stop triggered.**
+- **Assertions (new pin `e2e/shortheight.spec.js:60`):** (a) `#restMsg` contains both `partials` and `New PR` (and not `Stretch`, mirroring the v407 pin); (b) house shortheight bounds — page does not scroll (`scrollHeight ≤ innerHeight + 1`), `#restMsg` span and `.tlabel` bottoms within `[0, 390+1]`, span `scrollHeight ≤ clientHeight + 1` (no clip); (c) `#skipRest` visible, `boundingBox` height ≥ 44 and within `[0, 390+1]`, and `elementFromPoint` at its center returns itself (no overlap hiding the primary action).
+- **Gate:**
+  - `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **408 unit pass / 0 fail** (unchanged).
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: `shortheight.spec.js` — **4 passed** (3 existing + 1 new); `features.spec.js` ND-1 region beside it — the new pin + `a New PR hint survives…` (`:57`) + `a PR on a partials finish…` (`:85`) = **3 passed**, no interference.
+  - Full: `npm run e2e` — **491 passed / 0 failed** (490 baseline + 1 new; 42.1 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `a72c08e972ebf93a` (unchanged). `gym-v421`.
+
+commit: PENDING-LEAD
+
+---
+
 # TEST-REPORT — Cell AE-Fix2 (v419 sequencing note: v420 ships here; v419 reserved for the parallel superset-drop session)
 
 ## v420 — N2 critic SHOULD-FIX: hand-desynced nextDir crashed boot
