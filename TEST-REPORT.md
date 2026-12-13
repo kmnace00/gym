@@ -1,3 +1,47 @@
+# TEST-REPORT — Cell K (gym UI/UX loop, survey round 5 verdict V1)
+
+## v398 — dead `.step[aria-label]` focus branch deleted from `editValue().finish()`
+
+- **Baseline (v397, HEAD 92be13a):** 375 unit / typecheck clean / 444 e2e; precache 337,847 B, **73 B headroom** under the 330 KB ceiling (`test/size.test.js:54`: `bytes < 330 * 1024` = 337,920 B).
+- **Inertness trace (re-verified in code, not trusted from the surveyor):** `editValue` (`app.js:1356–1376`) captures `prev = document.activeElement` at open (`:1359`) — on the keyboard path the mid itself (tabindex=0, `:1397`; click/Enter/Space handlers `:1395–1399`). `finish()` is single-shot via the `editingValue` guard (`:1365–1366`). Three exits, one line each:
+  - **Enter** (`:1374` → `finish(true)`): `!fromBlur` → `ft.focus()` runs (`:1372`); `prev` (the mid) is connected with rects → first ternary arm wins, dead branch never evaluated.
+  - **Escape** (`:1374` → `finish(false)`): `render()` runs (`:1369`) but `.mid` is static HTML (`index.html:131–142`), so `prev` still passes isConnected+rects → same first arm. (`inp.remove()` at `:1368` precedes the query at `:1371`, so even the live `.mid` subtree then holds only `span.k`/`span.v`.)
+  - **Blur/Tab** (`:1375` → `finish(true, 1)`): `if (!fromBlur && ft)` (`:1372`) is false → focus skipped entirely (v257 semantics); `ft` is computed and discarded, so the query's result cannot affect anything.
+  The branch could only fire differently if `prev` failed **and** a `.step[aria-label]` descendant existed in `.mid`; neither is reachable (class is `stepbtn`; steppers are `.ctl` siblings outside `lmEl`'s subtree, `index.html:132–141`). Repo-wide grep for `.step[` / `class="step"` / `stepbtn` aria-label usage: only this line queries `.step[`; steppers DO carry aria-labels (`index.html:133/135/138/140`) — that's fine, nothing else queries them. **Conclusion: inert; deleted.**
+- **Fix (`app.js:1371`, the only change):** dropped `(lmEl && lmEl.querySelector(".step[aria-label]")) || `; the chain is now `prev-visible ? prev : lmEl`, with `prev`/`lmEl` semantics byte-identical. No comment referenced the branch, so none needed adjusting.
+- **Pin evidence (deletion discipline — behavior-identical pre/post, so the proof is green both sides):**
+
+```
+$ npx playwright test e2e/features.spec.js -g "focus restores|Tab advances focus"   # HEAD, pre-change
+  ✓ inline value editor Tab advances focus (U59)
+  ✓ load/reps value can be keyboard-edited and focus restores (U31)
+  $ npx playwright test e2e/a11y.spec.js -g "field-specific names"                   # HEAD, pre-change
+  ✓ direct-edit inputs have field-specific names (v396)
+  $ npx playwright test e2e/features.spec.js -g "Escape from a direct edit"          # HEAD, pre-change (new pin)
+  ✓ Escape from a direct edit cancels and restores focus to the mid (v398)
+```
+
+  The Escape path of `finish()` had no focus assertion anywhere (a11y v396 presses Escape but asserts only names), so one small pin was added (`e2e/features.spec.js:869`: focus mid → Enter → fill 999 → Escape → `.vin` gone, mid focused, displayed value unchanged) — it passes on HEAD pre-change, proving it pins current behavior. Post-change the same trio + pin:
+
+```
+$ npx playwright test e2e/features.spec.js -g "focus restores|Tab advances focus|Escape from a direct edit"
+  ✓ inline value editor Tab advances focus (U59)
+  ✓ load/reps value can be keyboard-edited and focus restores (U31)
+  ✓ Escape from a direct edit cancels and restores focus to the mid (v398)
+```
+
+- **Precache:** the deletion shrinks the precache — 337,847 → 337,794 B, headroom 73 → **126 B**. No funding needed; `program.js` untouched (empty diff).
+- **Gate after fix:**
+  - `npm run check`: **375 unit pass / 0 fail**, syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: `npx playwright test e2e/features.spec.js -g "focus restores|Tab advances focus|Escape from a direct edit"` — **3 passed** (U31, U59, new v398 pin; identical pre- and post-change).
+  - Full: `npm run e2e` — **445 passed / 0 failed** (444 baseline + 1 new pin; 31.8 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `f732f3ca7fa8949c`. `gym-v398`.
+
+commit: PENDING-LEAD
+
+---
+
 # TEST-REPORT — Cell J (gym UI/UX loop, survey round 5 item T1-1)
 
 ## v397 — a direct-editing tab no longer auto-reloads mid-type

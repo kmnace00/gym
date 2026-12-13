@@ -1368,7 +1368,7 @@
       inp.remove(); valueEl.style.display = "";
       if (commit && isFinite(v)) apply(v); else render();
       var lmEl = vid && document.getElementById(vid) ? /** @type {HTMLElement|null} */ (document.getElementById(vid).parentElement) : null;
-      var ft = /** @type {HTMLElement|null} */ ((prev && prev instanceof HTMLElement && prev.isConnected && prev.getClientRects().length) ? prev : (lmEl && lmEl.querySelector(".step[aria-label]")) || lmEl);
+      var ft = /** @type {HTMLElement|null} */ ((prev && prev instanceof HTMLElement && prev.isConnected && prev.getClientRects().length) ? prev : lmEl);
       if (!fromBlur && ft) try { ft.focus(); } catch(e){}
     }
     inp.onkeydown = function (ev) { if (ev.key==="Enter"||ev.key==="Escape") { ev.preventDefault(); ev.stopPropagation(); finish(ev.key==="Enter"); } };

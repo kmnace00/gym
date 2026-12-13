@@ -862,6 +862,25 @@ test("load/reps value can be keyboard-edited and focus restores (U31)", async ({
   expect(load).toBe(65);
 });
 
+/* Escape is finish()'s third exit (app.js:1374 -> finish(false)): it cancels
+   the typed value and must land focus back on the mid it was opened from.
+   Pin for v398's dead-branch deletion in the focus-restore chain — this
+   behavior is identical pre- and post-change, so the pin passes on both. */
+test("Escape from a direct edit cancels and restores focus to the mid (v398)", async ({ page }) => {
+  await page.goto(url);
+  await page.locator('[data-i="0"]').click();
+  const mid = page.locator("#loadVal").locator("..");
+  const before = await page.locator("#loadVal").innerText();
+  await mid.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".vin")).toBeVisible();
+  await page.locator(".vin").fill("999");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".vin")).toHaveCount(0);
+  await expect(mid).toBeFocused();
+  await expect(page.locator("#loadVal")).toHaveText(before);
+});
+
 test("notify toggle clears stale denied permission on init (U32)", async ({ page }) => {
   await page.addInitScript(() => {
     const Orig = window.Notification;
