@@ -54,7 +54,7 @@ test("rest footer links sit on one even row", async ({ page }) => {
   expect(u.x).toBeGreaterThan(d.x);
 });
 
-test("a New PR hint survives on the rest screen", async ({ page }) => {
+test("a New PR hint survives on the rest screen, even beside a partials cue", async ({ page }) => {
   await seed(page, {
     v: 4, cur: "fri", idx: 0, bodyweight: 165, sessionLog: [],
     state: { "fri:0": { done: 0, load: 60, reps: 6, rir: 2, sets: [] } },
@@ -71,6 +71,41 @@ test("a New PR hint survives on the rest screen", async ({ page }) => {
 
   const fits = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1);
   expect(fits, "the hint must not overflow the rest screen").toBe(true);
+});
+
+/* ND-1 (v407): a partials-flagged lift finished at RIR <= 1 that also sets a
+   PR used to show the partials cue alone (#restMsg) — the PR hint went to
+   #hint (display:none under rest-quiet) and GO-advance cleared it. The PR
+   now rides appended after the cue. Fri idx 4 = Pec deck fly (partial:1,
+   program.js:29, 3 sets, load 100); final set at RIR 1 logging 100 x 8
+   beats the seeded 50 x 6 history best (metric 66.7 vs 100) AND today's
+   earlier 100 x 6 sets (app.js:1473-1475: today's banked sets already hold
+   PR-hood, so the final set must beat their metric too — earlier sets are
+   seeded 100 x 6 (metric 87.5), never 100 x 8, or no PR fires at all). */
+test("a PR on a partials finish shows beside the partials cue on the rest screen", async ({ page }) => {
+  await seed(page, {
+    v: 4, cur: "fri", idx: 4, bodyweight: 165, sessionLog: [],
+    state: {
+      "fri:4": {
+        done: 2, load: 100, reps: 8, rir: 1,
+        sets: [{ load: 100, reps: 6, rir: 1 }, { load: 100, reps: 6, rir: 1 }],
+        lastRir: 1
+      }
+    },
+    liftHistory: {
+      "fri:4": [{ date: "2026-10-01", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 3 }]
+    }
+  });
+
+  await page.locator(".liftrow").nth(4).click();
+  await page.locator("#doneBtn").click();
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await expect(page.locator("#restMsg")).toContainText("partials");
+  await expect(page.locator("#restMsg")).toContainText("New PR");
+  await expect(page.locator("#restMsg")).not.toContainText("Stretch");
+
+  const fits = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1);
+  expect(fits, "the appended hint must not overflow the rest screen").toBe(true);
 });
 
 test("set log shows a row per set and records the values", async ({ page }) => {

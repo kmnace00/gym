@@ -1,3 +1,33 @@
+# TEST-REPORT — Cell U (gym UI/UX loop, ND-1)
+
+## v407 — a PR on a partials-flagged finish appends after the partials cue instead of vanishing
+
+- **Baseline (v406, HEAD 8052f22):** 385 unit / typecheck clean / 458 e2e; precache **62 B headroom** (`node tools/check-sw-cache.js` OK, digest `8d024fd2c3a0f110`; 337,858 B under the 337,920 B ceiling — `test/size.test.js:54` asserts `< 330 * 1024`).
+- **Defect (re-verified in code):** `restMsg` (`rest.js:90-95` pre-fix) returned only `"Add bottom-half partials to failure — then rest."` when `note === "partials"`, ignoring its `hint` param — so a PR set on the final set of a flagged lift (`app.js:1490-1495` sets `hintText` unconditionally, independent of the partials branch at `:1497`) never reached `#restMsg` (the aria-live rest surface, `index.html:39`). `#hint` is `display:none` under rest-quiet (`style.css:367`), and GO-advance cannot carry it either: the `advanceTo` handler runs `resetEdit()` (`app.js:962`), which clears `hintText` (`app.js:1741`) — a hint deferred to GO dies on advance. The hint path itself is live: `restctl.start` stores it (`restctl.js:152`) and calls `Rest.restMsg(note, sec, deps.exRest(), ctx.hint)` (`restctl.js:154`); read-coherence checked — `ctx.hint` is the same string set just before this `start` call (`app.js:1511` passes `hintText`, still intact because `resetEdit` ran before the PR was computed at `app.js:1484`... no: `hintText` is cleared at `:1484` and the PR set at `:1491`, `restNote` at `:1500`, `start` at `:1511` — so `ctx.hint` carried the PR string; only `restMsg`'s partials branch dropped it).
+- **Fix (rest.js one branch):** the partials branch composes `"Add bottom-half partials to failure — then rest." + (hint ? " " + hint : "")`; the `+30s` prefix at `rest.js:94` wraps the composed string unchanged; non-partials paths byte-identical. `app.js` hint-setting flow and `restctl` untouched; `program.js` untouched.
+- **Precedence rationale (as approved):** the partials cue is a time-sensitive instruction for the rest about to happen; the PR is information about the set just logged. Appending loses neither. Queue-at-GO rejected because GO-tap advance clears `hintText` via `resetEdit` (`app.js:962` → `:1741`).
+- **Wrap check (390px):** `.tlabel span` is `display:block` with no `nowrap` (`style.css:290`); only `strong` carries `nowrap/ellipsis` (`:289`); `.tlabel` is `flex:1;min-width:0` (`:288`) inside the flex `.timer`. The longest hint `app.js:1491-1493` can build — `New PR — 1,000 lb × 12 (est. 1RM 1500)` — composes to ~99 chars beside the cue; it wraps rather than clips, and the e2e pins `scrollHeight <= innerHeight + 1` with the live timer at the suite's 390px width.
+- **Failing-first evidence (pre-fix, HEAD 8052f22 + tests only):**
+  ```
+  ✖ restMsg picks the partials or stretch cue, prefixing only when lengthened (test/rest.test.js:49)
+      AssertionError: 'Add bottom-half partials to failure — then rest.' == 'Add bottom-half partials to failure — then rest. New PR — 60 × 6'
+        at TestContext.<anonymous> (test/rest.test.js:64:10)
+  ```
+  ```
+  ✘  2 e2e/features.spec.js:82:1 › a PR on a partials finish shows beside the partials cue on the rest screen
+      Error: expect(locator).toContainText(expected) failed
+      Locator: locator('#restMsg')
+      Expected substring: "New PR"
+      Received string:    "+30s for 0–1 RIR · Add bottom-half partials to failure — then rest."
+  ```
+  **The old unit pin flipped intentionally:** `test/rest.test.js:61` asserted the discard (`// the in-rest cue wins`) — it encoded the bug. Rewritten to the append contract: `restMsg("partials", 120, 120, "New PR — 60 × 6")` → cue + `" New PR — 60 × 6"`; the lengthened variant (`restMsg("partials", 150, 120, …)`) keeps the `+30s for 0–1 RIR · ` prefix leading the composed string; empty-hint partials stays byte-identical. The unit total does not change (385 — pins rewritten in place, not added).
+- **E2E seed note:** `fri:4` is Pec deck fly (`partial:1`, `program.js:29`, 3 sets, load 100) — idx 4, seated fifth in Friday's list (the existing partials tests use `fri:5` Leg extension). Final set at RIR 1 logging 100×8 beats the seeded `50×6` history best (metric 66.7 vs 100) and today's earlier sets only if they are seeded lighter: `app.js:1473-1475` folds today's banked sets into `prevBest`, so same-day 100×8 sets would suppress the PR entirely (the first post-fix seed did exactly that and read partials-only with an empty hint; corrected to 100×6).
+- **Sites changed:** `rest.js` (one branch + two comment trims); `test/rest.test.js` (pin flip + new asserts, same test); `e2e/features.spec.js` (test `:57` title extended + new test `:85`). `app.js`, `restctl.js`, `program.js` untouched.
+- **Precache:** 337,858 → 337,910 B, headroom 62 → **10 B** (funded by condensing the `restMsg` JSDoc header and this change's comments only; ceiling untouched; `test/size.test.js` `< 330 * 1024` still green).
+- **Gate (post-fix):** `npm run check` — 385 unit, 0 fail (output pasted in the cell report); `npm run typecheck` — clean; `npm run e2e` — 459 passed (458 + 1 new ND-1 test), 0 failed; `node tools/check-sw-cache.js` — OK, digest `fdbcfaf4a3389263`. `gym-v407`.
+
+---
+
 # TEST-REPORT — Cell T (gym UI/UX loop, survey round 8 item T1-3)
 
 ## v406 — the import boundary rounds numeric fields like every in-app writer
