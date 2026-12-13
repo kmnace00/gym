@@ -1,3 +1,32 @@
+# TEST-REPORT — Cell O (gym UI/UX loop, survey round 7 item T1-1)
+
+## v401 — merging a backup no longer persists an abandoned set edit's working load
+
+- **Baseline (v400, HEAD d4ab7b3):** 380 unit / typecheck clean / 448 e2e; precache 337,267 B, **653 B headroom** under the 330 KB ceiling (`test/size.test.js:54`: `bytes < 330 * 1024` = 337,920 B).
+- **Defect (re-verified in code):** round 28 (`resetEdit()` before the merge, BACKLOG:95) was re-broken by round 38's parse-before-mutate reorder (Nov 23, BACKLOG:105): `Gym.importMerge(payload, ...)` (`app.js:2074` pre-fix) deep-clones the base inside `mergePayload` (`store.js:977`, `JSON.parse(JSON.stringify(base))`) and saves it (`store.js:1084` pre-fix) **before** `resetEdit()` (`app.js:2075` pre-fix) — the clone carries the live edit's working load (`startEdit` set working load 77, captured `editBackup` 60, `app.js:1277-1279`). When the local record wins the merge, the stored record keeps 77 instead of the pre-edit 60. The replace path is unaffected (`importRaw` does not clone the live payload; `resetEdit` at `app.js:2050` still acts on the old object).
+- **Fix shape (Option A — parse split, app-side validate):** `importMerge`'s parse phase extracted verbatim as pure `prepareMerge(raw)` (`store.js:1068-1085`): `checkImportSize` → `migrate` → `__future` throw ("Backup is from a newer version of the app") → salvage (recovered>0 → normalized empty payload + `salvaged` marker) → else "Not a valid Gym backup". `importMerge` (`store.js:1090-1096`) now delegates: `prepareMerge` → `mergePayload` → `save` → copies the marker onto the merged result (marker was previously stamped on the merged object — same observable shape for its one reader, `app.js:2088`). Exported (`store.js:1236`). Handler (`app.js:2071-2089`): `Gym.prepareMerge(...)` first; only on success `resetEdit(); planMsg = ""; timerIdle("", "")` (byte-identical sibling line, `app.js:2077`), then `importMerge`, then `Gym.snapshot(payload, "pre-merge")` (`app.js:2080`) — the snapshot now captures the **post-resetEdit** (pre-edit) payload, per round 72's rule.
+- **Error-parity verification:** both throw strings are single-sourced in `prepareMerge` and flow to the unchanged catch (`app.js:2089`): future → "That backup is from a newer version of the app — reload the app, then try again"; invalid → "Import failed — not a Gym backup". The salvaged branch returns a prepared payload identically to pre-fix `importMerge`'s salvage construction (same `emptyPayload`+normalize), and the marker reaches the merged result (U17s asserts the "Recovered" message). The second parse inside `importMerge` is deterministic (pure functions of the same raw string) and `save()` never throws (returns boolean, `store.js:637-642`), so a validated file cannot fail between validate and merge.
+- **Failing-first evidence (pre-fix, HEAD d4ab7b3 + tests only), `npx playwright test e2e/features.spec.js -g "U17"`:**
+  ```
+  ✖ merging a backup abandons a set edit before applying (U17) (features.spec.js:378)
+      Expected: 60  Received: 77  (stored.state["fri:0"].load)
+  ✖ merging a salvaged backup also abandons a set edit before applying (U17s) (features.spec.js:405)
+      Expected: 60  Received: 77
+  ```
+  U17's pre-existing "Done editing gone" assertion kept; the two stored-load assertions (`load 60` pre-edit, `sets[0].load 77` intact) pin the leak on both the clean and salvaged merge branches.
+- **Post-fix targeted:** `npx playwright test e2e/features.spec.js -g "U17|U22|U28"` — **4 passed** (U17, U17s, U22 parse-failure preservation, U28 rest+edit preservation). Import/merge/restore neighborhood (`features+enhancements+progress+pass3`): **193 passed**.
+- **Precache:** 337,267 → 338,071 B after the fix (+804 B gross), **151 B over** the ceiling — funded by condensing seven historical comments in the touched files (the two new v401 comments, B3-17 size guard, B5-06 `importRaw` JSDoc, B4-02 salvage banner, the `migrate` header, `cancelPendingAdvance` — wording only, rules unchanged where they live, reasoning in their BACKLOG entries) → 336,809 B, headroom 653 → **1,111 B**. Ceiling untouched; `program.js` untouched (empty diff).
+- **Gate after fix:**
+  - `npm run check`: **380 unit pass / 0 fail**, syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: U17/U17s/U22/U28 — **4 passed**; features+enhancements+progress+pass3 — **193 passed**.
+  - Full: `npm run e2e` — **449 passed / 0 failed** (448 baseline + 1 new U17s; 31.9 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `753851996fc029fb`. `gym-v401`.
+
+commit: PENDING
+
+---
+
 # TEST-REPORT — Cell N (gym UI/UX loop, survey round 6 item T1-2)
 
 ## v400 — a bare {"v":5} is not a backup

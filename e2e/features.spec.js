@@ -396,6 +396,37 @@ test("merging a backup abandons a set edit before applying (U17)", async ({ page
   await page.locator("#modalClose").click();
   await page.locator(".liftrow").first().click();
   await expect(page.locator("#doneBtn")).not.toHaveText("Done editing");
+  /* the abandoned edit's working load (77) must not persist through the merge */
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(stored.state["fri:0"].load).toBe(60);
+  expect(stored.state["fri:0"].sets[0].load).toBe(77);
+});
+
+test("merging a salvaged backup also abandons a set edit before applying (U17s)", async ({ page }) => {
+  await seed(page, {
+    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
+    state: { "fri:0": { load: 60, reps: 6, rir: 2, done: 1, topHits: 0, lastRir: 2, exId: "fri-smith-squat",
+      sets: [{ load: 77, reps: 8, rir: 1 }] } },
+    liftHistory: {}, sessionLog: []
+  });
+  await page.locator(".liftrow").first().click();
+  await page.locator('.setrow[data-set="0"]').click();
+  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
+  const backup = JSON.stringify({
+    v: 5, cur: "fri", idx: 0, bodyweight: 170, bodyweightSet: false,
+    state: { "fri:0": { load: 30, reps: 4, rir: 3, done: 0, topHits: 0, lastRir: null, exId: "fri-smith-squat" } },
+    liftHistory: { "fri:0": [{ date: "2026-10-26", load: 55, reps: 6, rir: 2, setsDone: 3, sets: [{ load: 55, reps: 6, rir: 2 }] }] },
+    sessionLog: []
+  }) + "}}TRUNCATED";
+  await page.locator("#menuBtn").click();
+  await page.setInputFiles("#importFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
+  await expect(page.locator("#modalMsg")).toContainText("Recovered");
+  await page.locator("#modalClose").click();
+  await page.locator(".liftrow").first().click();
+  await expect(page.locator("#doneBtn")).not.toHaveText("Done editing");
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(stored.state["fri:0"].load).toBe(60);
+  expect(stored.state["fri:0"].sets[0].load).toBe(77);
 });
 
 test("menu hides out-of-contract calibration values (U19)", async ({ page }) => {

@@ -371,12 +371,9 @@
     return p;
   }
 
-  /* v1 → v2 → v3 → v4 → v5; unknown/future versions are flagged, never dropped.
-     v4 had no `bodyweightSet`, so derive it the way its merge rule behaved:
-     165 was the unset default, anything else was a real choice.
-     v400: a bare {"v":N} carries no Gym data — null BEFORE any migration
-     synthesizes the payload keys (migrateV2 would mask it), but after the
-     future check so a keyless v99 keeps its __future flag, never dropped. */
+  /* v1 → v2 → v3 → v4 → v5; future flagged, never dropped. v4 bodyweightSet:
+     165=unset default, else a real choice. v400: bare {"v":N} → null BEFORE
+     migration synthesizes keys, AFTER the future check (keyless v99 flags). */
   function migrate(raw) {
     var p;
     try { p = JSON.parse(raw); } catch (e) { return null; }
@@ -392,11 +389,8 @@
     return normalize(p);
   }
 
-  /* ── corrupt-payload salvage (B4-02) ─────────────────────────────────────
-     Bytes that do not parse (or parse to something that is not a payload)
-     are recovered as far as they still balance, not discarded — months of
-     history ride on it. A truncated tail is never guessed; everything
-     recovered runs the import sanitize path (hostile keys die). */
+  /* ── corrupt-payload salvage (B4-02): recover as far as bytes balance;
+     truncated tail never guessed; hostile keys die in sanitize.          */
   function skipWs(s, i) {
     while (i < s.length) {
       var c = s[i];
@@ -676,9 +670,7 @@
   /** Serialize a payload for export. */
   function exportPayload(p) { return JSON.stringify(p); }
 
-  /* Defence in depth (B3-17): a multi-MB "backup" must never reach JSON.parse.
-     The shell rejects oversized files before reading; these guards catch any
-     caller that skips that step. */
+  /* B3-17: oversized files never reach JSON.parse (shell rejects first). */
   var MAX_IMPORT_CHARS = 5000000;
   function checkImportSize(raw) {
     if (typeof raw !== "string" || raw.length > MAX_IMPORT_CHARS) {
@@ -686,9 +678,7 @@
     }
   }
 
-  /** Parse a backup raw string and save it; throws when it is not valid.
-      B5-06: bytes that fail to migrate are salvaged exactly as load() does
-      at boot. Returns the payload, plus a `salvaged` marker when it did.  */
+  /* B5-06: parse+save a backup; unmigratable bytes salvage like load(). */
   function importRaw(raw) {
     checkImportSize(raw);
     var m = migrate(raw);
@@ -1059,29 +1049,35 @@
     return normalize(out);
   }
 
-  /** Merge a backup into the current payload (never discards current data).
-      B5-06: unparseable bytes salvage like importRaw; the result carries a
-      `salvaged` marker.                                                  */
-  function importMerge(base, raw, stats) {
+  /* v401: importMerge's parse phase, split out so the shell can validate
+     BEFORE abandoning live edit state (U17/U22/U28). Pure.                */
+  function prepareMerge(raw) {
     checkImportSize(raw);
     var m = migrate(raw);
     if (m && m.__future) throw new Error("Backup is from a newer version of the app");
     if (!m) {
       var s = salvage(raw);
       if (s.recovered > 0) {
-        var salvaged = emptyPayload();
-        salvaged.liftHistory = s.liftHistory;
-        salvaged.sessionLog = s.sessionLog;
-        salvaged = normalize(salvaged);
-        var mergedSalv = mergePayload(base, salvaged, stats);
-        save(mergedSalv);
-        Object.defineProperty(mergedSalv, "salvaged", { value: { recovered: s.recovered, dropped: s.dropped }, configurable: true });
-        return mergedSalv;
+        m = emptyPayload();
+        m.liftHistory = s.liftHistory;
+        m.sessionLog = s.sessionLog;
+        m = normalize(m);
+        Object.defineProperty(m, "salvaged", { value: { recovered: s.recovered, dropped: s.dropped }, configurable: true });
+        return m;
       }
       throw new Error("Not a valid Gym backup");
     }
+    return m;
+  }
+
+  /** Merge a backup into the current payload (never discards current data).
+      B5-06: unparseable bytes salvage like importRaw; the result carries a
+      `salvaged` marker.                                                  */
+  function importMerge(base, raw, stats) {
+    var m = prepareMerge(raw);
     var merged = mergePayload(base, m, stats);
     save(merged);
+    if (m.salvaged) Object.defineProperty(merged, "salvaged", { value: m.salvaged, configurable: true });
     return merged;
   }
 
@@ -1223,7 +1219,7 @@
     finalizeSession: finalizeSession, startSession: startSession, rollSession: rollSession, reopenSession: reopenSession,
     resetLift: resetLift, resetDay: resetDay, bankedSnapshot: bankedSnapshot,
     markBackup: markBackup, backupAgeDays: backupAgeDays, backupDue: backupDue, hasData: hasData,
-    mergePayload: mergePayload, importMerge: importMerge, reconcile: reconcile,
+    mergePayload: mergePayload, importMerge: importMerge, prepareMerge: prepareMerge, reconcile: reconcile,
     deloadActive: deloadActive,
     todayDay: todayDay, actualDay: actualDay, validDay: validDay, validDate: validDate,
     dateKey: dateKey, sessionDate: sessionDate, savedAtOf: savedAtOf, storedSavedAt: storedSavedAt

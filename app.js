@@ -1716,7 +1716,7 @@
   });
 
   /* ── navigation ── */
-  /* Manual lift switches cancel pending auto-advance (no surprise GO jumps). */
+  /* Manual switches cancel pending auto-advance. */
   function cancelPendingAdvance() { restCtl.cancelPendingAdvance(); }
   /* leaving mid-edit: restore working values so the next set starts clean. */
   function resetEdit() {
@@ -2070,9 +2070,11 @@
     var reader = new FileReader();
     reader.onload = function () {
       try {
+        /* v401: validate before abandoning the live edit (U17/U22/U28). */
+        Gym.prepareMerge(String(reader.result));
+        resetEdit(); planMsg = ""; timerIdle("", "");
         var stats = { added: 0, collisions: 0 };
         var merged = Gym.importMerge(payload, String(reader.result), stats);
-        resetEdit(); planMsg = ""; timerIdle("", "");
         var snapOk = Gym.snapshot(payload, "pre-merge");
         adoptStoredStamp(); /* v389: user-intended replace wins over storage */
         payload = Gym.reconcile(merged, DAYS); cur = payload.cur; idx = payload.idx;
