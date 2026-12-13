@@ -204,6 +204,44 @@ test("restarting a lift mid-rest idles the rest (v399)", async ({ page }) => {
   await expect(page.locator("#doneBtn")).toBeVisible(); // editor back, not stuck behind rest-quiet
 });
 
+test("restarting a lift with a failed snapshot write says so (v404)", async ({ page }) => {
+  await page.goto(url);
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click();
+  await page.locator("#skipRest").click(); // end rest, back to the lift — one set logged
+  await expect(page.locator("#setCount")).toContainText("Set 2 of 3");
+
+  /* only the snapshot key throws, exactly like pass3's reset-day probe: the
+     restart itself must still happen, and the hint must say there is no undo copy */
+  await page.evaluate(() => {
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (String(k).indexOf("-snapshot") >= 0) throw new Error("QuotaExceededError");
+      return orig.call(this, k, v);
+    };
+  });
+  await page.evaluate(() => localStorage.removeItem("gym-tool-v2-snapshot"));
+
+  await page.locator("#resetLiftBtn").click();
+  await page.locator("#resetLiftBtn").click(); // two taps
+  await expect(page.locator("#setCount")).toContainText("Set 1 of 3");
+  await expect(page.locator("#hint"), "the lift restarts, but the lost undo copy must be said in the lift view").toContainText("(no undo copy — storage full)");
+  expect(await page.evaluate(() => localStorage.getItem("gym-tool-v2-snapshot")), "no pre-restart copy exists to restore").toBeNull();
+});
+
+test("a successful restart shows no storage-full hint (v404)", async ({ page }) => {
+  await page.goto(url);
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click();
+  await page.locator("#skipRest").click();
+  await expect(page.locator("#setCount")).toContainText("Set 2 of 3");
+  await page.locator("#resetLiftBtn").click();
+  await page.locator("#resetLiftBtn").click(); // two taps
+  await expect(page.locator("#setCount")).toContainText("Set 1 of 3");
+  await expect(page.locator("#hint")).not.toContainText("no undo copy");
+  expect(await page.evaluate(() => localStorage.getItem("gym-tool-v2-snapshot")), "the happy path keeps its undo copy").not.toBeNull();
+});
+
 test("reset day clears all lifts via the menu (two taps)", async ({ page }) => {
   await page.goto(url);
   await page.locator(".liftrow").first().click();

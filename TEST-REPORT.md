@@ -1,3 +1,31 @@
+# TEST-REPORT — Cell R (gym UI/UX loop, survey round 8 item T1-1)
+
+## v404 — restarting a lift says when there is no undo copy
+
+- **Baseline (v403, HEAD c616b1b):** 380 unit / typecheck clean / 455 e2e; precache **545 B headroom** (`node tools/check-sw-cache.js` OK, digest `a31ad40fdcf11508`).
+- **Defect (re-verified in code):** `doRestartLift()` (`app.js:1543-1545`) called `Gym.snapshot(payload, "pre-restart-lift")` and ignored its return — the only one of six snapshot-write sites that does. The other five capture the bool and surface it via `saveResult(snapOk)` (`app.js:2047`), which appends ` (no undo copy — storage full)` on failure: restore (`app.js:2060`), merge (`app.js:2087`), reset-day (`app.js:2368`), clear-all (`app.js:2374`), snapshot-restore (`app.js:2471`). On a quota failure restart-lift therefore cleared the sets with no undo copy and no signal. (Cell M left this exact nit noted out of scope in the v399 BACKLOG entry; survey round 8 T1-1 is it.)
+- **Channel verification (why `#hint`, not `setMsg`):** siblings speak through `setMsg` into `#modalMsg` inside the menu modal — hidden in lift view. The lift view's own channel is `#hint` (`index.html:149`, `aria-live="polite"`), painted by `renderLift` from the module vars `hintText`/`hintGood` (`app.js:818-819`). Reachability: `#resetLiftBtn` (`index.html:120`) exists only inside `#liftView` (`#liftView` is `display:none` outside lift view, `app.js:294`; `.sethead` is also `display:none` under rest-quiet, `style.css:362`, with `#hint` hidden by the same rule at `:367`) — there is no day-view instance, so no save-bar fallback is needed and none was built. The one mid-rest path (Cell M's peek → set-row tap → Restart) runs with rest-quiet lifted by `startEdit` (`editSet >= 0` clears the quiet, `app.js:983-985`) and the trio then idles the rest anyway (`app.js:986`'s `syncRestQuiet` re-evaluates with the idle phase), so the hint paints in that chain too.
+- **Ordering verification:** `doRestartLift` opens with `resetEdit(); planMsg = ""; timerIdle("", "")` (`app.js:1544`). `resetEdit` clears `hintText`/`hintGood` (`app.js:1737`); `timerIdle`'s `apply()` (`app.js:1067`) never touches `hintText` (its idle paint only re-evaluates rest-quiet and rest-label text). So the failure branch sets `hintText` **after** both clears (right after `Gym.resetLift`) and **before** `commit(); render()`, letting `renderLift` paint it. On success the branch does not run — `hintText` stays `""` (set by `resetEdit`), zero behavior change on the happy path.
+- **Fix (`app.js`, 2 statements):** `var snapOk = Gym.snapshot(payload, "pre-restart-lift");` (was a bare call) + `if (!snapOk) { hintText = "Sets cleared (no undo copy — storage full)"; hintGood = false; }` after `Gym.resetLift(...)`. The exact house suffix from `saveResult` (`app.js:2047`) is embedded verbatim after a complete honest sentence; no success message added (failure-only surfacing, per lead scope). `snapshot()` itself (`store.js:650-652`) and the other five sites are untouched.
+- **Failing-first evidence (pre-fix, HEAD c616b1b + tests only), `npx playwright test e2e/features.spec.js -g "v404"`:**
+  ```
+  ✘ restarting a lift with a failed snapshot write says so (v404)
+      Error: the lift restarts, but the lost undo copy must be said in the lift view
+      expect(locator).toContainText(" (no undo copy — storage full)") failed
+      Locator: 'gid=hint'  Expected substring: "(no undo copy — storage full)"  Received string: ""
+  ✓ a successful restart shows no storage-full hint (v404)
+  ```
+  Harness shape: the key-scoped `Storage.prototype.setItem` stub from `pass3.spec.js:252` (throws only for keys containing `-snapshot`) — the main payload write and `commit()` still land, so the save bar stays quiet and cannot mask or substitute for the hint; the discriminating observable is `#hint` content plus the absent `gym-tool-v2-snapshot` key. Post-fix: **13 passed** in the restart neighborhood (`-g "restart"`, incl. Cell M's `features.spec.js:189` mid-rest pin and U115/U87 focus pins).
+- **Precache:** 337,375 → 337,486 B (+111 B: the capture + hint line, version bump); headroom 545 → **434 B** under the 330 KiB ceiling (`test/size.test.js:54`) — no comment condensing needed, ceiling untouched, `program.js` untouched (empty diff).
+- **Gate after fix:**
+  - `npm run check`: **380 unit pass / 0 fail**, syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: restart neighborhood — **13 passed**; `pass3`+`notify`+`progress` snapshot/undo neighborhood — **56 passed**.
+  - Full: `npm run e2e` — **457 passed / 0 failed** (455 baseline + 2 new; 33.8 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `00e8c2c4aeeaf31b`. `gym-v404`.
+
+---
+
 # TEST-REPORT — Cell Q (gym UI/UX loop, survey round 7 item T1-3)
 
 ## v403 — the print sheet re-renders the day on `beforeprint`, so it never prints boot rows

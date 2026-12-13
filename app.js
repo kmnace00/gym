@@ -1542,8 +1542,9 @@
   /* restart this lift: clear its sets, keep the working weight (two taps) */
   function doRestartLift() {
     resetEdit(); planMsg = ""; timerIdle("", "");
-    Gym.snapshot(payload, "pre-restart-lift");
+    var snapOk = Gym.snapshot(payload, "pre-restart-lift");
     Gym.resetLift(payload, cur, idx);
+    if (!snapOk) { hintText = "Sets cleared (no undo copy — storage full)"; hintGood = false; }
     commit(); render();
     var ae = document.activeElement;
     if (!ae || ae === document.body || ae.disabled || !ae.getClientRects().length) {
