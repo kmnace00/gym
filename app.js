@@ -377,6 +377,14 @@
     }
   }
 
+  /* v403: beforeprint fires synchronously before the sheet renders; the
+     print CSS resurrects #dayView, whose DOM render() never touches while
+     a lift or Progress is open (render dispatches to the current view
+     only), so a boot-painted sheet would lie about sets logged since.
+     Refresh the day here — renderDay rebuilds only #dayView internals,
+     which hold no focus outside day view, so the open view is undisturbed. */
+  window.addEventListener("beforeprint", function () { renderDay(); });
+
   function renderDay() {
     var list = DAYS[cur].ex, totalDone = 0, totalSets = 0, i, hasHist = false;
     for (i = 0; i < list.length; i++) {

@@ -1127,6 +1127,158 @@ test("print rows stay compact on a tall canvas (U140)", async ({ page }) => {
   expect(minH).toBe("44px"); // pre-fix: 58px from the screen-only tall tier
 });
 
+/* Print freshness (v403, survey r7 T1-3): render() paints only the current
+   view, so #dayView's DOM is whatever the last day paint left — boot rows…
+   While a lift is open, logging a set updates only the lift/truth (loaded,
+   persisted, rest running), never #dayView, which the print sheet resurrects
+   unconditionally (style.css @media print). #doneBtn reads "Set Done" with
+   a live rest until the set is tapped into edit, and the load stepper
+   persists on click — so the sharpest staleness signal is the load itself:
+   boot paints the default 60 lb for a lift whose history says 70, the
+   stepper raises the working load to 75 before any set is logged, and the
+   sheet must then read 75 lb. beforeprint fires synchronously before the
+   sheet renders, so the fix refreshes the day there; Playwright's
+   emulateMedia does NOT fire it, hence the manual dispatch, which exercises
+   an addEventListener handler faithfully. */
+test("print sheet shows the current working load, not the boot rows (U162)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await seed(page, {
+    v: 2, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 0, load: 60, reps: 6, rir: 2, topHits: 0, lastRir: null, sets: [] } },
+    liftHistory: {
+      "fri:0": [
+        { date: "2026-10-01", load: 70, reps: 8, rir: 2, hitTop: true, setsDone: 3 },
+        { date: "2026-10-08", load: 70, reps: 8, rir: 2, hitTop: true, setsDone: 3 }
+      ]
+    }
+  });
+  // boot painted load 60 — the suggestion (72.5) exists only in the lift view
+  expect(await page.locator('.liftrow[data-i="0"] .liftmeta').innerText(),
+    "boot day rows show the pre-suggestion load").toContain("Load 60");
+
+  await page.locator('.liftrow[data-i="0"]').click();
+  await expect(page.locator("#exName")).toBeVisible();
+  await expect(page.locator("#applyLoad")).toBeVisible(); // open the suggestion (72.5)
+  await page.locator("#applyLoad").click();
+  await page.locator("#loadUp").click(); // 72.5 -> 75 before any set
+  await expect(page.locator("#loadVal")).toHaveText("75");
+
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  const r = await page.evaluate(() => {
+    const row = document.querySelector('.liftrow[data-i="0"]');
+    return {
+      meta: row ? row.querySelector(".liftmeta").textContent : "",
+      check: row ? row.querySelector(".liftstatus").textContent : ""
+    };
+  });
+  expect(r.meta, "printed sheet reflects the stepped working load").toContain("Load 75"); // pre-fix: Load 60 (boot rows)
+  expect(r.check, "no set was logged — no ✓ mark appears either way").toBe("");
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
+/* The load leg above needs the lift view; the done/✓ leg is leg-only — a
+   partial set shows in the day summary ("min left") but never a ✓ (that
+   needs a whole lift done). So: complete the whole lift behind the lift
+   view, then print. Each Set Done starts a rest, so the rest-peek dance
+   (details → set row → tap) is needed to log the next set on the same lift;
+   the last set's goNextBtn then navigates away. */
+test("print sheet shows a completed lift's ✓ after finishing it in the lift view (U163)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await seed(page, {
+    v: 2, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 0, load: 60, reps: 6, rir: 2, topHits: 0, lastRir: null, sets: [] } },
+    liftHistory: {}
+  });
+  expect(await page.locator('.liftrow[data-i="0"] .liftstatus').innerText(),
+    "boot rows carry no ✓").toBe("");
+
+  await page.locator('.liftrow[data-i="0"]').click();
+  await expect(page.locator("#exName")).toBeVisible();
+  /* log the sets in the lift view — never returning to day view. Each Set
+     Done starts a rest; between sets peek open → tap the set row into edit
+     (lifts rest-quiet) → skip the rest. Keyboard Enter on #detailsBtn
+     toggles the peek; a mouse click alone races the rest tick (which
+     blurs timerBar focus on phase changes) and the button's own label
+     swap. Re-focus + re-press until the peek lands — each press is a
+     plain toggle, so a retry is safe. The /active/ wait comes after the
+     peek: the rest only arms on the first tick (~200 ms), so waiting for
+     the class before the peek races its own blur. */
+  for (let s = 0; s < 2; s++) {
+    await page.locator("#doneBtn").click();
+    for (let tries = 0; tries < 5; tries++) {
+      await page.locator("#detailsBtn").focus();
+      await page.keyboard.press("Enter");
+      try { await expect(page.locator("#app")).toHaveClass(/show-details/); break; }
+      catch (e) { if (tries === 4) throw e; }
+    }
+    await expect(page.locator("#timerBar")).toHaveClass(/active/);
+    await page.locator('.setrow[data-set="' + s + '"]').click(); // tap into edit (lifts rest-quiet)
+    await expect(page.locator("#doneBtn")).toBeVisible();
+    await page.locator("#skipRest").click(); // end the rest so the next Set Done logs
+    await expect(page.locator("#timerBar")).not.toHaveClass(/active/);
+  }
+  /* hide the peek — finishes the open edit so the next Set Done logs a fresh
+     set rather than committing the edit */
+  await page.locator("#detailsBtn").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#doneBtn")).not.toHaveText(/Done editing/);
+  await page.locator("#doneBtn").click(); // third set — the lift completes; #goNextBtn appears below
+  await expect(page.locator("#goNextBtn")).not.toHaveAttribute("hidden"); // lift complete — navigated away
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById("dayView")).display),
+    "we never returned to the day view").toBe("none");
+
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  const r = await page.evaluate(() => {
+    const row = document.querySelector('.liftrow[data-i="0"]');
+    return {
+      meta: row ? row.querySelector(".liftmeta").textContent : "",
+      check: row ? row.querySelector(".liftstatus").textContent : "",
+      done: row ? row.classList.contains("done") : false
+    };
+  });
+  expect(r.check, "printed sheet shows the ✓ of the lift finished in lift view").toBe("✓"); // pre-fix: "" (boot rows)
+  expect(r.done, "printed row carries the done class").toBe(true);
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
+/* Non-print regression for the refresh: dispatching beforeprint in normal
+   flow must not break the current view, and renderDay must not disturb the
+   focused lift-view element (it rebuilds only #dayView internals — a
+   focused day row can exist only in day view, where the rebuild is a
+   refresh). Here #doneBtn is focused mid-flow: after beforeprint it must
+   still be focused and still log the set. */
+test("beforeprint in normal flow keeps the lift view and its focus (U164)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await seed(page, {
+    v: 2, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 0, load: 60, reps: 6, rir: 2, topHits: 0, lastRir: null, sets: [] } },
+    liftHistory: {}
+  });
+  await page.locator('.liftrow[data-i="0"]').click();
+  await expect(page.locator("#exName")).toBeVisible();
+  await page.locator("#doneBtn").focus();
+
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await expect(page.locator("#exName")).toBeVisible(); // still in the lift view
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.id),
+    "renderDay rebuilt only day internals; the lift view's focus is untouched").toBe("doneBtn");
+  await expect(page.locator("#doneBtn")).toBeVisible();
+  await page.locator("#doneBtn").click(); // the focused button still logs its set
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
 test("print sheet hides day-switcher chrome (U138)", async ({ page }) => {
   await page.goto(url);
   await page.emulateMedia({ media: "print" });

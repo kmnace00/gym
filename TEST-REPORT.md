@@ -1,3 +1,32 @@
+# TEST-REPORT — Cell Q (gym UI/UX loop, survey round 7 item T1-3)
+
+## v403 — the print sheet re-renders the day on `beforeprint`, so it never prints boot rows
+
+- **Baseline (v402, HEAD 9b51370):** 380 unit / typecheck clean / 452 e2e; precache **1,061 B headroom** (`node tools/check-sw-cache.js` OK, digest `78635d5430062e9c`).
+- **Defect (re-verified in code):** `render()` (`app.js:901-909`) paints only the current view (`day` → `renderDay()`, `progress` → `renderProgress()`, else `renderLift()`). The print CSS resurrects `#dayView` unconditionally (`style.css:757-758`: `.view{display:none!important}` + `#dayView{display:flex!important}`). So the forced day sheet can be STALE: boot → open a lift → log/step sets (persisted via `commit()`, `app.js:230`) → print without returning to day view → the sheet shows boot-time rows (old loads, no ✓ marks), because `#dayView`'s DOM was last rendered at boot (or whenever day view last showed). Same staleness from Progress view. Data on screen ≠ data on paper — the printed sheet lied.
+- **Render-structure verification:** `renderDay()` is the day-specific renderer (`app.js:380` pre-fix / `:387` post-fix); it reads live state via `st(cur, i)` (`app.js:43`) and `workingLoad(s)` (`app.js:434`), so a fresh call paints truth. Calling `render()` on `beforeprint` would NOT fix it: while a lift is open it dispatches to `renderLift()` and never touches `#dayView`. (Verified empirically in the failing-first tests: the boot rows persist across the whole lift-view flow pre-fix.) `applyVisibility()` (`app.js:288-297`) toggles `dayView.style.display` by view — but the print sheet overrides with `!important`, and `renderDay()` does not call `applyVisibility`, so the print display is unaffected. **`afterprint`: nothing to restore** — the print CSS is media-scoped and the refresh is idempotent DOM; no state changes persist.
+- **Focus-disturbance reasoning:** `renderDay()` rebuilds only `#dayView` internals (day rows, week tabs, summary text) and never touches the lift or progress views, so a focused element in the open lift/progress view cannot be disturbed. A focused day row/tab (focusable inside `#dayView`, e.g. `.liftrow[tabindex="0"]`, `app.js:440`) can exist only while day view is shown — where re-rendering is a refresh, and `beforeprint` fires while the print dialog is opening anyway. U164 pins this: `#doneBtn` focused in the lift view → dispatch `beforeprint` → still focused, still logs its set.
+- **Fix (`app.js`, 8 lines incl. comment):** `window.addEventListener("beforeprint", function () { renderDay(); });` immediately above `renderDay` (post-fix `:387`). Placement: it sits between `renderDayWeek` and `renderDay`, inside the same IIFE, so `renderDay` is in scope (function declaration, hoisted). No other listener exists for `beforeprint`/`afterprint` (grep clean pre-fix). Alternatives considered and declined: rendering the day on every `commit()` (wasteful, out of scope); CSS-only (impossible — the staleness is DOM content, not styling). `beforeprint` is the standard hook and fires synchronously before the sheet renders, so a synchronous DOM rebuild is what the browser prints.
+- **Failing-first evidence (pre-fix, HEAD 9b51370 + tests only), `npx playwright test e2e/a11y.spec.js -g "U162|U163|U164"`:**
+  ```
+  ✘ print sheet shows the current working load, not the boot rows (U162)
+      Expected substring: "Load 75"  Received string: "3×6 · Load 60 · 3:00 rest"  (boot rows)
+  ✘ print sheet shows a completed lift's ✓ after finishing it in the lift view (U163)
+      Expected: "✓"  Received: ""  (boot rows, pre-fix)
+  ✓ beforeprint in normal flow keeps the lift view and its focus (U164) — regression pin, passes pre/post by design
+  ```
+  Fixture notes (each re-verified against the source, not assumed): the row meta is `"Load <n>"` with no trailing `lb` (`app.js:438`); two `hitTop` history entries at 70 lb are needed for `qualified === 2` so `#applyLoad` (not `#applyBtn`) actually shows (`app.js:538-541`); the `#loadVal` readout is the bare number (`"75"`, `app.js:638`), not `"75 lb"`. U163's chain: log a set → rest → peek open (keyboard Enter on `#detailsBtn`, re-focused/retried — the 200 ms rest tick blurs timerBar focus on phase changes, `app.js:983-984`) → tap the set row into edit (lifts rest-quiet, `app.js:1274-1282`) → End rest → hide peek (commits the edit) → log the next set; after set 3 the lift is complete (`#goNextBtn` unhidden) and `#dayView` has never been shown since boot. Playwright's `page.emulateMedia({ media: "print" })` does NOT fire `beforeprint` (verified: no listener fired pre-fix), hence the manual `window.dispatchEvent(new Event("beforeprint"))`, which exercises an `addEventListener` handler faithfully. Assertions are on DOM content (`liftmeta`/`liftstatus` text, `done` class) — the defect is content staleness, not pixels.
+- **Post-fix:** `npx playwright test e2e/a11y.spec.js -g "U162|U163|U164"` — **3 passed**. Print neighborhood (`-g "print|U138|U140|U146|U148|U149"`) — **9 passed** (all six pre-existing print pins still green).
+- **Precache:** 336,859 → 337,375 B (+516 B: the listener + comment, version bump); headroom 1,061 → **545 B** — fits under the 330 KB ceiling, no comment condensing needed, ceiling untouched, `program.js` untouched (empty diff).
+- **Gate after fix:**
+  - `npm run check`: **380 unit pass / 0 fail**, syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: U162/U163/U164 — **3 passed**; print neighborhood — **9 passed**.
+  - Full: `npm run e2e` — **455 passed / 0 failed** (452 baseline + 3 new; 33.3 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `a31ad40fdcf11508`. `gym-v403`.
+
+---
+
 # TEST-REPORT — Cell P (gym UI/UX loop, survey round 7 item T1-2)
 
 ## v402 — the finished-pill restart abandons a set edit and a stale plan note
