@@ -1460,6 +1460,83 @@ test("migrate drops liftHistory entries dated on impossible calendar dates", () 
   assert.deepEqual(p.liftHistory["fri:0"], [{ date: "2024-02-29", load: 45, reps: 6, rir: 3 }]);
 });
 
+/* v406 — the boundary ROUNDS like every in-app writer does: load 2dp (stepper
+   app.js:1319, typed Gym.round2 app.js:1395 → program.js:186; store.js has no
+   round2 of its own, so a local unexported helper mirrors it), reps integer
+   (typed app.js:1400 Math.round), rir integer (buttons 0–4, app.js:1253).
+   Clamp-then-round: bounds are enforced first, rounding can only land inside
+   them. Pre-fix every value below survived sanitize verbatim and rendered raw. */
+test("migrate rounds fractional set load/reps/rir at the import boundary (v406)", () => {
+  const p = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 2, load: 72.50000000001, reps: 6.5, rir: 1.5, lastRir: 1.5, swapLoad: 45.678,
+      sets: [{ load: 72.50000000001, reps: 6.5, rir: 1.5 }] } },
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 72.50000000001, reps: 6.5, rir: 1.5, setsDone: 3,
+      sets: [{ load: 72.50000000001, reps: 6.5, rir: 1.5 }] }] }
+  }));
+  assert.deepEqual(p.state["fri:0"].sets[0], { load: 72.5, reps: 7, rir: 2 });
+  assert.equal(p.state["fri:0"].load, 72.5, "record working load rounds to 2dp");
+  assert.equal(p.state["fri:0"].reps, 7, "record reps round integer (6.5 → 7)");
+  assert.equal(p.state["fri:0"].rir, 2, "record rir rounds integer (1.5 → 2)");
+  assert.equal(p.state["fri:0"].swapLoad, 45.68, "swapLoad rounds to 2dp like load");
+  assert.equal(p.state["fri:0"].lastRir, 2, "lastRir (a copied rir) rounds integer like rir");
+  assert.equal(p.state["fri:0"].done, 2, "counts are untouched");
+  const hist = p.liftHistory["fri:0"][0];
+  assert.equal(hist.load, 72.5, "entry representative load rounds to 2dp");
+  assert.equal(hist.reps, 7, "entry reps round integer");
+  assert.equal(hist.rir, 2, "entry rir rounds integer");
+  assert.deepEqual(hist.sets[0], { load: 72.5, reps: 7, rir: 2 });
+});
+
+test("migrate boundary rounding pins: clean 2dp halves, range edges, absent stays absent (v406)", () => {
+  const p = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 1, load: 72.567, reps: 6.4, rir: 0.4,
+      sets: [{ load: 72.562, reps: 6.4, rir: 4.6 }, { load: 1e9, reps: 999.6, rir: 99 }] },
+      "fri:1": { done: 0 } },
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 72.567, reps: 0.4, rir: 1.5, setsDone: 3 }] }
+  }));
+  assert.equal(p.state["fri:0"].load, 72.57, "72.567 → 72.57 (2dp)");
+  assert.equal(p.state["fri:0"].sets[0].load, 72.56, "72.562 → 72.56 (2dp)");
+  assert.equal(p.state["fri:0"].reps, 6, "6.4 reps → 6");
+  assert.equal(p.state["fri:0"].sets[0].reps, 6, "6.4 set reps → 6");
+  assert.equal(p.state["fri:0"].rir, 0, "0.4 rir → 0");
+  assert.equal(p.state["fri:0"].sets[0].rir, 4, "4.6 rir clamps to RIR_MAX then rounds to 4");
+  assert.deepEqual(p.state["fri:0"].sets[1], { load: 2000, reps: 999, rir: 4 },
+    "range edges still clamp to the same ceilings after rounding");
+  const synth = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0, state: {},
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 72.567, reps: 0.4, rir: 1.5, setsDone: 1 }] }
+  }));
+  assert.equal(synth.liftHistory["fri:0"][0].load, 72.57, "sets-less entry load rounds (feeds entrySets synthesis)");
+  assert.equal(synth.liftHistory["fri:0"][0].reps, 0, "0.4 entry reps → 0: a legal zero set (metric 0), never a crash");
+  assert.equal(synth.liftHistory["fri:0"][0].rir, 2, "1.5 entry rir → 2");
+  assert.ok(!("load" in p.state["fri:1"]) && !("reps" in p.state["fri:1"]) && !("rir" in p.state["fri:1"])
+    && !("swapLoad" in p.state["fri:1"]), "absent fields stay absent — rounding never invents a value");
+  assert.ok(!("swapLoad" in p.state["fri:0"]), "absent swapLoad stays absent");
+});
+
+test("migrate rounds bodyweight to one decimal and bwKg to two at the boundary (v406)", () => {
+  const p = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0, state: { "fri:0": { done: 1, sets: [] } },
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 60, reps: 6, rir: 2, setsDone: 3, bwKg: 165.567 }] },
+    bodyweight: 165.56, bodyweightSet: true
+  }));
+  assert.equal(p.bodyweight, 165.6, "bodyweight rounds 1dp like saveBw (app.js:2394)");
+  assert.equal(p.liftHistory["fri:0"][0].bwKg, 165.57, "bwKg rounds 2dp like a load");
+});
+
+test("load() rounds a stored fractional payload at the same boundary (v406)", () => {
+  S.save({ v: 5, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 1, load: 72.567, reps: 6.5, rir: 1.5, sets: [{ load: 72.567, reps: 6.5, rir: 1.5 }] } },
+    liftHistory: {}, sessionLog: [], bodyweight: 165.56, bodyweightSet: true, active: null });
+  const p = S.load();
+  assert.equal(p.state["fri:0"].sets[0].load, 72.57);
+  assert.equal(p.state["fri:0"].sets[0].reps, 7);
+  assert.equal(p.state["fri:0"].sets[0].rir, 2);
+  assert.equal(p.bodyweight, 165.6);
+});
+
 /* B5-15 — the store boundary clamps set values like the UI already does */
 test("migrate clamps out-of-range set load/reps/rir from an imported payload", () => {
   const p = S.migrate(JSON.stringify({

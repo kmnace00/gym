@@ -1,4 +1,43 @@
-# TEST-REPORT — Cell S (gym UI/UX loop, survey round 8 item T1-2)
+# TEST-REPORT — Cell T (gym UI/UX loop, survey round 8 item T1-3)
+
+## v406 — the import boundary rounds numeric fields like every in-app writer
+
+- **Baseline (v405, HEAD b8b4f86):** 381 unit / typecheck clean / 458 e2e; precache **45 B headroom** (`node tools/check-sw-cache.js` OK, digest `b0f0f8a45239f5aa`; 337,875 B under the 337,920 B ceiling — `test/size.test.js` asserts `< 330 * 1024`).
+- **Defect (re-verified in code):** the store sanitizes (clamps) but never ROUNDS numeric fields at the import/load boundary. `sanitizeSets` (`store.js:139-158` pre-fix), `sanitizeRecord` (`:171-203`), `sanitizeEntry` (`:205-237`) coerce + clamp `load`/`reps`/`rir`/`swapLoad` and store the result verbatim, so a backup carrying `load: 72.50000000001, reps: 6.5, rir: 1.5` survives sanitize and renders raw everywhere the stored value is read (`app.js` setlog/day rows/suggest, `stats.js` tonnage/PR math). Every in-app writer rounds before storing, so this is import-only reachability — but a hand-edited/foreign backup's fractional reps/RIR also flow unrounded into tonnage/PR math.
+- **Writer-by-writer rules (each verified against its writer):**
+  - `load`/`swapLoad` → **2 decimal places** — stepper `Math.round((wl + dir*step)*100)/100` (`app.js:1319`), typed `Gym.round2(typed)` (`app.js:1395`), program `round2(n) = Math.round(n*100)/100` (`program.js:186`, exported). Store-side `Gym.round2` does **not exist** (`store.js` exports no `round2` — grep clean; `app.js:1395`'s `Gym.*` is program.js's flat-namespace export, loaded before store.js per `index.html:238-239`). Fix adds an unexported local `round2` in `store.js` (after `clampCount`, `:106`), byte-identical to program's.
+  - `reps` → **integer `Math.round`** — typed `clampReps(Math.round(v))` (`app.js:1400`); stepper adds integer `d` to a stored integer (`app.js:1329`); program-side reps are integers (`Math.round(e.r/2)`). No in-app path stores fractional reps.
+  - `rir` → **integer `Math.round`** — buttons write `rv` ∈ 0–4 (`app.js:1253-1259`); no fractional RIR writer exists (typed `.vin` exists only for load/reps, `app.js:1404`). Display already truncates (`rirText` `rir | 0`, `app.js:1251`); stored rounds so math agrees with display.
+  - `lastRir` — **included** (integer): it is `s.rir` copied at log time (`app.js:1481`), compared against integer targets (`app.js:1497,1501`); same coercion point as `rir` (`store.js:182`). `t` (per-set timestamps) already `Math.round`s (`store.js:153`) — untouched.
+  - `done`/`topHits`/`setsDone`/`durationSec` — **not rounded**: genuine counts/seconds; `durationSec`/`sessionElapsedSec` already round at write (`store.js:855,867`), and `entrySets` already `Math.round`s `setsDone` when synthesizing (`stats.js:71`). Counts stay counts.
+  - `bodyweight` — **included, 1dp**: decision — the writer rounds 1dp (`saveBw`: `v = Math.round(v*10)/10`, `app.js:2394`; field is one-decimal step input), but `normalize` (`store.js:302`) validates range only, so an imported `165.567` displays verbatim in `#bwInput` (`app.js:2404`). The same 2dp-style rule clearly applies, at the writer's own 1dp grain. Range check unchanged (66–700 gate in `saveBw`, 0<w≤700 fallback 165 in `normalize`).
+  - `bwKg` (banked bodyweight on an entry) — **included, 2dp like a load**: it is a copy of `p.bodyweight` at bank time (`store.js:766`) and feeds the metric (`resolveBodyweight`, `stats.js:95`). `migrateV3`'s kg→lb conversion already rounds 1dp (`store.js:359,366`); 2dp at the sanitize boundary is a lossless superset of that grain and matches the load rule. Range gate unchanged (0<w≤700 else delete, `store.js:221-224`).
+- **Order: clamp-then-round.** Bounds are enforced first, then rounding is applied to the in-range value. In-range rounding can never cross a bound except the top edge (`1999.999 → 2000`), which is the bound itself; the integer ceilings likewise (`999.6 → clamp 999 → 999`; `4.6 → 4`). Round-then-clamp lands identically on every checked case; clamp-then-round reuses the existing per-field lines with one wrapper and keeps `clampCount` as the single bound authority.
+- **Sites changed (all in `store.js`, all clamp-then-round, existing keys only — absent stays absent; `done`/`topHits`/`setsDone` untouched):** `sanitizeSets` load/reps/rir (`:147-149`); `sanitizeRecord` load/swapLoad/reps/rir (`:176-179`); `swapLoads` map values (`:194`, previously capped at `SET_LOAD_MAX` unrounded); `sanitizeEntry` load/reps/rir (`:212-214`) + `bwKg` (`:221-224`); `normalize` bodyweight (`:302`); `sanitizeRecord` lastRir (`:182`). Sweep: `grep` across `store.js` for every `coerceNum`/`clampCount` field — `accSec` (session clock, `Math.min` path `:250`), `durationSec` (`:253`, write-side rounded), `idx` (whole-number gate `:299`), `startedAt`/`endedAt`/`runningSince` timestamps — none carry display/math fractions; left as-is. `mergePayload`'s bodyweight adoption (`:1037`) flows through `normalize` (`:1049`), so merged backups round at the same boundary; `load()`/`importRaw`/`importMerge`/`prepareMerge`/`salvage*` all funnel through `migrate → normalize → sanitize*`.
+- **0-rep sets:** `reps: 0.4 → 0` is a legal stored zero — `clampCount` floor is 0, and a 0-rep set's metric/tonnage is 0 (`entryVolume` multiplies; `entrySets` synthesizes `{reps: e.reps || 0}`). No reader divides by reps. Pinned in the boundary test rather than assumed.
+- **Failing-first evidence (pre-fix, HEAD b8b4f86 + tests only):**
+  ```
+  ✖ migrate rounds fractional set load/reps/rir at the import boundary (v406) (test/store.test.js:1465)
+      AssertionError: actual: { load: 72.50000000001, reps: 6.5, rir: 1.5 }, expected: { load: 72.5, reps: 7, rir: 2 }
+  ✖ migrate boundary rounding pins: clean 2dp halves, range edges, absent stays absent (v406) (test/store.test.js:1489)
+      AssertionError: 72.567 → 72.57 (2dp) — actual: 72.567
+  ✖ migrate rounds bodyweight to one decimal and bwKg to two at the boundary (v406) (test/store.test.js:1517)
+      AssertionError: bodyweight rounds 1dp like saveBw (app.js:2394) — actual: 165.56, expected: 165.6
+  ✖ load() rounds a stored fractional payload at the same boundary (v406) (test/store.test.js:1527)
+      AssertionError: 72.567 == 72.57 — actual: 72.567
+  ```
+  136 pass / 4 fail in `test/store.test.js` pre-fix (all four new; every existing pin green).
+- **Existing-test updates: none.** Swept `test/store.test.js` for fractional fixtures: `122.5` (1dp, kept by 2dp rounding), `165.3` (migrateV2 conversion output, 1dp), `idx: 1.5` (whole-number gate, untouched). No fixture asserted verbatim storage of a >2dp load or fractional reps/rir.
+- **Funding:** the change as first written (+569 B net incl. comments, precache 338,444 B) overran the 337,920 B ceiling by 524 B. Funded by condensing historical comments in `store.js` only (file-header trailing rule, `todayDay` split note, `validDate` JSDoc, `unsafeKey` phantom-key note, `progressScore` trailing spaces, `reconcile` N20 record + per-entry routing notes) plus trimming this change's own new comments to the rule statements — rule text unchanged wherever it lives, reasoning preserved in the BACKLOG entries that introduced each. Ceiling untouched, `program.js` untouched.
+- **Precache:** 337,875 → 337,858 B; headroom 45 → **62 B** under the 330 KiB ceiling (`test/size.test.js:54`).
+- **Gate after fix:**
+  - `npm run check`: **385 unit pass / 0 fail** (381 baseline + 4 new v406 pins), syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: `npx playwright test e2e/features.spec.js e2e/enhancements.spec.js e2e/bodyweight.spec.js e2e/alts.spec.js` (import/merge/display specs — grep for `importRaw`, `loadVal`, `setlog`) — **177 passed** (15.6 s).
+  - Full: `npm run e2e` — **458 passed / 0 failed** (32.7 s; baseline 458, none added or removed — the pins are unit-level).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `8d024fd2c3a0f110`. `gym-v406`.
+
+commit: PENDING-LEAD
 
 ## v405 — the finish summary's PR count is session-scoped, not date-scoped
 

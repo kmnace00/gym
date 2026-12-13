@@ -1,6 +1,6 @@
 /* ── persistence: schema v2 + real migration + per-lift history ─────────────
    Browser global (window.Gym) + Node module. localStorage is referenced at
-   call time and guarded, so requiring this file in Node never throws.        */
+   call time and guarded, so requiring this file in Node never throws. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else {
@@ -50,8 +50,7 @@
   function write(key, val) { try { localStorage.setItem(key, val); return true; } catch (e) { return false; } }
 
   /* open on today's training day; off days land on Fri, the next session.
-     Split "4" (Nov 26, 2026) adds Monday as the fourth training day:
-     Fri/Sat/Sun/Mon map to themselves, Tue–Thu land on Fri (next cycle). */
+     Split "4" (Nov 26, 2026) adds Monday; Tue–Thu land on Fri. */
   function todayDay(split) {
     var d = new Date().getDay();
     if (split === "4" && d === 1) return "mon";
@@ -66,9 +65,8 @@
   /** True only for real training-day keys (mon exists only in the 4-day split,
       but a session banked under it must stay valid after toggling back). */
   function validDay(d) { return d === "fri" || d === "sat" || d === "sun" || d === "mon"; }
-  /** True only for a strict "YYYY-MM-DD" string that is a real calendar
-      date: the components must round-trip through Date, so impossible dates
-      like 2025-02-29 or 2026-04-31 are rejected, not rolled to a neighbor.  */
+  /** True only for a real-calendar "YYYY-MM-DD": components must round-trip
+      through Date, so 2025-02-29 / 2026-04-31 are rejected, not rolled. */
   function validDate(s) {
     if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
     var y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10);
@@ -103,16 +101,17 @@
     var n = num(v, 0);
     return n < 0 ? 0 : (n > max ? max : n);
   }
+  /* two decimals, like the load stepper/typed paths (program.js round2) */
+  function round2(v) { return Math.round(v * 100) / 100; }
   /** True for the prototype-poisoning key names. */
   function unsafeKey(k) {
     if (k === "__proto__" || k === "constructor" || k === "prototype") return true;
-    /* any other Object.prototype member would land as a phantom own pair and
-       surface as a bogus entry under Object.keys — screen it (v176) */
+    /* any other Object.prototype member surfaces as a bogus Object.keys entry — screened (v176) */
     return k in Object.prototype;
   }
   /* only a real object is data the app can read; the rest drops at the boundary */
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
-  /* real progress carried, for merge ties: zero progress is a default — unless it carries a swap */
+  /* real progress carried, for merge ties: zero progress is a default — unless it carries a swap   */
   function progressScore(r) {
     if (!isObj(r)) return -1;
     return (r.done || 0) * 1000 + (Array.isArray(r.sets) ? r.sets.length : 0) * 10 + (r.topHits || 0);
@@ -143,10 +142,10 @@
       if (set) {
         stripUnsafeKeys(set);
         coerceNum(set, "load"); coerceNum(set, "reps"); coerceNum(set, "rir");
-        /* clamp at the boundary (B5-15) */
-        set.load = clampCount(set.load, SET_LOAD_MAX);
-        set.reps = clampCount(set.reps, SET_REPS_MAX);
-        set.rir = clampCount(set.rir, RIR_MAX);
+        /* clamp (B5-15), then round like the writers: load 2dp, reps/rir int (v406) */
+        set.load = round2(clampCount(set.load, SET_LOAD_MAX));
+        set.reps = Math.round(clampCount(set.reps, SET_REPS_MAX));
+        set.rir = Math.round(clampCount(set.rir, RIR_MAX));
         if (Object.prototype.hasOwnProperty.call(set, "kind")) set.kind = String(set.kind);
         /* N10: per-set timestamps + the edited mark survive import,
            normalized — a plausible epoch ms or nothing at all. */
@@ -172,14 +171,14 @@
     if (!isObj(r)) return r;
     stripUnsafeKeys(r);               // nested `__proto__` must not survive the boundary
     coerceNum(r, "load"); coerceNum(r, "reps"); coerceNum(r, "rir"); coerceNum(r, "swapLoad"); // B6-07: the alternate's working load coerces like load
-    /* cap the record's own load (B5-15); existing keys only — a fresh lift keeps its guess */
-    if (own(r, "load")) r.load = clampCount(r.load, SET_LOAD_MAX);
-    if (own(r, "swapLoad")) r.swapLoad = clampCount(r.swapLoad, SET_LOAD_MAX);
-    if (own(r, "reps")) r.reps = clampCount(r.reps, SET_REPS_MAX); // mirror sanitizeSets: a record's working reps/rir obey the same ceilings as its logged sets
-    if (own(r, "rir")) r.rir = clampCount(r.rir, RIR_MAX);
+    /* cap the record's own load (B5-15), then round like its sets (v406); existing keys only */
+    if (own(r, "load")) r.load = round2(clampCount(r.load, SET_LOAD_MAX));
+    if (own(r, "swapLoad")) r.swapLoad = round2(clampCount(r.swapLoad, SET_LOAD_MAX));
+    if (own(r, "reps")) r.reps = Math.round(clampCount(r.reps, SET_REPS_MAX));
+    if (own(r, "rir")) r.rir = Math.round(clampCount(r.rir, RIR_MAX));
     if (own(r, "done")) r.done = clampCount(r.done, DONE_MAX);
     if (own(r, "topHits")) r.topHits = clampCount(r.topHits, DONE_MAX);
-    if (r.lastRir !== null && Object.prototype.hasOwnProperty.call(r, "lastRir")) coerceNum(r, "lastRir");
+    if (r.lastRir !== null && Object.prototype.hasOwnProperty.call(r, "lastRir")) { coerceNum(r, "lastRir"); r.lastRir = Math.round(r.lastRir); } // v406: a copied rir, rounds like rir
     /* B6-06: swap marker — sane short string or null; absent stays absent */
     if (Object.prototype.hasOwnProperty.call(r, "swapAlt")) {
       r.swapAlt = typeof r.swapAlt === "string" && r.swapAlt.length <= SWAP_ALT_MAX ? r.swapAlt : null;
@@ -191,7 +190,7 @@
         Object.keys(r.swapLoads).forEach(function (k) {
           var v = Number(r.swapLoads[k]);
           if (k.length > 0 && k.length <= SWAP_ALT_MAX && isFinite(v) && v >= 0 && !unsafeKey(k))
-            cleanLoads[k] = v > SET_LOAD_MAX ? SET_LOAD_MAX : v; // B5-15: cap at the same ceiling as a set load
+            cleanLoads[k] = round2(v > SET_LOAD_MAX ? SET_LOAD_MAX : v); // B5-15 ceiling + v406 2dp like load
         });
         r.swapLoads = cleanLoads;
       } else r.swapLoads = {};
@@ -208,10 +207,10 @@
     /* a non-date poisons the date maps: the entry drops; dateless legacy stays */
     if (own(e, "date") && !validDate(e.date)) return null;
     coerceNum(e, "load"); coerceNum(e, "reps"); coerceNum(e, "rir");
-    /* representative load feeds suggestion/PR (B5-15) */
-    if (own(e, "load")) e.load = clampCount(e.load, SET_LOAD_MAX);
-    if (own(e, "reps")) e.reps = clampCount(e.reps, SET_REPS_MAX); // entrySets synthesizes a sets-less entry's flat reps/rir into sets
-    if (own(e, "rir")) e.rir = clampCount(e.rir, RIR_MAX);
+    /* representative load feeds suggestion/PR (B5-15); rounded like its sets (v406) */
+    if (own(e, "load")) e.load = round2(clampCount(e.load, SET_LOAD_MAX));
+    if (own(e, "reps")) e.reps = Math.round(clampCount(e.reps, SET_REPS_MAX)); // entrySets synthesizes a sets-less entry's flat reps/rir into sets
+    if (own(e, "rir")) e.rir = Math.round(clampCount(e.rir, RIR_MAX));
     if (own(e, "setsDone")) e.setsDone = clampCount(e.setsDone, SETS_MAX);
     if (Object.prototype.hasOwnProperty.call(e, "hitTop")) e.hitTop = !!e.hitTop;
     if (Object.prototype.hasOwnProperty.call(e, "deload")) e.deload = e.deload === true; // literal true only — a foreign "false" string is truthy
@@ -221,6 +220,7 @@
     if (own(e, "bwKg")) {
       e.bwKg = num(e.bwKg, 0);
       if (!(e.bwKg > 0 && e.bwKg <= BODYWEIGHT_MAX)) delete e.bwKg;
+      else e.bwKg = round2(e.bwKg); // v406: banked bodyweight, rounds like a load
     }
     if (Object.prototype.hasOwnProperty.call(e, "exId")) e.exId = typeof e.exId === "string" ? e.exId : String(e.exId);
     /* B6-06: entry swap marker, same bounds */
@@ -299,7 +299,8 @@
     if (typeof p.idx !== "number" || !isFinite(p.idx) || Math.floor(p.idx) !== p.idx || p.idx < 0) p.idx = 0; // whole numbers only
     if (!validDay(p.cur)) p.cur = "fri";
     p.lastBackup = validDate(p.lastBackup) ? p.lastBackup : null;
-    p.bodyweight = typeof p.bodyweight === "number" && isFinite(p.bodyweight) && p.bodyweight > 0 && p.bodyweight <= BODYWEIGHT_MAX ? p.bodyweight : 165;
+    /* 1dp like saveBw (app.js): imported fractions don't display verbatim (v406) */
+    p.bodyweight = typeof p.bodyweight === "number" && isFinite(p.bodyweight) && p.bodyweight > 0 && p.bodyweight <= BODYWEIGHT_MAX ? Math.round(p.bodyweight * 10) / 10 : 165;
     p.bodyweightSet = p.bodyweightSet === true;
     /* B6-09: the deload start date is additive on v5 — kept only when it is a
        real date, otherwise null (no version bump).                          */
@@ -1096,10 +1097,8 @@
     var newState = {};
     for (k in p.state) if (Object.prototype.hasOwnProperty.call(p.state, k)) {
       var rec = p.state[k];
-      /* N20: a record whose stamped exId is no longer a programme lift (some
-         retire, e.g. the Bayesian curl) follows its id to a retired key,
-         not stranding where whatever lift now sits could read it. A lift
-         without an exId stays put. */
+      /* N20: a record whose stamped exId retired follows its id to a retired
+         key; without an exId it stays put. */
       target = rec && rec.exId ? (idKey[rec.exId] || "old:" + rec.exId) : k;
       if (newState[target]) {
         var a = newState[target], b = rec;
@@ -1111,10 +1110,8 @@
     var newHist = {};
     for (hk in p.liftHistory) if (Object.prototype.hasOwnProperty.call(p.liftHistory, hk)) {
       arr = p.liftHistory[hk] || [];
-      /* per-entry routing: each entry follows its own stamped exId — still in
-         the program lands on that lift's slot, retired lands on "old:" + id
-         so its banked history survives and never feeds the lift that
-         replaced it. No exId → stays put. */
+      /* per-entry routing: each entry follows its own exId; retired lands on
+         "old:" + id. No exId → stays put. */
       for (j = 0; j < arr.length; j++) {
         en = arr[j];
         target = en && en.exId ? (idKey[en.exId] || "old:" + en.exId) : hk;
