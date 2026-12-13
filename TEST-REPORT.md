@@ -1,3 +1,28 @@
+# TEST-REPORT — Cell W (gym UI/UX loop, survey round 9 F1)
+
+## v409 — the split toggle clears the plan note
+
+- **Baseline (v408, HEAD 8f2ffbe):** 385 unit / typecheck clean / 462 e2e; precache **1,112 B headroom** (336,808 B under the 337,920 B ceiling; `node tools/check-sw-cache.js` OK, digest `392492ab3780780a`).
+- **Defect (verified in code):** `setSplit()` (`app.js:2440-2460`) ran `cancelPendingAdvance(); resetEdit(); clearUndo();` (`app.js:2445-2446`) but never cleared `planMsg`. Enumeration of every `planMsg = ""` clear site (grep-verified): `startFresh` (`:1217`), `doRestartLift` (`:1560`), `finishWorkout` (`:1701`), `switchDay` (`:1804`), backup-replace (`:2076`), merge (`:2101`), `doResetDay` (`:2379`), `doClearAll` (`:2385`), snapshot-restore (`:2481`), `reloadFromStorage` (`:2520`) — nine of ten in the byte-identical sibling line `resetEdit(); planMsg = ""; timerIdle("", "");`. `planMsg`'s sole writer is the Plan handler (`app.js:1634-1636`); the sole reader is the day-summary append (`app.js:400`, `if (planMsg && totalDone === 0)`). Repro: Plan on an empty 3-day Friday (note shown, `totalDone` 0) → Menu → toggle 4-day → the new day's summary still appended the 3-day note.
+- **Fix (one statement, `app.js:2446`):** `planMsg = "";` joins the reset line: `resetEdit(); planMsg = ""; clearUndo();`, mirroring sibling placement exactly (same position relative to `resetEdit`, before the `payload.split = mode` mutation — ordering is inert either way since nothing between reads `planMsg`, but the siblings run it before their mutations). **No `timerIdle` added:** `setSplit` has none today; round 9 verified the split toggle mid-rest leaves sets intact via reconcile/rehome, so a live rest legitimately survives the toggle — idling it would change behavior and is out of scope. Only `planMsg`.
+- **Typo fix (same commit, comment-only):** `app.js:676` — `/* ND-2: theediting row's name tracks its visible text */` → `the editing row's`. Zero behavior.
+- **Failing-first evidence (pre-fix, HEAD 8f2ffbe + test only):**
+  ```
+  Error: the new day must not inherit the other split's plan note
+  expect(locator).not.toContainText(expected) failed
+  Locator: locator('#daySummary')
+  Expected substring: not "Planned"
+  Received string: "7 lifts · 21 sets · ~90 min · Planned · all keep"
+  ```
+  Pin **U165** (`e2e/features.spec.js:2550`, placed beside U161 — the `startFresh` planMsg-clear pin, which is the same shape): seed history on all 3-day Friday lifts → Plan → assert summary contains "Planned" → menu → `#split4Btn` → assert summary does **not** contain "Planned". (U162–U164 are taken in `a11y.spec.js`, so this is U165.)
+- **Gate after fix:**
+  - `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **385 unit pass / 0 fail**.
+  - `npm run typecheck`: clean (exit 0). `program.js` untouched.
+  - Targeted: `e2e/features.spec.js e2e/split.spec.js` — **160 passed** (includes U165 + U161 + all split-toggle flow tests at both viewports).
+  - Full: `npm run e2e` — **463 passed / 0 failed** (462 baseline + U165; 31.0 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `225bd6b5e2bef05b`. `gym-v409`. Precache 336,808 → **336,823 B, headroom 1,112 → 1,097 B** (+15 B: `planMsg = "";` 14 B + the typo space 1 B; no funding needed).
+- commit: PENDING-LEAD
+
 # TEST-REPORT — Cell V (gym UI/UX loop, ND-2)
 
 ## v408 — assisted loads read as help to screen readers, not bare negatives

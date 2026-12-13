@@ -673,7 +673,7 @@
     if (row) {
       row.querySelector(".sr").textContent = (s.swapAlt ? swLoadLabel(wl) : loadLabel(s.load, e)) + " × " + s.reps;
       row.querySelector(".srir").textContent = "@" + s.rir + " RIR";
-      /* ND-2: theediting row's name tracks its visible text */
+      /* ND-2: the editing row's name tracks its visible text */
       if (!s.swapAlt && e.assist) row.setAttribute("aria-label", assistLabel(s.load) + " × " + s.reps + ", " + assistWord(s.load) + ", at " + s.rir + " RIR");
     }
     paintRamp(e, s, wl, !!s.swapAlt);
@@ -2443,7 +2443,7 @@
       return;
     }
     cancelPendingAdvance();
-    resetEdit(); clearUndo();
+    resetEdit(); planMsg = ""; clearUndo();
     payload.split = mode;
     applySplit();
     payload = Gym.reconcile(payload, DAYS);

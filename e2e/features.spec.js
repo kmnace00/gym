@@ -2547,6 +2547,26 @@ test("finished pill restart clears a stale plan note (U161)", async ({ page }) =
   await expect(page.locator("#daySummary"), "a fresh session must not inherit the finished day's plan note").not.toContainText("Planned");
 });
 
+test("split toggle clears a stale plan note (U165)", async ({ page }) => {
+  await page.goto(url);
+  await page.evaluate(() => {
+    localStorage.clear();
+    const hist = {};
+    Gym.DAYS.fri.ex.forEach(function (e, i) { hist["fri:" + i] = [{ date: "2026-11-01", load: 100, reps: 6, rir: 2, hitTop: true, setsDone: 3 }]; });
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: "fri", idx: 0, bodyweight: 165, state: {}, liftHistory: hist,
+      active: { id: "ses_u165", date: "2026-11-06", day: "fri", startedAt: null, endedAt: null, accSec: 0, runningSince: null, status: "active" }
+    }));
+  });
+  await page.reload();
+  await page.locator("#planBtn").click(); // planMsg set on the empty 3-day Friday — its summary shows it
+  await expect(page.locator("#daySummary")).toContainText("Planned");
+  await page.locator("#menuBtn").click();
+  await page.locator("#split4Btn").click(); // a different program/day — the 3-day note must not ride along
+  await page.locator("#modalClose").click();
+  await expect(page.locator("#daySummary"), "the new day must not inherit the other split's plan note").not.toContainText("Planned");
+});
+
 test("stacked day summary stays readable (U106)", async ({ page }) => {
   await page.clock.install({ time: new Date("2026-11-23T10:00:00") });
   await page.setViewportSize({ width: 390, height: 844 });
