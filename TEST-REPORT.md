@@ -1,3 +1,35 @@
+# TEST-REPORT — Cell H (gym UI/UX loop, survey round 4 item T1-2)
+
+## v396 — direct-edit inputs carry field-specific names
+
+- **Baseline (v395, HEAD 3dc426c):** 375 unit / typecheck clean / 442 e2e; precache 337,908 B, **12 B headroom** under the 330 KB ceiling (`test/size.test.js:54`: `bytes < 330 * 1024` = 337,920 B).
+- **Defect (re-verified):** `editValue(valueEl, …)` (`app.js:1357`) set `aria-label="Enter value"` on the created `.vin` input (`app.js:1363`), called from `editLoad()` (`app.js:1382`, `valueEl.id === "loadVal"`) and `editReps()` (`app.js:1391`, `valueEl.id === "repVal"`). The visible field labels "Load (lb)"/"Reps" live in the parent `.mid` (`index.html:134/139`) with no programmatic association to the input; on activation the mid's name is lost, so a rotor/elements list shows two identical "Enter value" entries.
+- **Fix (`app.js:1363`, inside `editValue`, no signature change):** the label branches on `valueEl.id` — `"loadVal"` → **"Enter load (lb)"**, otherwise **"Enter reps"**. Branching inside `editValue` over an optional label param: `valueEl.id` is the field identity `finish()` already re-reads (`app.js:1368`), so it's one ternary at the single labelling site and both callers stay untouched. `finish()`/focus-restore logic untouched.
+- **Recorded, not fixed (scope):** the dead selector `".step[aria-label]"` (`app.js:1372` — the class is `stepbtn`) never matches; the `lmEl` mid fallback lands focus correctly anyway. Left for a later cell per one-cell-one-item.
+- **Failing-first evidence (pre-fix, HEAD 3dc426c), `npx playwright test e2e/a11y.spec.js -g "field-specific"`:**
+
+```
+1) e2e/a11y.spec.js:1285:1 › direct-edit inputs have field-specific names (v396)
+
+    Error: expect(locator).toHaveAccessibleName(expected) failed
+
+    Locator:  locator('.vin')
+    Expected: "Enter load (lb)"
+    Received: "Enter value"
+```
+
+The test halts at the load assertion; the reps side carries the identical pre-fix label (same line, same string). The committed test drives keyboard Enter on each mid (the U59 direct-edit flow, `e2e/features.spec.js:1252`) and asserts the computed accessible name via `toHaveAccessibleName` — the house assertion for inputs (same idiom at `e2e/a11y.spec.js:360/378/467`, and the v393 containment test's sibling in the same file).
+
+- **Precache funding:** the label change adds +56 B; funded inside `app.js` by condensing three historical comments — B6-07/N14 (`app.js:434`), B6-09 (`app.js:518`), Day-switch guard (`app.js:1435`) — wording trimmed, rules unchanged where they live (full reasoning stays in their BACKLOG entries). Net precache 337,907 B, **13 B headroom** (ceiling untouched). `program.js` untouched (empty diff).
+- **Gate after fix:**
+  - `npm run check`: **375 unit pass / 0 fail**, syntax + check-assets + check-ids + check-sw-cache OK.
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: `npx playwright test e2e/a11y.spec.js e2e/features.spec.js e2e/enhancements.spec.js` — **198 passed** (includes the new v396 test and the U59 inline-editor pin).
+  - Full: `npm run e2e` — **443 passed / 0 failed** (442 baseline + 1 new test; 29.4 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `8e9f38dfe1f48deb`. `gym-v396`.
+
+---
+
 # TEST-REPORT — Cell G (gym UI/UX loop, survey round 4 item T1-1)
 
 ## v395 — rest-peek lift navigation keeps a visible focus landing

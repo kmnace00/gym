@@ -1276,3 +1276,35 @@ test("rest peek: chevron and row navigation land focus on #detailsBtn, not <body
 
   expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
 });
+
+/* Direct-edit inputs carry field-specific names (survey round 4 T1-2, v396):
+   editValue() labelled both tap-to-type inputs "Enter value", so a rotor /
+   elements list showed two indistinguishable "Enter value" entries and the
+   mid's visible field word ("Load (lb)" / "Reps") was lost on activation.
+   Each input's accessible name now contains its field word. */
+test("direct-edit inputs have field-specific names (v396)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.setViewportSize({ width: 390, height: 667 });
+  await page.goto(url);
+  await page.locator(".liftrow").first().focus();
+  await page.keyboard.press("Enter");
+
+  /* load mid: keyboard-activate -> the .vin input is named for Load */
+  await page.locator("#loadVal").locator("..").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".vin")).toBeVisible();
+  await expect(page.locator(".vin")).toHaveAccessibleName("Enter load (lb)"); // pre-fix: "Enter value"
+  await page.keyboard.press("Escape");
+
+  /* reps mid: keyboard-activate -> the .vin input is named for Reps */
+  await page.locator("#repVal").locator("..").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".vin")).toBeVisible();
+  await expect(page.locator(".vin")).toHaveAccessibleName("Enter reps"); // pre-fix: "Enter value"
+  await page.keyboard.press("Escape");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});

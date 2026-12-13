@@ -431,7 +431,7 @@
     var rows = "";
     list.forEach(function (e, i) {
       var s = st(cur, i), done = s.done >= effSets(e);
-      /* B6-07/N14: a swapped day row shows the ALTERNATE's load ("Load N lb"), like the lift view. */
+      /* B6-07/N14: a swapped row shows the alternate's load, like the lift view. */
       var wl = workingLoad(s);
       var loadTxt = s.swapAlt ? (wl > 0 ? "Load " + wl + " lb" : "start light")
         : e.assist ? (s.load > 0 ? "Help " + s.load + " lb" : "bodyweight")
@@ -515,7 +515,7 @@
     /* B6-07: while swapped, hide the original's nudge (Prev still shown). */
     if (curSt().swapAlt) { line.hidden = true; applyBtn.hidden = true; return; }
     if (!su.last) { line.hidden = true; applyBtn.hidden = true; return; }
-    /* B6-09: in a deload week the suggestion is planFor's load 10% lighter, and the line says why. */
+    /* B6-09: in a deload week the suggestion is 10% lighter, and the line says why. */
     if (deloadActive(payload)) {
       var dp = planFor(ex(), pri);
       if (dp && typeof dp.load === "number" && (dp.load > 0 || ex().assist)) {
@@ -1360,7 +1360,7 @@
     var mid = valueEl.parentNode, prev = document.activeElement;
     var inp = document.createElement("input");
     inp.type = "number"; inp.inputMode = "decimal"; inp.step = String(step);
-    inp.className = "vin"; inp.value = String(current); inp.setAttribute("aria-label","Enter value");
+    inp.className = "vin"; inp.value = String(current); inp.setAttribute("aria-label", valueEl.id === "loadVal" ? "Enter load (lb)" : "Enter reps");
     valueEl.style.display = "none"; mid.appendChild(inp); inp.focus(); inp.select();
     function finish(commit, fromBlur) {
       if (!editingValue) return;
@@ -1432,7 +1432,7 @@
   /* ── set done ──────────────────────────────────────────────────────────── */
   document.getElementById("doneBtn").onclick = function () {
     var e = ex(), s = curSt();
-    /* Day-switch guard (v159): the session is active.date-dated; logging another day mis-dates it. */
+    /* Day-switch guard (v159): active session is date-dated; another day mis-dates. */
     var actDay = payload.active && payload.active.day;
     if (actDay && actDay !== cur) {
       hintText = "This is " + (DAY_LABEL[cur] || "another day") + "'s lift, but the session is " +
