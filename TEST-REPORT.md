@@ -1,3 +1,38 @@
+# TEST-REPORT — Cell X (gym UI/UX loop, survey round 9 F2)
+
+## v410 — the import boundary rounds count fields too
+
+- **Baseline (v409, HEAD ccf0232):** 385 unit / typecheck clean / 463 e2e; precache **1,097 B headroom** (336,823 B under the 337,920 B ceiling; `node tools/check-sw-cache.js` OK, digest `225bd6b5e2bef05b`).
+- **Defect (lead-verified, re-verified in code):** v406 rounded loads/reps/RIR at the sanitize boundary but deliberately skipped COUNT fields. `sanitizeRecord`'s `done`/`topHits` (`store.js:179-180`) and `sanitizeEntry`'s `setsDone` (`:214`) went through `clampCount` (returns the number unrounded, `store.js:100-103`), so an imported `done: 2.6` rendered `"Set 2.6 of 3"` (`app.js:652`, also `:958,1448`), `"2.6/24 sets"` in the day band (`:407`, via the `totalDone` accumulation at `:383`), fractional arithmetic in `renderSetLog` (`:628,651` `"· 2.6 extra"` class), and a fractional finish-summary count (`:1661,1678`); a fractional `topHits` polluted `progressScore` merge ties (`store.js:117`, `(r.topHits || 0)`); and `setsDone: 2.5` rendered `"2.5 sets"` in both Prev fallbacks (`app.js:494,505` — the sets-less branches that print `newest.setsDone`/`su.last.setsDone` raw). Every in-app writer stores integers: `s.done = s.sets.length` (`app.js:1496`), `topHits++` (`:1498`), `bankEntry`'s `setsDone: s.sets.length` (`store.js:756`).
+- **Wider count sweep (verified in code, deliberately NOT changed):**
+  - `entrySets` — **already correct** (r9 note confirmed): `Math.max(0, Math.round(e.setsDone || 0))` at synthesis (`stats.js:71`); the stored value now rounds at the same boundary anyway, so the two agree.
+  - `durationSec` — rounds at write: `sessionElapsedSec` (`store.js:856`) and `finalizeSession` (`:868`) both `clampCount(Math.round(...))`. The sanitize clamp (`:253`) is unrounded, but the stored value reaches display only through `fmt()` (`program.js:182`, `Math.round`s) via `showSummary`'s `dur` (`app.js:1670,1677`). Not re-fixed.
+  - `accSec` (`store.js:250`) — a fractional-second clock by design (`pauseSessionClock` adds ms/1000); every reader rounds (`sessionElapsedSec`, `fmt()`). Not a count; not re-fixed.
+  - `idx` — whole-number gate (`store.js:299`); `t` — already `Math.round`s (`:152`); timestamps — not counts. Sweep of every `coerceNum`/`clampCount` field in `store.js` (grep): the three count sites were the **only** unrounded count fields reaching raw display/math.
+- **Fix (mirrors v406, three lines, `store.js` only):** `Math.round(clampCount(...))` at `:179` (`done`, `DONE_MAX`), `:180` (`topHits`, `DONE_MAX`), `:214` (`setsDone`, `SETS_MAX`) — clamp-then-round, in-range rounding lands in-range. `clampCount` itself untouched (its remaining callers — `durationSec`, load/reps/rir paths — round at their sites); `own()` guards kept, so absent stays absent; `0.4 → 0` is a legal zero (metric 0, same as v406's reps), no special handling. All entry points funnel through `migrate → normalize → sanitize*` (`load`/`importRaw`/`importMerge`/`salvage`; session-log `lifts` records ride `sanitizeSession → sanitizeRecord`), one boundary.
+- **Failing-first evidence (pre-fix, HEAD ccf0232 + tests only — `node --test test/store.test.js`):**
+  ```
+  ✖ migrate rounds fractional done/topHits/setsDone at the boundary (v410) (test/store.test.js:1545)
+      AssertionError [ERR_ASSERTION]: done 2.6 → 3 (writers store s.sets.length)
+          actual: 2.6, expected: 3
+  ✖ migrate count rounding pins: halves, range edges, caps (v410) (test/store.test.js:1559)
+      AssertionError [ERR_ASSERTION]: done 2.5 → 3 (halves round up, like reps)
+          actual: 2.5, expected: 3
+  ```
+  140 pass / 2 fail in `test/store.test.js` pre-fix (both new; every existing pin green, including the v406 block's `"counts are untouched"` assertion on integer `done: 2`).
+- **Existing-test updates: none.** Swept `test/` for fractional count fixtures (`grep -E '(done|topHits|setsDone|durationSec|accSec)\s*[:=]\s*-?[0-9]+\.[0-9]'` — zero matches): no fixture asserted verbatim fractional storage. The new pins carry `e2e/`-side nothing — the import/display specs were expected unchanged and the full run below confirms it.
+- **Precache:** 336,823 → **336,966 B, headroom 1,097 → 954 B** (no funding needed; ceiling untouched). `program.js` untouched.
+- **Gate after fix:**
+  - `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **387 unit pass / 0 fail** (385 baseline + 2 new v410 pins; exit 0).
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: none expected to change (import/display ride the full run) — full suite run directly, per the cell brief.
+  - Full: `npm run e2e` — **463 passed / 0 failed** (34.6 s; baseline 463, none added or removed — the pins are unit-level).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `c5b0179ef28e3ea2`. `gym-v410`.
+
+commit: PENDING-LEAD
+
+---
+
 # TEST-REPORT — Cell W (gym UI/UX loop, survey round 9 F1)
 
 ## v409 — the split toggle clears the plan note

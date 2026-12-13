@@ -1537,6 +1537,41 @@ test("load() rounds a stored fractional payload at the same boundary (v406)", ()
   assert.equal(p.bodyweight, 165.6);
 });
 
+/* v410 — v406 rounded loads/reps/RIR but deliberately skipped COUNT fields:
+   done/topHits/setsDone went through clampCount unrounded, so an imported
+   2.6 rendered "Set 2.6 of 3" / "2.6/24 sets" / a fractional summary count
+   and "2.5 sets" in the Prev fallback. In-app writers always store integers
+   (s.done = s.sets.length). Clamp-then-round, mirroring v406 exactly. */
+test("migrate rounds fractional done/topHits/setsDone at the boundary (v410)", () => {
+  const p = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 2.6, topHits: 1.4 }, "fri:1": { load: 50 } },
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 60, reps: 6, rir: 2, setsDone: 2.4 },
+      { date: "2026-11-02", load: 60, reps: 6, rir: 2 }] }
+  }));
+  assert.equal(p.state["fri:0"].done, 3, "done 2.6 → 3 (writers store s.sets.length)");
+  assert.equal(p.state["fri:0"].topHits, 1, "topHits 1.4 → 1");
+  assert.equal(p.liftHistory["fri:0"][0].setsDone, 2, "setsDone 2.4 → 2 (Prev fallback reads it raw)");
+  assert.ok(!("done" in p.state["fri:1"]) && !("topHits" in p.state["fri:1"])
+    && !("setsDone" in p.liftHistory["fri:0"][1]), "absent counts stay absent — rounding never invents a value");
+});
+
+test("migrate count rounding pins: halves, range edges, caps (v410)", () => {
+  const p = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 2.5, topHits: 1e9 }, "fri:1": { done: 1e9 }, "fri:2": { done: -0.4, topHits: 0.4 } },
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 60, reps: 6, rir: 2, setsDone: 2.5 },
+      { date: "2026-11-02", load: 60, reps: 6, rir: 2, setsDone: 1e9 }] }
+  }));
+  assert.equal(p.state["fri:0"].done, 3, "done 2.5 → 3 (halves round up, like reps)");
+  assert.equal(p.state["fri:0"].topHits, S.DONE_MAX, "topHits 1e9 caps at DONE_MAX");
+  assert.equal(p.state["fri:1"].done, S.DONE_MAX, "done 1e9 caps at DONE_MAX");
+  assert.equal(p.state["fri:2"].done, 0, "done -0.4 → 0 (negative clamps to the floor)");
+  assert.equal(p.state["fri:2"].topHits, 0, "topHits 0.4 → 0: a legal zero, same as v406's reps discussion");
+  assert.equal(p.liftHistory["fri:0"][0].setsDone, 3, "setsDone 2.5 → 3");
+  assert.equal(p.liftHistory["fri:0"][1].setsDone, S.SETS_MAX, "setsDone 1e9 caps at SETS_MAX");
+});
+
 /* B5-15 — the store boundary clamps set values like the UI already does */
 test("migrate clamps out-of-range set load/reps/rir from an imported payload", () => {
   const p = S.migrate(JSON.stringify({

@@ -176,8 +176,8 @@
     if (own(r, "swapLoad")) r.swapLoad = round2(clampCount(r.swapLoad, SET_LOAD_MAX));
     if (own(r, "reps")) r.reps = Math.round(clampCount(r.reps, SET_REPS_MAX));
     if (own(r, "rir")) r.rir = Math.round(clampCount(r.rir, RIR_MAX));
-    if (own(r, "done")) r.done = clampCount(r.done, DONE_MAX);
-    if (own(r, "topHits")) r.topHits = clampCount(r.topHits, DONE_MAX);
+    if (own(r, "done")) r.done = Math.round(clampCount(r.done, DONE_MAX)); // v410: counts round like reps (writers store integers)
+    if (own(r, "topHits")) r.topHits = Math.round(clampCount(r.topHits, DONE_MAX));
     if (r.lastRir !== null && Object.prototype.hasOwnProperty.call(r, "lastRir")) { coerceNum(r, "lastRir"); r.lastRir = Math.round(r.lastRir); } // v406: a copied rir, rounds like rir
     /* B6-06: swap marker — sane short string or null; absent stays absent */
     if (Object.prototype.hasOwnProperty.call(r, "swapAlt")) {
@@ -211,7 +211,7 @@
     if (own(e, "load")) e.load = round2(clampCount(e.load, SET_LOAD_MAX));
     if (own(e, "reps")) e.reps = Math.round(clampCount(e.reps, SET_REPS_MAX)); // entrySets synthesizes a sets-less entry's flat reps/rir into sets
     if (own(e, "rir")) e.rir = Math.round(clampCount(e.rir, RIR_MAX));
-    if (own(e, "setsDone")) e.setsDone = clampCount(e.setsDone, SETS_MAX);
+    if (own(e, "setsDone")) e.setsDone = Math.round(clampCount(e.setsDone, SETS_MAX)); // v410: Prev reads this raw when sets are absent
     if (Object.prototype.hasOwnProperty.call(e, "hitTop")) e.hitTop = !!e.hitTop;
     if (Object.prototype.hasOwnProperty.call(e, "deload")) e.deload = e.deload === true; // literal true only — a foreign "false" string is truthy
     if (Object.prototype.hasOwnProperty.call(e, "partial")) e.partial = e.partial === true; // v386: same rule — only literal true marks a partial session
