@@ -1279,7 +1279,7 @@
     /* N3 v416: clean on return → discharge; else the bar stays up. */
     if (dischargeReload()) return;
     scheduleDischarge();
-    if (pendingUpdate) updateBar.hidden = false;
+    if (pendingUpdate) { if (updateBarText) updateBarText.textContent = "App updated — reload to use the new version."; /* v422 T1-2 */ updateBar.hidden = false; }
     checkForDeploy(); initNotify();
   });
 
@@ -2570,8 +2570,16 @@
     if (idx >= DAYS[cur].ex.length || idx < 0) idx = 0;
     view = "day";
     lastSavedAt = payload.savedAt || 0; staleSaved = false;
+    /* v422 T1-1: adoption settled (in-memory == storage truth) — drop any
+       stranded save flags so pageIsClean() can pass again, then evaluate a
+       deferred reload. saveFailed is NOT cleared: it describes the local
+       write path (storage may be full), not this payload — the save bar
+       stays honest there and its Export consent remains available. */
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    saveDirty = false;
     clearUndo();
     render(); syncClock();
+    scheduleDischarge();
     /* v392: render rebuilt tabs/list — focus is gone; land on the day tab. */
     var dt = document.querySelector('.daytab[data-day="' + cur + '"]');
     if (dt) dt.focus();
@@ -2648,6 +2656,7 @@
     if (pageIsClean()) { pendingReload = true; location.reload(); return; }
     /* v415: busy → defer; the bar STAYS up (Later dismisses it). */
     pendingUpdate = true; pendingReload = true;
+    if (updateBarText) updateBarText.textContent = "App updated — reload to use the new version."; /* v422 T1-2 */
     if (updateBar) updateBar.hidden = false;
   };
   document.getElementById("updateBarLater").onclick = function () {

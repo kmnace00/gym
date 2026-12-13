@@ -572,3 +572,108 @@ test("N3 (v416): Later cancels the deferred reload; visibility return re-offers 
   await bootBecomes(page, n0 + 1);
   await expect(page.locator(".liftrow")).toHaveCount(8);
 });
+
+/* v422 pins (Cell AG, survey round 11 T1-1 + T1-2): reloadFromStorage adopts
+   storage truth but (pre-fix) never clears saveDirty/saveTimer — a refused
+   stale write strands them, pageIsClean() stays false, and a deferred reload
+   can never discharge; and the blocked update-bar copy never resets at the
+   visibility-return / busy-defer re-surfacing sites the v416 fixes missed. */
+
+test("N3 (v422 T1-1): save-bar Reload adoption un-strands a deferred reload", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const B = await ctx.newPage(); // the tab that arms the deferred reload, then strands
+  await bootWithFakeSw(B, { controller: true });
+  await B.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2") || "{}");
+    p.state = p.state || {};
+    p.cur = "fri";
+    p.state["fri:0"] = { done: 0, load: 60, reps: 6, rir: 2, sets: [] };
+    p.active = { id: "ses_v422", date: Gym.dateKey(), day: "fri", startedAt: Date.now() - 600000, endedAt: null, accSec: 0, runningSince: null, status: "active" };
+    localStorage.setItem("gym-tool-v2", JSON.stringify(p));
+  });
+  await B.reload();
+  await expect(B.locator(".liftrow")).toHaveCount(8);
+  await B.locator('.liftrow[data-i="0"]').click();
+  await B.locator("#doneBtn").click(); // rest starts — B busy; its commit stamps B
+  await expect(B.locator("#timerBar")).toHaveClass(/active/);
+  await B.evaluate(() => window.__acFire());
+  await expect(B.locator("#updateBar")).toBeVisible();
+  const n0 = await bootCount(B);
+  await B.locator("#updateBarReload").click(); // busy (rest live) → defers, pendingReload armed
+  await B.waitForTimeout(150);
+  expect(await bootCount(B), "busy Reload must not navigate mid-rest").toBe(n0);
+  const A = await ctx.newPage(); // the fresher tab (the v389 refused-write shape)
+  await bootWithFakeSw(A, { controller: true });
+  await A.locator('.liftrow[data-i="1"]').click();
+  await A.locator("#doneBtn").click(); // logs on fri:1, commits a newer stamp
+  await A.waitForTimeout(80);
+  await A.evaluate(() => window.dispatchEvent(new Event("pagehide"))); // flush A's write
+  await B.waitForTimeout(200); // the storage event lands while B rests (busy) — ignored
+  await B.evaluate(() => document.querySelector('.daytab[data-day="sat"]').click()); // switchDay commit → refused stale (persistNow path keeps saveDirty)
+  await expect(B.locator("#saveBar")).toBeVisible();
+  await expect(B.locator("#saveBarText")).toContainText("Another tab saved newer data");
+  await B.locator("#skipRest").click(); // B idles — but the stranded saveDirty keeps the page "unclean"
+  await B.waitForTimeout(400);
+  expect(await bootCount(B), "the stranded dirty flag must block discharge until adoption").toBe(n0);
+  await B.locator("#saveBarAction").click(); // the v389 Reload — adopt A's data; T1-1 clears saveDirty/saveTimer
+  await bootBecomes(B, n0 + 1); // pre-fix: the stranded flag never discharges — times out here
+  await expect(B.locator(".liftrow")).toHaveCount(8);
+  await ctx.close();
+});
+
+test("N3 (v422 T1-2): blocked copy resets on visibility return after recovery", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  const n0 = await bootCount(page);
+  await page.evaluate(() => {
+    const orig = Storage.prototype.setItem;
+    window.__origSetItem = orig;
+    Storage.prototype.setItem = function (k, v) {
+      if (k === "gym-tool-v2") throw new Error("quota");
+      return orig.call(this, k, v);
+    };
+  });
+  await page.locator(".liftrow").first().click(); // openLift commits → the write fails → saveFailed
+  await expect(page.locator("#saveBar")).toBeVisible();
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  await page.locator("#updateBarReload").click(); // blocked copy
+  await expect(page.locator("#updateBarText")).toHaveText("Can't reload yet — save failed; use the save bar above.");
+  // recover: unstub + a successful commit clears saveFailed
+  await page.evaluate(() => { Storage.prototype.setItem = window.__origSetItem; });
+  await page.locator("#backBtn").click(); // showDay → commit succeeds → saveFailed false
+  await expect(page.locator("#saveBar")).toBeHidden();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); // return: re-surface
+  await expect(page.locator("#updateBar")).toBeVisible();
+  await expect(page.locator("#updateBarText")).toHaveText("App updated — reload to use the new version."); // pre-fix: stale blocked copy
+  expect(await bootCount(page), "visibility return re-offers without navigating").toBe(n0);
+});
+
+test("N3 (v422 T1-2): blocked copy resets on the busy-defer re-surface after recovery", async ({ page }) => {
+  await bootWithFakeSw(page, { controller: true });
+  const n0 = await bootCount(page);
+  await page.evaluate(() => {
+    const orig = Storage.prototype.setItem;
+    window.__origSetItem = orig;
+    Storage.prototype.setItem = function (k, v) {
+      if (k === "gym-tool-v2") throw new Error("quota");
+      return orig.call(this, k, v);
+    };
+  });
+  await page.locator(".liftrow").first().click(); // openLift commits → the write fails → saveFailed
+  await expect(page.locator("#saveBar")).toBeVisible();
+  await page.evaluate(() => window.__acFire());
+  await expect(page.locator("#updateBar")).toBeVisible();
+  await page.locator("#updateBarReload").click(); // blocked copy
+  await expect(page.locator("#updateBarText")).toHaveText("Can't reload yet — save failed; use the save bar above.");
+  // recover: unstub + a successful commit clears saveFailed
+  await page.evaluate(() => { Storage.prototype.setItem = window.__origSetItem; });
+  await page.locator("#backBtn").click(); // showDay → commit succeeds → saveFailed false
+  await expect(page.locator("#saveBar")).toBeHidden();
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click(); // rest starts — busy
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await page.locator("#updateBarReload").click(); // busy → defers; the bar re-surfaces armed
+  await expect(page.locator("#updateBar")).toBeVisible();
+  await expect(page.locator("#updateBarText")).toHaveText("App updated — reload to use the new version."); // pre-fix: stale blocked copy
+  expect(await bootCount(page), "a deferred Reload must not navigate mid-rest").toBe(n0);
+});

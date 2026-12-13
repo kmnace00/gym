@@ -1150,6 +1150,46 @@ E2E (critic repro, 1 new beside the v417 walk; its asserts untouched):
 
 commit: PENDING-LEAD
 
+---
+
+# TEST-REPORT — Cell AG (gym UI/UX loop, survey round 11 T1-1 + T1-2 fold-in)
+
+## v422 — reloadFromStorage strands saveDirty; blocked copy never resets at two re-surfacing sites
+
+- **Baseline (v421, HEAD cc0ada1):** 408 unit / typecheck clean / 491 e2e; `node tools/check-sw-cache.js` OK, digest `a72c08e972ebf93a`; precache 337,072 B, headroom 848 B. Isolated worktree `gym-r11-wt`; `node_modules` symlinked for the gate and removed before commit.
+- **Defect T1-1:** `reloadFromStorage()` adopts storage truth and clears `staleSaved` but never `saveDirty`/`saveTimer`. Strand: Update-bar Reload defers while busy → other tab writes → local `commit()` refused stale → save-bar Reload adoption leaves `saveDirty` true → `pageIsClean()` false forever → deferred discharge and cross-tab auto-adopt are dead until the next commit/flush. Hard constraint honored: `saveDirty` is NOT cleared in `persistNow`'s stale branch (divergent in-memory state must stay "unclean" so storage-event adopt can't silently discard it — v389); the 250ms coalesce clear at `:218` is pre-existing and untouched.
+- **Fix:** in `reloadFromStorage()`, after adoption settles (roll/rehome + `lastSavedAt`/`staleSaved`, before render): cancel any armed save timer, `saveDirty = false`, then `scheduleDischarge()` (v416 setTimeout-0 primitive, never synchronous). **`saveFailed` NOT cleared** — every read traced (`syncSaveBar :159`, `blockReloadCopy :269`, `dischargeReload :282`, `saveResult :2105`, stale-branch assignments `:203`/`:218`, save-bar action `:2538`, `:2543`, update-bar block `:2647`): the flag describes the local write path (storage may be full), not the adopted payload; the save bar + Export consent must stay honest after a read-only adoption. No adverse consequence traced from keeping it. **T1-2:** visibility-return reshow and busy-defer re-surface reset `#updateBarText` to default copy (v416 surfacing-site shape); copy strings unchanged.
+- **Failing-first evidence (HEAD cc0ada1 + tests only, tests appended as sw.spec.js `:582`/`:624`/`:651`):**
+  ```
+  ✘  1 e2e/sw.spec.js:582:1 › N3 (v422 T1-1): save-bar Reload adoption un-strands a deferred reload (11.6s)
+      TimeoutError: page.waitForFunction: Timeout 10000ms exceeded.
+        at bootBecomes (e2e/sw.spec.js:262:8)
+        at /private/var/folders/ms/3mvh7n4x3_xfth8__w701lgc0000gn/T/opencode/gym-r11-wt/e2e/sw.spec.js:619:9  (await bootBecomes(B, n0 + 1))
+      1 failed / 2 did not run (serial)
+
+  ✘  1 e2e/sw.spec.js:624:1 › N3 (v422 T1-2): blocked copy resets on visibility return after recovery (5.3s)
+      Error: expect(locator).toHaveText(expected) failed
+      Expected: "App updated — reload to use the new version."
+      Received: "Can't reload yet — save failed; use the save bar above."
+        at e2e/sw.spec.js:647:48
+
+  ✘  1 e2e/sw.spec.js:651:1 › N3 (v422 T1-2): blocked copy resets on the busy-defer re-surface after recovery
+      Error: expect(locator).toHaveText(expected) failed
+      Expected: "App updated — reload to use the new version."
+      Received: "Can't reload yet — save failed; use the save bar above."
+        at e2e/sw.spec.js:677:48
+  ```
+  Observable chosen for T1-1: the deferred-reload discharge itself (boot counter increments with no further action after save-bar adoption) — the direct invariant breach; the storage-event auto-adopt alternative was not needed since the full chain harness proved exact.
+- **Harness note (found failing-first):** the refused-write must come through `commit()` (persistNow path keeps `saveDirty`); a coalesced stepper save takes the shipped `:218` callback clear and would not strand. The pin triggers refusal via a day-tab switch (switchDay → commit) while rest keeps the page busy, then idles via skip — the stranded flag is the only thing between the page and discharge.
+- **Gate:**
+  - `npm run check`: syntax + check-assets + check-ids + check-sw-cache OK; **408 unit pass / 0 fail** (unchanged).
+  - `npm run typecheck`: clean (exit 0).
+  - Targeted: `e2e/sw.spec.js` + `e2e/partial.spec.js` — **32 passed**.
+  - Full: `npm run e2e` — **494 passed / 0 failed** (491 baseline + 3 new; 43.6 s).
+  - `node tools/check-sw-cache.js`: OK — 14 assets, digest `dfade038b88b15ef`. `gym-v422`. Precache 337,072 → **337,793 B, headroom 127 B** (ceiling untouched; no comment condensation needed — the +721 B fix fits the 848 B headroom). `program.js` untouched.
+
+commit: PENDING-LEAD
+
 ## Cell AE — round-10 item 4: font-metric tempo clip + 360px header overflow (gym-v421)
 
 Isolated worktree `gym-ae-wt` at HEAD `5e51979` (gym-v420). Baseline lead-verified: 408 unit / typecheck clean / 487 e2e; precache headroom 10 B. Ships **gym-v421** (+3 e2e). NOTE: this worktree s `e2e/guideclamp.spec.js` is the PRE-drop version (both superset rows); the parallel session s rewrite of that file lands separately at merge (lead sequences) — the two versions were deliberately not reconciled here.
