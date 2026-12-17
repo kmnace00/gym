@@ -1,5 +1,9 @@
 # BACKLOG — ranked improvement ideas
 
+## Dec 17 — v423 landed: Sunday DB-lateral superset dropped; sequencing closed
+
+`56b9534` — Sunday's incline DB fly is plain again per Khang, with Friday's machine lateral raise the only direct lateral work; program/unit/e2e pins updated, v421 wide-font guide coverage retained, and the liftgeom seed made valid under v411 migration on every weekday. The stale v419 reservation is closed by shipping the next chronological deploy tag, **gym-v423**, rather than regressing below v422; combined-tree CACHE-HASH `bc8dfa9d988524e3`. Status: complete on `dual-pass-test/gym-ci`; gate **408 unit**, typecheck clean, **494 e2e**.
+
 ## Dec 13 — survey round 11 complete: v422 landed; two NEEDS_DECISION residuals recorded (ND-1 4-day header, ND-2 invented keys)
 
 Round 11 audit (isolated worktree; every claim code-traced; landed seams otherwise clean — v411 residuals, v413 backfill readers, undo-stack cross-split walks, clamp-4 at 390×667 all verified). Built: **v422** (Cell AG — `reloadFromStorage` saveDirty strand + blocked-copy resets; `saveFailed` deliberately preserved as the write-path/quota signal). Held for Khang's call, with computed evidence in the round-11 report: **ND-1** — the v421 ≤380px header tier was sized for 3 tabs; 4-day mode (4 tabs) overflows ≥21.7px at 360 even under SF (needs a structural shape choice: pill collapse / two-row header / sub-44 accept); **ND-2** (low) — invented `liftHistory` keys (`fri:99`, `mon:0`-in-3-day) count in aggregates but not live readers, indistinguishable in shape from intentional `old:` preservation (prune-vs-accept policy). Gate at stop (lead-run on committed tree): **408 unit**, typecheck clean, **494 e2e**; branch `dual-pass-test/gym-ci` at `587d085`, parallel session's 5 files still dirty/untouched, v419 sequencing still open (combined-tree re-hash owed at their landing). Loop rests — resume on Khang's word (ND-1/ND-2 calls, v419 landing, or round 12).
