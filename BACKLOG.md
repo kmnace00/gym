@@ -1,8 +1,8 @@
 # BACKLOG — ranked improvement ideas
 
-## Dec 17 — v423 landed: Sunday DB-lateral superset dropped; sequencing closed
+## Dec 17 — v419 release: Sunday DB-lateral superset dropped; reserved sequencing restored
 
-`56b9534` — Sunday's incline DB fly is plain again per Khang, with Friday's machine lateral raise the only direct lateral work; program/unit/e2e pins updated, v421 wide-font guide coverage retained, and the liftgeom seed made valid under v411 migration on every weekday. The stale v419 reservation is closed by shipping the next chronological deploy tag, **gym-v423**, rather than regressing below v422; combined-tree CACHE-HASH `bc8dfa9d988524e3`. Status: complete on `dual-pass-test/gym-ci`; gate **408 unit**, typecheck clean, **494 e2e**.
+`56b9534` landed Sunday's plain incline DB fly per Khang, with Friday's machine lateral raise the only direct lateral work; program/unit/e2e pins updated, v421 wide-font guide coverage retained, and the liftgeom seed made valid under v411 migration on every weekday. `2b4f1a3` restores the backlog-reserved **gym-v419** at Khang's direction, correcting the temporary v423 deploy label without rewriting history; combined-tree CACHE-HASH `1a88f00fcf9af548`. Status: gate green and ready to fast-forward `main`; **408 unit**, typecheck clean, **494 e2e**.
 
 ## Dec 13 — survey round 11 complete: v422 landed; two NEEDS_DECISION residuals recorded (ND-1 4-day header, ND-2 invented keys)
 
