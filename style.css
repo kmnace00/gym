@@ -1,14 +1,5 @@
-/* ── design tokens — dark-first, light is an explicit opt-in ─────────────
-   Palette matched to the productivity-timer desktop app's neutral theme
-   (backend/static/styles.css): night is Material-style #121417 (dark grey,
-   not black) with off-white text; daylight is a soft neutral gray canvas
-   with white cards. The accent IS the ink color — off-white on dark,
-   near-black on light; danger red and go green are the only hues, and the
-   dark-theme ones are desaturated so they don't vibrate. ptd's ink-2/ink-3
-   ramp maps to gym's muted/faint, its selected-bg is the accent-soft wash,
-   badge-* carries the warn pair. Faint sits a hair off ptd's ink-3 because
-   gym puts it on surface-2 chips, where the literal value drops under the
-   4.5:1 gate.                                                             */
+/* ── design tokens — dark-first; palette matched to productivity-timer's
+   neutral theme (accent = ink; danger/go are the only hues). */
 :root{
   --bg:#121417; --surface:#1b1e23; --surface-2:#252930; --line:#33383f;
   --ink:#e9eaec; --muted:#9ba1a9; --muted-strong:#e9eaec; --faint:#8d939c;
@@ -50,7 +41,7 @@ body{
 .setlog::-webkit-scrollbar,.modal-card::-webkit-scrollbar,.summary-card::-webkit-scrollbar{width:8px}
 .setlog::-webkit-scrollbar-thumb,.modal-card::-webkit-scrollbar-thumb,.summary-card::-webkit-scrollbar-thumb{background:var(--line);border-radius:99px}
 button{font:inherit;cursor:pointer;color:inherit;background:none;border:0;padding:0;-webkit-touch-callout:none}
-button:focus-visible,[role="button"]:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:focus-visible,[role="button"]:focus-visible,input:focus-visible,[tabindex="-1"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* text that only screen readers see — for state carried by symbol + colour */
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (prefers-reduced-motion: reduce){
@@ -64,10 +55,8 @@ button:focus-visible,[role="button"]:focus-visible,input:focus-visible{outline:2
   padding:calc(12px + env(safe-area-inset-top)) 14px calc(12px + max(env(safe-area-inset-bottom), var(--app-b, 0px)));
   -webkit-user-select:none;user-select:none;
 }
-/* iOS Home-Screen (installed PWA) mode has historically under-reported the
-   dynamic viewport height, leaving a strip of body under the app ("chin gap").
-   In standalone the layout viewport is the whole screen, so 100vh fills it;
-   the JS --app-h pin (app.js syncViewportHeight) then keeps it exact. */
+/* iOS standalone under-reports viewport height ("chin gap"): 100vh fills the
+   whole screen there; the JS --app-h pin keeps .app exact. */
 @media (display-mode: standalone){
   .app{height:100vh;height:var(--app-h,100vh)}
 }
@@ -75,10 +64,7 @@ button:focus-visible,[role="button"]:focus-visible,input:focus-visible{outline:2
 
 /* ── header: day switcher + back (lift view) + progress / menu / session ─ */
 .header{display:flex;gap:6px;align-items:center;flex:none;min-width:0;justify-content:flex-end}
-/* N24: Fri/Sat/Sun live in the header, left where the brand would sit. Each
-   is a real button (≥44px tap) carrying a status dot; the viewed day reads
-   selected, today gets its own mark. In the lift view the back button owns
-   the left edge instead, so the cluster drops away there. */
+/* N24: Fri/Sat/Sun in the header; ≥44px buttons with status dots. */
 .daycluster{flex:none;display:flex;align-items:center;gap:3px;margin-right:auto;min-width:0}
 .app.lift-mode .daycluster{display:none}
 .daytab{
@@ -125,11 +111,7 @@ button:focus-visible,[role="button"]:focus-visible,input:focus-visible{outline:2
 .daysub{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .firstrun{font-size:12px;color:var(--muted);line-height:1.3;text-wrap:balance}
 .liftlist{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
-/* v347: rows are compact at every height, not just the >=880px tall canvas.
-   They used to flex-grow to fill the list, so a 6-lift day on a tall phone
-   stretched each row past 100px of mostly empty card. Now a row is its
-   content (~56px) and the spare height sits as breathing room above the
-   pinned bottom dock — the tall-canvas design, applied everywhere. */
+/* v347: rows compact at every height (~56px); spare height sits above the dock. */
 .liftrow{
   flex:none;min-height:56px;overflow:hidden;display:flex;align-items:center;gap:12px;box-shadow:var(--shadow-md);
   width:100%;text-align:left;background:var(--surface);
@@ -140,8 +122,7 @@ button:focus-visible,[role="button"]:focus-visible,input:focus-visible{outline:2
 .liftrow.now .chev{color:var(--accent)}
 .liftrow.now .liftmeta{color:var(--muted-strong)}
 .liftrow.now{border-color:var(--accent);background:var(--accent-soft);box-shadow:var(--shadow-md),inset 3px 0 0 var(--accent)}
-/* U157: done dim = page-bg wash under the content (::before), not row
-   opacity — text keeps full-strength tokens (.38/.22 = old .62/.78 face) */
+/* U157: done dim = page-bg wash (::before), not row opacity — text stays full-strength. */
 .liftrow.done,.setrow.done{--wash:.38;position:relative;isolation:isolate}
 .setrow.done{--wash:.22}
 .liftrow.done::before,.setrow.done::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--bg);opacity:var(--wash)}
@@ -155,15 +136,11 @@ button:focus-visible,[role="button"]:focus-visible,input:focus-visible{outline:2
 .progress{flex:none;display:flex;gap:4px;height:6px;margin-top:8px}
 .pseg{flex:1;height:6px;background:var(--line);border-radius:99px;overflow:hidden}
 .pseg i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s ease;box-shadow:inset 0 -1px 0 rgba(0,0,0,.15)}
-/* N22: the closing Zone 2 finisher line — display only, never a lift row.
-   It lives inside the day dock (below), so it is a plain line, not a card. */
+/* N22: the Zone 2 finisher line — display only, in the day dock, never a lift row. */
 .finisher{flex:none;font-size:13px;color:var(--muted);text-align:center;font-variant-numeric:tabular-nums}
 .finisher .fzopt{color:var(--muted-strong)}
 
-/* The day dock: the day's tail (today tally + Zone 2 finisher) is one surface
-   that runs off the screen edges and into the home-indicator inset, so the day
-   view ends deliberately instead of on a strip of bare background. The negative
-   margins cancel .app's 14px side padding and its bottom padding exactly. */
+/* The day dock: one surface running edge-to-edge into the home-indicator inset. */
 .dock{
   flex:none;
   margin:8px -14px calc(-1 * (12px + max(env(safe-area-inset-bottom), var(--app-b, 0px))));
@@ -189,9 +166,13 @@ h1{
 /* one secondary-size meta line: reps · load · RIR · rest */
 .pres{flex:none;font-size:13.5px;line-height:1.35;color:var(--muted);margin:0;font-variant-numeric:tabular-nums}
 .pres b{color:var(--ink);font-weight:800}
-/* one guide block: cue + tempo, 3-line clamp (2 hid the tempo on the supersets) */
-.guide{flex:none;margin:8px 0 0;line-height:1.45;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.guide .tempo{white-space:nowrap}
+/* guide block: cue + tempo. Clamp 4, not 3: under wider-than-SF fonts the
+   nowrap tempo chunk wrapped whole past a 3-line clamp and clipped (Dec 12
+   Linux CI: tempoBottom 324.03 vs guideBottom 304.03; SF leaves ~293px free
+   for the 225.5px tempo). 4 is a max — byte-identical under SF, where the
+   tempo ends on line 3. The tempo wraps, so a font wide enough that the cue
+   alone needs 4 lines still clips (residual, v421). */
+.guide{flex:none;margin:8px 0 0;line-height:1.45;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .guide .cue{font-weight:600}
 .cue{display:inline;font-size:15px;line-height:1.5;color:var(--muted)}
 .tempo{display:inline;color:var(--faint);font-size:12px}
@@ -210,20 +191,13 @@ h1{
 .resetlift:disabled{opacity:.4}
 .resetlift:not(:disabled):active{filter:brightness(1.15)}
 .resetlift.undoset{color:var(--accent)}
-/* B9-01: while a lift is swapped (or swap-locked) the action pills get
-   their own row. The swapped state's #swapBtn label is the long
-   "Using <alternate> — undo" pill; sharing the row pushed Restart
-   halfway off-screen and crushed the "Set 1 of 3" label into a stack.
-   Scoped by :has on the visible #swapSub, so the normal state — and
-   its geometry contracts — are untouched. */
+/* B9-01: swapped/locked → #swapBtn's long label gets its own row (:has-scoped). */
 #liftView:has(#swapSub:not([hidden])) .sethead{flex-wrap:wrap}
 #liftView:has(#swapSub:not([hidden])) .setacts{flex:1 1 100%;justify-content:flex-end}
 #swapBtn{max-width:56vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* B6-07: the swap mode's one-line sub under the lift title */
 .swapsub{margin:-2px 0 4px;font-size:12px;color:var(--muted)}
-/* per-set log — the log fills its region, but rows keep their natural compact
-   height (min 44px tap target) and sit at the top: spare height reads as empty
-   space after the last row, never as stretched cards. Long logs still scroll. */
+/* per-set log — rows keep natural height at the top; long logs scroll. */
 .setlog{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:flex-start;gap:6px;overflow-y:auto}
 .setrow{box-shadow:var(--shadow-md);flex:none;min-height:44px;display:grid;grid-template-columns:32px 1fr auto 22px;align-items:center;gap:10px;padding:0 12px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-variant-numeric:tabular-nums;transition:background .2s ease,border-color .2s ease}
 .setrow .sn{font-weight:800;font-size:13px;color:var(--faint);text-align:center;background:var(--surface-2);border-radius:8px;padding:4px 0}
@@ -281,8 +255,7 @@ h1{
 .app.resting .timer{animation:viewIn .1s ease}
 .timer.go{cursor:pointer}
 /* paused: keep the clock legible; signal the state through the Resume pill + message */
-/* Pause is meaningless at GO — the button is inert there (pauseBtn ignores .go),
-   so it must not sit on screen looking tappable. */
+/* Pause is inert at GO (pauseBtn ignores .go) — never sit there looking tappable. */
 .timer.go #pauseRest{display:none}
 .timer .clock{font-size:20px;font-weight:800;line-height:1;letter-spacing:-.01em;font-variant-numeric:tabular-nums;color:var(--ink)}
 .timer .tlabel{flex:1;min-width:0;font-size:13px}
@@ -315,9 +288,8 @@ h1{
 .app.resting .timer .tlabel span{margin-top:4px}
 .app.resting .timer .tbtns{display:flex;gap:10px}
 .app.resting .timer .tbtns button{height:auto;min-height:50px;padding:6px 22px;font-size:15px;min-width:108px}
-/* The armed two-tap label ("Tap again to finish") is three times the resting
-   label's length: the primary button takes the row's spare width and the
-   row grows instead of clipping the word 'finish' (v351). */
+/* The armed two-tap label ("Tap again to finish") is ~3× the resting one:
+   the primary takes the row's spare width, the row grows (v351). */
 .app.resting .timer .tbtns #skipRest{flex:1 1 auto}
 /* End rest is the advance action: filled, unlike the +15 / Pause outlines.
    The GO-state rule below still wins at GO (same specificity, later). */
@@ -347,12 +319,9 @@ h1{
 .app.resting.can-undo .timer .undobtn{display:inline-flex}
 .app.resting .timer.paused .rbar i{background:var(--muted)}
 
-/* ── N11: rest running + workout peeked open = the lift view goes quiet.
-      The rest card is the working surface (countdown, next-set prep
-      steppers, Undo); below it only the lift crumb and the set log stay, as
-      the reference. The editor — name, prescription, cue, set actions,
-      steppers, RIR, Set Done — waits for GO (or for a set edit, which
-      lifts the quiet deliberately). ─────────────────────────────────────── */
+/* ── N11: rest running + workout peeked open = the lift view goes quiet:
+      the rest card is the surface; only the lift crumb and set log stay
+      below it; the editor waits for GO or a set edit. ─────────────────── */
 .app.rest-quiet #exName,
 .app.rest-quiet .swapsub,
 .app.rest-quiet .guide,
@@ -379,22 +348,20 @@ h1{
 .app.resting .timer.go .tbtns button{border-color:var(--accent-ink);color:var(--accent-ink)}
 .app.resting .timer.go #skipRest{background:var(--accent-ink);color:var(--accent);border-color:transparent}
 
-/* peeked details: timer shrinks back to a strip, workout returns behind it */
+/* peeked details: timer shrinks to a strip, workout returns behind it */
 .app.resting.show-details .timer{
   flex:none;flex-direction:row;flex-wrap:wrap;align-items:center;
   text-align:left;gap:8px;padding:10px 12px;border-radius:14px;
 }
 .app.resting.show-details .timer .clock{font-size:32px;min-width:70px;order:1}
-/* the label must keep real width — flex-basis 0 let it shrink to a sliver
-   earlier and wrap one word per line into a 281px column, which then forced
-   the whole strip (and the lift view below it) off-screen */
+/* the label must keep real width — flex-basis 0 shrank it to a sliver and
+   forced the strip (and lift view) off-screen. */
 .app.resting.show-details .timer .tlabel{flex:1 1 auto;min-width:0;text-align:left;order:2}
 .app.resting.show-details .timer .tlabel strong{white-space:normal;overflow:visible;text-overflow:clip;display:block;font-size:13.5px;line-height:1.2}
 .app.resting.show-details .timer .tlabel span{display:block;font-size:12px;line-height:1.2}
-/* the peek is a two-row strip: clock + label + Hide workout, then the
-   actions on their own full-width row. Progress bar, what's-next, the ‹ ›
-   pair and Undo stay on the full rest screen, so the strip stays short
-   enough that the lift view keeps its name and Set Done at 390×667. */
+/* the peek is a two-row strip (clock + label + Hide workout, then actions
+   full-width); progress bar/what's-next/‹›/Undo stay on the full screen, so
+   at 390×667 the lift view keeps its name and Set Done. */
 .app.resting.show-details .timer .rnext,
 .app.resting.show-details .timer .rbar,
 .app.resting.show-details .timer .relapsed,
@@ -440,19 +407,16 @@ h1{
 .menubtn:active{background:var(--surface-2)}
 .pill:active{filter:brightness(1.2)}
 .backbtn:active{filter:brightness(.96)}
-/* N25: in Home-Screen mode the overlay is fixed to the *physical* screen
-   (852px) while only 793px is usable (see syncViewportHeight). A card sized
-   from --app-h and centred there hung 43px under the status bar and 43px
-   under the home indicator, so the menu's head was unreachable — its content
-   fit, so there was nothing to scroll back. Size the card from the overlay's
-   padded box instead, and pad that box to the usable area: the top inset plus
-   the reserved system chrome at the bottom (--app-b). */
+/* N25: in Home-Screen mode the overlay is the physical screen (852px) but
+   only 793px usable (syncViewportHeight): a card sized from --app-h hung
+   under status bar / home indicator with its head unreachable and nothing
+   scrollable. Size from the overlay's padded box instead — top inset plus
+   reserved bottom chrome (--app-b). */
 .modal{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + max(env(safe-area-inset-bottom),var(--app-b,0px)));background:rgba(0,0,0,.6);animation:bdIn .18s ease}
 @keyframes bdIn{from{background-color:rgba(0,0,0,0)}}
 .modal[hidden]{display:none}
-/* the drag handle is phone-sheet-only (see the max-width:560px block at the
-   end) — on desktop the menu is a centred dialog and the strip must not
-   even occupy a flex gap slot */
+/* the drag handle is phone-sheet-only (max-width:560px block at the end);
+   on desktop the menu is centred and the strip must occupy no flex slot. */
 .grabber{display:none}
 .modal-card{width:100%;max-width:340px;max-height:100%;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:8px;box-shadow:0 10px 40px rgba(0,0,0,.5);transition:background-color .25s ease,border-color .25s ease}
 .modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
@@ -492,9 +456,8 @@ h1{
 /* B6-09: the deload controls read as a mode switch, not a data action */
 .modalbtn-deload{color:var(--accent);background:var(--accent-soft)}
 
-/* v347: the training-split segmented control — both splits always visible,
-   the one in use is filled; tapping the other one switches. Replaces the
-   single "Split: …" button whose label read as a status, not an action. */
+/* v347: the split segmented control — both splits always visible, in-use
+   filled; replaces the single "Split: …" button. */
 .splitseg{flex:none;display:flex;flex-direction:column;gap:7px;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:10px}
 .splitseg-label{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);text-align:center}
 .splitseg-btns{display:flex;gap:6px}
@@ -753,7 +716,7 @@ input{caret-color:var(--accent)}
   }
   html,body{overflow:visible;height:auto}
   .app{height:auto;max-width:none}
-  .modal,.summary,.menubtn,.pill,.backbtn,.chev,.daycluster,.mini,.timer,.planbtn,.firstrun,.backupbar,.deloadbar,.savebar,#progressSegs{display:none!important}
+  .modal,.summary,.menubtn,.pill,.backbtn,.chev,.daycluster,.mini,.timer,.planbtn,.firstrun,.backupbar,.deloadbar,.savebar,#updateBar,#progressSegs{display:none!important}
   .view{display:none!important}
   #dayView{display:flex!important}
   .liftlist{flex:none}
@@ -778,6 +741,18 @@ input{caret-color:var(--accent)}
 }
 @media (orientation:landscape) and (max-height:560px){
   .app{max-width:640px}
+}
+
+/* ── narrow phones (≤380px): the header row is full to the pixel at 360
+      (content 332.00 in a 332px row, 0.00px slack — Dec-12 CI entry), so
+      wider-than-SF glyphs spill it past the header edge. Reclaim ~22px of
+      gaps/padding here; 390 gate viewports untouched, nothing < 44px. */
+@media (max-width:380px){
+  .header{gap:3px}
+  .daycluster{gap:2px}
+  .daytab{padding:0 5px}
+  .daytab.today{padding-right:7px}
+  .pill{padding:0 8px}
 }
 
 /* ── narrow phones (≤340px): reclaim the side padding, tighten the strip ── */
@@ -817,12 +792,8 @@ input{caret-color:var(--accent)}
 .daytitle{flex:1 1 150px}
 .daytop .planbtn{flex:none}
 
-/* ── tall Home-Screen canvas (>=880px standalone, Pro/Pro-Max class phones ──
-   Here the app has real spare height, so the day rows get their own compact
-   cap (the set log is compact in every layout — see the base rule above) and
-   the extra height reads as calm breathing room above the bottom dock. The
-   dock itself (tally + finisher, bleeding into the home indicator) shows
-   from 720px up.                                                          */
+/* ── tall canvas (>=880px): spare height becomes breathing room above the
+   dock and under the day rows' compact cap; the dock shows from 720px up. */
 .dayband{
   display:none;font-variant-numeric:tabular-nums;
 }
@@ -833,15 +804,13 @@ input{caret-color:var(--accent)}
 /* the tally needs ~26px of room the 667 canvas cannot spare */
 @media (min-height:720px){
   .dayband{display:block}
-  /* v347: with compact rows there is height to spare — spend a little of
-     it on a larger lift name instead of empty card */
+  /* v347: compact rows leave height to spare — a larger lift name */
   .liftname{font-size:17px}
 }
 
 @media screen and (min-height:880px){
   .app{gap:16px}
-  /* day view: compact, scannable rows up top; the flex:1 list absorbs the
-     spare height as breathing room above the pinned bottom dock */
+  /* day view: compact scannable rows; the flex:1 list absorbs spare height */
   .dayhead{padding-bottom:14px}
   .daytitle{font-size:19px}
   .liftrow{flex:none;min-height:58px}
@@ -850,8 +819,7 @@ input{caret-color:var(--accent)}
   /* the designed bottom band: session tally + finisher coalesce into one */
   .progress{margin-top:16px}
   .finisher{font-size:14px}
-  /* lift view: compact set rows, more air above the pinned adjust + Set Done
-     so the action cluster stays put at the base */
+  /* lift view: compact set rows, air above adjust + Set Done */
   .setlog{overflow-y:auto}
   .setrow{min-height:54px}
   .sethead{margin-top:16px}

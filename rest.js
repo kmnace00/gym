@@ -78,9 +78,8 @@
   }
 
   /**
-   * Rest-screen message: the partials cue on flagged lifts, else a PR/top-reps
-   * hint when one just fired, else the stretch cue; prefixed when this rest
-   * was lengthened for a 0–1 RIR set.
+   * Rest-screen message: partials cue on flagged lifts (PR hint appended,
+   * ND-1), else the hint, else the stretch cue; "+30s" prefix if lengthened.
    * @param {string} note
    * @param {number} sec
    * @param {number} baseRest
@@ -88,8 +87,9 @@
    * @returns {string}
    */
   function restMsg(note, sec, baseRest, hint) {
+    /* ND-1: cue + PR append; queued-at-GO would die in resetEdit. */
     var msg = note === "partials"
-      ? "Add bottom-half partials to failure — then rest."
+      ? "Add bottom-half partials to failure — then rest." + (hint ? " " + hint : "")
       : (hint || "Stretch — set up the next set.");
     return sec > baseRest ? "+30s for 0–1 RIR · " + msg : msg;
   }

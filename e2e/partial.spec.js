@@ -209,6 +209,156 @@ test("a stale second tab cannot overwrite a fresher tab's set (v389)", async ({ 
   expect(errors, "no console errors").toEqual([]);
 });
 
+/* v392: the in-place reload rebuilt the day cluster and lift list, so any
+   focused control was destroyed and focus fell to <body> (v213/v215/v216
+   family). A clean tab adopting another tab's write must land focus on a
+   visible control — the rebuilt day tab for the reloaded day. */
+test("an auto-reload keeps keyboard focus on a visible control (v392)", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const errors = [];
+  const mk = async () => {
+    const p = await ctx.newPage();
+    p.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    p.on("pageerror", (e) => errors.push(String(e)));
+    await p.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
+    return p;
+  };
+  const stale = await mk();
+  await stale.goto(url);
+  await stale.evaluate(() => localStorage.clear());
+  await stale.reload(); // B boots empty
+  await stale.locator('.daytab[data-day="fri"]').focus();
+  expect(await stale.evaluate(() => document.activeElement && document.activeElement.getAttribute("data-day")),
+    "setup: B focus starts on its day tab").toBe("fri");
+
+  const fresh = await mk();
+  await fresh.goto(url);
+  await fresh.reload();
+  await fresh.locator(".liftrow").first().click();
+  await fresh.locator("#doneBtn").click();
+  await fresh.waitForTimeout(50);
+  await fresh.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+
+  /* B was clean: it adopts A's write in place. Focus must land on a visible
+     control (the rebuilt day tab), not <body>. */
+  await stale.waitForTimeout(300);
+  expect(await stale.evaluate(() => document.activeElement && document.activeElement.tagName),
+    "auto-reload leaves focus on a real element").not.toBe("BODY");
+  expect(await stale.evaluate(() => document.activeElement && document.activeElement.getAttribute("data-day")),
+    "focus lands on the rebuilt day tab").toBe("fri");
+  await expect(stale.locator('.daytab[data-day="fri"]')).toBeFocused();
+  await ctx.close();
+  expect(errors, "no console errors").toEqual([]);
+});
+
+/* v392: the Reload button path is the same choke point — tapping Reload
+   hides the just-activated button, so focus must land the same way. */
+test("the Reload button keeps keyboard focus off <body> (v392)", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const errors = [];
+  const mk = async () => {
+    const p = await ctx.newPage();
+    p.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    p.on("pageerror", (e) => errors.push(String(e)));
+    await p.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
+    return p;
+  };
+  const busy = await mk();
+  await busy.goto(url);
+  await busy.reload();
+  await busy.locator(".liftrow").first().click();
+  await busy.locator("#doneBtn").click(); // rest starts — page is busy
+  await busy.waitForTimeout(50);
+  /* Force storage newer than C's stamp (harness clocks are per-page). */
+  await busy.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem("gym-tool-v2"));
+    raw.savedAt = Date.now() + 60000;
+    localStorage.setItem("gym-tool-v2", JSON.stringify(raw));
+  });
+  await busy.waitForTimeout(300);
+  await busy.locator("#skipRest").click();
+  await busy.waitForTimeout(200);
+  await busy.locator("#loadUp").click(); // refused — honest stale bar
+  await busy.waitForTimeout(400);
+  await expect(busy.locator("#saveBar")).toBeVisible();
+  await expect(busy.locator("#saveBarText")).toContainText("Another tab saved newer data");
+  await busy.locator("#saveBarAction").focus();
+  await busy.keyboard.press("Enter");
+  await busy.waitForTimeout(300);
+  expect(await busy.evaluate(() => document.activeElement && document.activeElement.tagName),
+    "Reload leaves focus on a real element").not.toBe("BODY");
+  expect(await busy.evaluate(() => document.activeElement && document.activeElement.getAttribute("data-day")),
+    "focus lands on the rebuilt day tab").toBe("fri");
+  await ctx.close();
+  expect(errors, "no console errors").toEqual([]);
+});
+
+/* v397: the v389 clean-check did not cover a direct `.vin` edit — typing in
+   a load/reps input sets no saveDirty and no editSet, so a clean-looking tab
+   auto-reloaded mid-type, orphaning the input (its apply closes over the
+   pre-reload record). The clean-check now requires !editingValue: B does not
+   reload, and its typed value gets the honest stale refusal at commit. */
+test("a tab typing a direct edit does not auto-reload (v397)", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const errors = [];
+  const mk = async () => {
+    const p = await ctx.newPage();
+    p.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    p.on("pageerror", (e) => errors.push(String(e)));
+    await p.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
+    return p;
+  };
+  const editor = await mk();
+  await editor.goto(url);
+  await editor.evaluate(() => localStorage.clear());
+  await editor.reload(); // B boots empty
+  await editor.locator(".liftrow").first().click();
+  /* open the load direct-edit and type — NOT committed */
+  await editor.locator("#loadVal").locator("..").focus();
+  await editor.keyboard.press("Enter");
+  await expect(editor.locator(".vin")).toBeVisible();
+  await editor.locator(".vin").fill("123");
+  const stampBefore = await editor.evaluate(() =>
+    JSON.parse(localStorage.getItem("gym-tool-v2") || "{}").savedAt || 0);
+
+  const writer = await mk();
+  await writer.goto(url);
+  await writer.reload();
+  await writer.locator(".liftrow").nth(1).click();
+  await writer.locator("#doneBtn").click();
+  await writer.waitForTimeout(50);
+  await writer.evaluate(() => window.dispatchEvent(new Event("pagehide"))); // flush A's newer write
+  /* Harness clocks are per-page (v389 tests): force A's stamp newer than B's. */
+  await editor.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem("gym-tool-v2"));
+    raw.savedAt = Date.now() + 60000;
+    localStorage.setItem("gym-tool-v2", JSON.stringify(raw));
+  });
+  await editor.waitForTimeout(400);
+
+  /* B must NOT have reloaded: the input survives visible with the typed value,
+     still focused, still in the lift view — and B's load did not change. */
+  await expect(editor.locator(".vin")).toBeVisible();
+  await expect(editor.locator(".vin")).toHaveValue("123");
+  await expect(editor.locator(".vin")).toBeFocused();
+  expect(await editor.evaluate(() => document.querySelector("#loadVal").textContent),
+    "B's payload untouched: still the program load, not A's write").toBe("60");
+  const stampAfter = await editor.evaluate(() =>
+    JSON.parse(localStorage.getItem("gym-tool-v2") || "{}").savedAt || 0);
+  expect(stampAfter, "the newer write is in storage, unadopted").toBeGreaterThan(stampBefore);
+
+  /* committing the typed value meets the honest stale refusal (v389), and
+     A's set survives in storage. */
+  await editor.keyboard.press("Enter");
+  await editor.waitForTimeout(400);
+  await expect(editor.locator("#saveBar")).toBeVisible();
+  await expect(editor.locator("#saveBarText")).toContainText("Another tab saved newer data");
+  const saved = await editor.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(saved.state["fri:1"] && saved.state["fri:1"].done, "A's set survives B's stale commit").toBe(1);
+  await ctx.close();
+  expect(errors, "no console errors").toEqual([]);
+});
+
 test("an all-partial Friday reads partly logged, not done (v388)", async ({ page }) => {
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });

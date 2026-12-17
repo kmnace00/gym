@@ -37,12 +37,14 @@ test("migrate v1 → v3 carries data forward", () => {
 });
 
 test("migrate v2 round-trips data and adds the v3 session fields", () => {
-  const o = { v: 2, cur: "fri", idx: 0, state: {}, liftHistory: {} };
+  /* v411: a datum-less v2 shell is no longer a backup — carry one real
+     record so the round-trip below still exercises migrateV2. */
+  const o = { v: 2, cur: "fri", idx: 0, state: { "fri:0": { done: 1 } }, liftHistory: {} };
   const out = S.migrate(JSON.stringify(o));
   assert.equal(out.v, 5);
   assert.equal(out.cur, "fri");
   assert.equal(out.idx, 0);
-  assert.deepEqual(out.state, {});
+  assert.deepEqual(out.state, { "fri:0": { done: 1 } });
   assert.deepEqual(out.liftHistory, {});
   assert.equal(out.lastBackup, null);
   assert.equal(out.bodyweight, 165.3);
@@ -194,9 +196,13 @@ test("impossible calendar dates never roll over into neighbouring days (v371)", 
   assert.equal(S.backupAgeDays(p, "2026-03-01"), 1, "a real date still counts");
   assert.equal(S.deloadActive({ deloadSince: "2026-02-24" }, "2026-02-30"), false,
     "an impossible 'today' is not day 6 of the deload week via rollover");
-  assert.equal(S.migrate(JSON.stringify({ v: 5, lastBackup: "2026-02-30" })).lastBackup, null,
+  /* v411: carry a dated entry so the shell is a real backup — the
+     normalize-field behavior pinned here is unchanged. */
+  assert.equal(S.migrate(JSON.stringify({ v: 5, state: {}, lastBackup: "2026-02-30",
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 50 }] } })).lastBackup, null,
     "normalize drops an impossible lastBackup like every other date field");
-  assert.equal(S.migrate(JSON.stringify({ v: 5, lastBackup: "2026-11-01" })).lastBackup, "2026-11-01",
+  assert.equal(S.migrate(JSON.stringify({ v: 5, state: {}, lastBackup: "2026-11-01",
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 50 }] } })).lastBackup, "2026-11-01",
     "a valid lastBackup survives untouched");
 });
 
@@ -345,6 +351,139 @@ test("reconcile keeps both same-day sessions' entries", () => {
   ];
   const out = S.reconcile(p, P.DAYS);
   assert.equal(out.liftHistory["fri:0"].length, 2);
+});
+
+/* ── v413: the v383 window (Dec 9–12) was banked before bankEntry stamped
+   partials at bank time (v386), so a below-target entry from those days
+   still reads as a completed session everywhere progression reads history
+   (suggestion/Plan/sparkline/PRs/movers/week-done) — a 1-set partial can
+   hold a PR indefinitely. reconcile backfills the stamp, narrowly: window
+   dates only, live keys, exId-matched, no partial key yet, non-deload.
+   The programme's set counts (s) were stable across the window
+   (git-verified: the only s-bearing change Dec 9→now is v385's new lift
+   at s:3, replacing s:3), so below-target ⟺ partial there. ── */
+
+test("reconcile stamps Dec 9–12 below-target entries as partial (v413)", () => {
+  const p = S.emptyPayload();
+  const one = { load: 60, reps: 6, rir: 2 };
+  p.liftHistory["fri:0"] = [
+    { date: "2026-12-08", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_d08", sets: [one] },
+    { date: "2026-12-09", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_d09", sets: [one] },
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 2, exId: "fri-smith-squat", sid: "ses_d10a", sets: [one, one] },
+    { date: "2026-12-10", load: 65, reps: 6, rir: 2, hitTop: false, setsDone: 3, exId: "fri-smith-squat", sid: "ses_d10b", sets: [one, one, one] },
+    { date: "2026-12-12", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_d12", sets: [one] },
+    { date: "2026-12-13", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_d13", sets: [one] }
+  ];
+  const out = S.reconcile(p, P.DAYS);
+  const get = (sid) => out.liftHistory["fri:0"].find((e) => e.sid === sid);
+  assert.equal(get("ses_d08").partial, undefined, "before the window: untouched");
+  assert.equal(get("ses_d09").partial, true, "window start, 1 of 3 sets");
+  assert.equal(get("ses_d10a").partial, true, "2 of 3 sets in-window");
+  assert.equal(get("ses_d10b").partial, undefined, "complete (3 of 3): untouched");
+  assert.equal(get("ses_d12").partial, true, "window end, 1 of 3 sets");
+  assert.equal(get("ses_d13").partial, undefined, "after the window: untouched");
+});
+
+test("reconcile window backfill spares deload / stamped / old: / edge entries (v413)", () => {
+  const p = S.emptyPayload();
+  const one = { load: 60, reps: 6, rir: 2 };
+  p.liftHistory["fri:0"] = [
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 2, deload: true, exId: "fri-smith-squat", sid: "ses_dl", sets: [one, one] },
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, partial: false, exId: "fri-smith-squat", sid: "ses_expl", sets: [one] },
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, partial: true, exId: "fri-smith-squat", sid: "ses_stamped", sets: [one] },
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_ok", sets: [one] },
+    { date: "2026-12-09!", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_bad", sets: [one] },
+    { load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_dateless", sets: [one] }
+  ];
+  p.liftHistory["old:fri-cable-lat"] = [
+    { date: "2026-12-10", load: 10, reps: 10, rir: 1, hitTop: false, setsDone: 1, exId: "fri-cable-lat", sid: "ses_old", sets: [{ load: 10, reps: 10, rir: 1 }] }
+  ];
+  p.liftHistory["fri:1"] = [
+    { date: "2026-12-10", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 1, sid: "ses_noex", sets: [{ load: 50, reps: 6, rir: 2 }] }
+  ];
+  const out = S.reconcile(p, P.DAYS);
+  const get = (k, sid) => out.liftHistory[k].find((e) => e.sid === sid);
+  assert.equal(get("fri:0", "ses_dl").partial, undefined, "deload entries are skipped entirely (their reduced target is not s)");
+  assert.equal(get("fri:0", "ses_expl").partial, false, "explicit partial:false keeps its own key");
+  assert.equal(get("fri:0", "ses_stamped").partial, true, "already stamped stays stamped");
+  assert.equal(get("fri:0", "ses_ok").partial, true, "control: unstamped in-window partial is stamped");
+  assert.equal(get("fri:0", "ses_bad").partial, undefined, "invalid date never string-matches into the window");
+  assert.equal(get("fri:0", "ses_dateless").partial, undefined, "dateless entries are never stamped");
+  assert.equal(get("old:fri-cable-lat", "ses_old").partial, undefined, "old: keys are progression-inert and untouched");
+  assert.equal(get("fri:1", "ses_noex").partial, undefined, "no exId: cannot match the routed lift");
+});
+
+test("reconcile window backfill counts like entrySets and reads the lift's own s (v413)", () => {
+  const s60 = { load: 60, reps: 6, rir: 2 };
+  const p = S.emptyPayload();
+  /* sets-array path: the array length decides, even when setsDone disagrees */
+  p.liftHistory["fri:0"] = [
+    { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 3, exId: "fri-smith-squat", sid: "ses_arr2", sets: [s60, s60] },
+    { date: "2026-12-11", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_arr3", sets: [s60, s60, s60] }
+  ];
+  /* setsDone fallback (absent or empty sets), mirroring entrySets */
+  p.liftHistory["fri:1"] = [
+    { date: "2026-12-10", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-incline", sid: "ses_fb1" },
+    { date: "2026-12-11", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-incline", sid: "ses_fb2", sets: [] },
+    { date: "2026-12-12", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 3, exId: "fri-smith-incline", sid: "ses_fb3", sets: [] }
+  ];
+  const out = S.reconcile(p, P.DAYS);
+  const get = (k, sid) => out.liftHistory[k].find((e) => e.sid === sid);
+  assert.equal(get("fri:0", "ses_arr2").partial, true, "array length 2 < s 3 wins over setsDone 3 (entrySets rule)");
+  assert.equal(get("fri:0", "ses_arr3").partial, undefined, "array length 3 == s: complete");
+  assert.equal(get("fri:1", "ses_fb1").partial, true, "no sets: rounded setsDone 1 < 3");
+  assert.equal(get("fri:1", "ses_fb2").partial, true, "empty sets falls back like entrySets");
+  assert.equal(get("fri:1", "ses_fb3").partial, undefined, "empty sets + setsDone 3: complete");
+  /* hip abduction carries s:2 (4-day Monday) — its own target decides */
+  const p4 = S.emptyPayload();
+  const s205 = { load: 205, reps: 12, rir: 1 };
+  p4.liftHistory["mon:3"] = [
+    { date: "2026-12-10", load: 205, reps: 12, rir: 1, hitTop: false, setsDone: 1, exId: "mon-hip-abduction", sid: "ses_hip1", sets: [s205] },
+    { date: "2026-12-11", load: 205, reps: 12, rir: 1, hitTop: false, setsDone: 2, exId: "mon-hip-abduction", sid: "ses_hip2", sets: [s205, s205] }
+  ];
+  const out4 = S.reconcile(p4, P.DAYS4);
+  const get4 = (sid) => out4.liftHistory["mon:3"].find((e) => e.sid === sid);
+  assert.equal(get4("ses_hip1").partial, true, "1 < s 2");
+  assert.equal(get4("ses_hip2").partial, undefined, "2 == s 2: complete");
+});
+
+test("reconcile window backfill is idempotent and the stamp persists (v413)", () => {
+  const one = { load: 60, reps: 6, rir: 2 };
+  const mk = () => {
+    const p = S.emptyPayload();
+    p.liftHistory["fri:0"] = [
+      { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_p1", sets: [one] },
+      { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 3, exId: "fri-smith-squat", sid: "ses_c1", sets: [one, one, one] }
+    ];
+    return p;
+  };
+  const once = S.reconcile(mk(), P.DAYS);
+  const twice = S.reconcile(JSON.parse(JSON.stringify(once)), P.DAYS);
+  assert.deepEqual(twice.liftHistory, once.liftHistory, "second reconcile is a no-op");
+  /* the stamp is a stored field now: it survives the save/load boundary
+     (sanitizeEntry keeps literal true) instead of re-deriving each boot */
+  S.save(once);
+  const reloaded = S.load();
+  assert.equal(reloaded.liftHistory["fri:0"].find((e) => e.sid === "ses_p1").partial, true);
+  assert.equal(reloaded.liftHistory["fri:0"].find((e) => e.sid === "ses_c1").partial, undefined);
+});
+
+test("an imported unstamped window partial is stamped on adoption (v413)", () => {
+  const one = { load: 60, reps: 6, rir: 2 };
+  const raw = JSON.stringify({
+    v: 5, cur: "fri", idx: 0, split: "3", state: {}, sessionLog: [], bodyweight: 165,
+    active: { id: "ses_imp", date: "2026-12-13", day: "sat", startedAt: null, endedAt: null, accSec: 0, runningSince: null, status: "active" },
+    liftHistory: {
+      "fri:0": [
+        { date: "2026-12-10", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, exId: "fri-smith-squat", sid: "ses_win", sets: [one] },
+        { date: "2026-12-11", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 1, partial: false, exId: "fri-smith-squat", sid: "ses_keep", sets: [one] }
+      ]
+    }
+  });
+  const p = S.reconcile(S.migrate(raw), P.DAYS);
+  const get = (sid) => p.liftHistory["fri:0"].find((e) => e.sid === sid);
+  assert.equal(get("ses_win").partial, true, "imported pre-v386 bank is stamped at adoption");
+  assert.equal(get("ses_keep").partial, false, "explicit false survives migrate + reconcile");
 });
 
 /* ── v366, Tier 2 critic follow-ups: a signed entry from another session can
@@ -519,6 +658,247 @@ test("readSnapshot validates its metadata at the boundary", () => {
   assert.equal(S.readSnapshot(), null, "a non-object snapshot is dropped");
 });
 
+/* N2 v417: the stack {v:1,undo≤3,redo≤1} (newest first). v418: redo is a
+   stack too (≤3) with `nextDir` ("undo"|"redo") persisted alongside naming
+   the NEXT offer, recomputed from the post-move stacks on every writer, so
+   a multi-step walk continues in one direction until that stack exhausts.
+   Legacy single-slot values read as a depth-1 undo stack; an old build
+   reading the wrapper finds no `.payload` and hides the button. */
+const SNAP_KEY = "gym-tool-v2-snapshot";
+function snapPayload(bw) { const p = S.emptyPayload(); p.bodyweight = bw; return p; }
+
+test("snapshot stacks newest-first and reports depth (N2)", () => {
+  assert.equal(S.snapshot(snapPayload(70), "first"), true);
+  assert.equal(S.snapshot(snapPayload(71), "second"), true);
+  const st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 2, "two pushes, depth 2");
+  assert.equal(st.undo[0].label, "second", "newest first");
+  assert.equal(st.undo[1].label, "first");
+  assert.equal(st.undo[0].payload.bodyweight, 71);
+  assert.equal(st.redo.length, 0);
+  assert.equal(S.readSnapshot().label, "second", "readSnapshot stays the undo-top accessor");
+  const raw = JSON.parse(global.localStorage.getItem(SNAP_KEY));
+  assert.equal(raw.v, 1);
+  assert.equal(raw.payload, undefined, "downgrade: an old build's isObj(s.payload) check reads null, button hidden, no crash");
+});
+
+test("the fourth snapshot drops the oldest (N2)", () => {
+  ["a", "b", "c", "d"].forEach((l) => S.snapshot(snapPayload(70), l));
+  const st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 3, "depth stays 3");
+  assert.deepEqual(st.undo.map((e) => e.label), ["d", "c", "b"], "oldest (a) dropped, newest-first");
+});
+
+test("a fresh snapshot clears the redo stack (N2)", () => {
+  S.snapshot(snapPayload(70), "a");
+  S.snapshot(snapPayload(71), "b");
+  /* simulate the restore handler's undo-pop through the exported surface */
+  const st = S.readSnapshotStack();
+  st.undo.shift();
+  st.redo.unshift({ at: Date.now(), label: "pre-snapshot-restore", payload: snapPayload(72) });
+  assert.equal(S.writeSnapshotStack(st), true);
+  let now = S.readSnapshotStack();
+  assert.equal(now.redo.length, 1);
+  assert.equal(now.undo.length, 1);
+  S.snapshot(snapPayload(73), "c");
+  now = S.readSnapshotStack();
+  assert.equal(now.redo.length, 0, "pushing a new snapshot clears redo");
+  assert.equal(now.undo[0].label, "c");
+});
+
+test("oversize stacks collapse to the newest entry alone (N2)", () => {
+  const big = (tag) => ({ v: 5, tag, pad: "x".repeat(2000000) });
+  S.snapshot(big("one"), "big-one");
+  S.snapshot(big("two"), "big-two");
+  let st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1, "two ~2M-char payloads exceed the 3M-char stack budget");
+  assert.equal(st.undo[0].label, "big-two", "the newest entry is always retained");
+  assert.equal(S.snapshot({ v: 5, tag: "three", pad: "x".repeat(3500000) }, "big-three"), true,
+    "a lone oversize entry still writes, honestly reported");
+  st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1);
+  assert.equal(st.undo[0].label, "big-three");
+});
+
+test("a refused stack write leaves the prior stack intact (N2)", () => {
+  assert.equal(S.snapshot(snapPayload(70), "kept"), true);
+  const orig = global.localStorage.setItem;
+  global.localStorage.setItem = (k, v) => {
+    if (String(k).indexOf("-snapshot") >= 0) throw new Error("QuotaExceededError");
+    return orig(k, v);
+  };
+  const ok = S.snapshot(snapPayload(71), "lost");
+  global.localStorage.setItem = orig;
+  assert.equal(ok, false, "the write failure is reported, like today's saveResult bool");
+  const st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1, "first stack intact");
+  assert.equal(st.undo[0].label, "kept");
+});
+
+test("a legacy single-slot snapshot reads as depth 1 (N2)", () => {
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({ at: 1762000000000, label: "pre-clear", payload: { v: 5, bodyweight: 66 } }));
+  const st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1);
+  assert.equal(st.undo[0].label, "pre-clear");
+  assert.equal(st.redo.length, 0);
+  assert.equal(S.readSnapshot().payload.bodyweight, 66);
+});
+
+test("a v417 stack with one redo reads losslessly and derives nextDir (N2 v418)", () => {
+  /* v417 wrote {v:1,undo,redo:[one]} with no nextDir — the adoption of that
+     stack (and of a legacy single slot) must not change its meaning. */
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({
+    v: 1,
+    undo: [{ at: 1762000000000, label: "pre-reset-day", payload: snapPayload(90) }],
+    redo: [{ at: 1762000001000, label: "pre-snapshot-restore", payload: snapPayload(91) }]
+  }));
+  let st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1, "a v417 undo stack reads as-is");
+  assert.equal(st.redo.length, 1, "a v417 one-entry redo reads losslessly");
+  assert.equal(st.redo[0].payload.bodyweight, 91);
+  assert.equal(st.nextDir, "undo", "absent nextDir derives from a non-empty undo stack");
+
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({
+    v: 1,
+    undo: [],
+    redo: [{ at: 1762000001000, label: "pre-snapshot-restore", payload: snapPayload(91) }]
+  }));
+  st = S.readSnapshotStack();
+  assert.equal(st.nextDir, "redo", "absent nextDir derives to redo at an empty-undo bottom");
+
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({ at: 1762000000000, label: "pre-clear", payload: snapPayload(66) }));
+  st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1, "the pre-v417 single slot still reads as depth-1 undo");
+  assert.equal(st.nextDir, "undo", "a legacy read derives the undo direction");
+  assert.deepEqual(
+    { undo: st.undo.length, redo: st.redo.length },
+    { undo: 1, redo: 0 },
+    "a legacy read carries no redo entries"
+  );
+});
+
+test("redo keeps the newest three through read, write, and trim (N2 v418)", () => {
+  const ent = (bw) => ({ at: 1762000000000, label: "pre-snapshot-restore", payload: snapPayload(bw) });
+  /* writers pass `lastMoved` (the handler's move); the store derives and
+     persists `nextDir` from the resulting stacks. */
+  assert.equal(S.writeSnapshotStack({ v: 1, undo: [], redo: [ent(94), ent(93), ent(92), ent(91)], lastMoved: "undo" }), true);
+  let st = S.readSnapshotStack();
+  assert.deepEqual(st.redo.map((e) => e.payload.bodyweight), [94, 93, 92],
+    "four redo entries trim to the newest three, oldest dropped");
+  assert.equal(st.nextDir, "redo", "an undo that empties the undo stack leaves redo as the next offer");
+
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({
+    v: 1, undo: [], redo: [ent(95), ent(94), ent(93), ent(92), ent(91)], nextDir: "redo"
+  }));
+  st = S.readSnapshotStack();
+  assert.deepEqual(st.redo.map((e) => e.payload.bodyweight), [95, 94, 93],
+    "a stored redo stack longer than three reads sliced to the newest three");
+  assert.equal(st.nextDir, "redo", "a stored nextDir is honored as written");
+});
+
+test("oversize redo entries are trimmed into the shared byte budget (N2 v418)", () => {
+  const bigRedo = (tag) => ({ at: 1762000000000, label: "pre-snapshot-restore", payload: { v: 5, tag, pad: "x".repeat(2000000) } });
+  assert.equal(S.writeSnapshotStack({ v: 1, undo: [], redo: [bigRedo("new"), bigRedo("old")], lastMoved: "undo" }), true);
+  const st = S.readSnapshotStack();
+  assert.equal(st.redo.length, 1, "two ~2M-char redo payloads exceed the 3M-char stack budget");
+  assert.equal(st.redo[0].payload.tag, "new", "the newest redo entry is retained, the older is dropped");
+  assert.equal(st.nextDir, "redo");
+});
+
+test("a fresh snapshot resets direction to undo and clears redo (N2 v418)", () => {
+  assert.equal(S.writeSnapshotStack({
+    v: 1, undo: [], redo: [{ at: 1762000000000, label: "pre-snapshot-restore", payload: snapPayload(92) }], lastMoved: "undo"
+  }), true);
+  let st = S.readSnapshotStack();
+  assert.equal(st.redo.length, 1);
+  assert.equal(st.nextDir, "redo", "the prior walk's next offer is redo");
+
+  assert.equal(S.snapshot(snapPayload(93), "fresh-destructive"), true);
+  st = S.readSnapshotStack();
+  assert.equal(st.redo.length, 0, "pushing a new snapshot clears the redo stack");
+  assert.equal(st.nextDir, "undo", "a fresh snapshot starts a new timeline offering undo");
+  assert.equal(st.undo[0].label, "fresh-destructive");
+  const raw = JSON.parse(global.localStorage.getItem(SNAP_KEY));
+  assert.equal(raw.nextDir, "undo", "the written stack carries the reset direction");
+});
+
+test("nextDirOf continues a walk, then reverses at exhaustion (N2 v418)", () => {
+  /* the store derivation the button and handler both read: after a move in
+     one direction the NEXT offer is that direction while it lasts. */
+  const e = () => ({ at: 1, label: "x", payload: snapPayload(70) });
+  assert.equal(S.nextDirOf({ undo: [e()], redo: [e(), e()], lastMoved: "undo" }), "undo",
+    "undo remains while undo survives");
+  assert.equal(S.nextDirOf({ undo: [], redo: [e(), e()], lastMoved: "undo" }), "redo",
+    "an undo to the bottom reverses to redo");
+  assert.equal(S.nextDirOf({ undo: [e()], redo: [e()], lastMoved: "redo" }), "redo",
+    "redo×1 keeps offering redo while redo survives (undo non-empty does not matter)");
+  assert.equal(S.nextDirOf({ undo: [e()], redo: [], lastMoved: "redo" }), "undo",
+    "an exhausted redo reverses to undo");
+  assert.equal(S.nextDirOf({ undo: [e()], redo: [], lastMoved: "undo" }), "undo");
+  assert.equal(S.nextDirOf({ undo: [], redo: [], lastMoved: "undo" }), "redo",
+    "the toggle case: both stacks empty after deep walks still names a direction");
+  assert.equal(S.nextDirOf({ undo: [e()], redo: [e()], lastMoved: undefined }), "undo",
+    "no recorded move (push/write without one) offers undo when available");
+  assert.equal(S.nextDirOf({ undo: [], redo: [e()], lastMoved: undefined }), "redo");
+});
+
+test("junk stack entries are dropped or zeroed without throwing (N2)", () => {
+  global.localStorage.setItem(SNAP_KEY, JSON.stringify({
+    v: 1,
+    undo: [
+      { at: "x", label: "a", payload: { v: 5 } },
+      { at: 1, label: "b", payload: "no" },
+      null
+    ],
+    redo: [{ at: 1e16, label: "c", payload: { v: 5 } }]
+  }));
+  const st = S.readSnapshotStack();
+  assert.equal(st.undo.length, 1, "non-object-payload entries drop");
+  assert.equal(st.undo[0].at, 0, "a junk at is zeroed");
+  assert.doesNotThrow(() => new Date(st.undo[0].at).toISOString());
+  assert.equal(st.redo.length, 1);
+  assert.equal(st.redo[0].at, 0);
+  global.localStorage.setItem(SNAP_KEY, "{not json");
+  const ec = S.readSnapshotStack();
+  assert.deepEqual(
+    { undo: ec.undo.length, redo: ec.redo.length, nextDir: ec.nextDir },
+    { undo: 0, redo: 0, nextDir: "undo" },
+    "corrupt bytes read as an empty stack in the undo direction"
+  );
+});
+
+test("a desynced stored nextDir is re-derived from the stacks (N2 v420)", () => {
+  /* v418 critic SHOULD-FIX: a stored "undo"/"redo" that names an empty stack
+     crashed updateFoot (boot dereferences the named stack's top). The reader
+     now validates the stored direction against non-emptiness — the same
+     fail-safe the restore handler always had — so a hand-edited wrapper
+     derives the direction that actually has an entry. */
+  const ent = (bw) => ({ at: 1762000000000, label: "x", payload: snapPayload(bw) });
+  const set = (w) => { global.localStorage.setItem(SNAP_KEY, JSON.stringify(w)); return S.readSnapshotStack(); };
+  /* desynced: stored direction names the empty stack → re-derive */
+  assert.equal(set({ v: 1, undo: [], redo: [ent(91)], nextDir: "undo" }).nextDir, "redo",
+    "stored undo with empty undo and a redo entry derives redo");
+  assert.equal(set({ v: 1, undo: [ent(90)], redo: [], nextDir: "redo" }).nextDir, "undo",
+    "stored redo with empty redo and an undo entry derives undo");
+  /* agreeing values pass through verbatim, both stacks live */
+  assert.equal(set({ v: 1, undo: [ent(90)], redo: [ent(91)], nextDir: "undo" }).nextDir, "undo");
+  assert.equal(set({ v: 1, undo: [ent(90)], redo: [ent(91)], nextDir: "redo" }).nextDir, "redo");
+  assert.equal(set({ v: 1, undo: [ent(90)], redo: [], nextDir: "undo" }).nextDir, "undo");
+  assert.equal(set({ v: 1, undo: [], redo: [ent(91)], nextDir: "redo" }).nextDir, "redo");
+  /* neither stack: the stored value passes verbatim (button hidden either way) */
+  assert.equal(set({ v: 1, undo: [], redo: [], nextDir: "undo" }).nextDir, "undo");
+  assert.equal(set({ v: 1, undo: [], redo: [], nextDir: "redo" }).nextDir, "redo");
+  /* invalid values derive exactly as before: undo non-empty → undo, else redo */
+  for (const bad of ["sideways", 42, null]) {
+    assert.equal(set({ v: 1, undo: [ent(90)], redo: [ent(91)], nextDir: bad }).nextDir, "undo",
+      "invalid nextDir " + JSON.stringify(bad) + " derives undo from a non-empty undo stack");
+    assert.equal(set({ v: 1, undo: [], redo: [ent(91)], nextDir: bad }).nextDir, "redo",
+      "invalid nextDir " + JSON.stringify(bad) + " derives redo at an empty-undo bottom");
+    assert.equal(set({ v: 1, undo: [], redo: [], nextDir: bad }).nextDir, "redo",
+      "invalid nextDir " + JSON.stringify(bad) + " derives redo when both stacks are empty");
+  }
+});
+
 const HOSTILE_RAW = '{"v":3,"state":{"__proto__":{"done":5,"evil":1},"constructor":{"done":4},"fri:0":{"done":3,"sets":"oops"}},"liftHistory":{"__proto__":[{"date":"2026-11-09","load":1,"reps":1,"rir":1}],"constructor":[{"date":"2026-11-10","load":"1e999","reps":2,"rir":2}],"fri:0":[{"date":"2026-11-08","load":"1e999","reps":"six","rir":"high","sets":"oops"}]},"sessionLog":[{"id":"__proto__","date":"2026-11-08","status":"complete","durationSec":1e999,"lifts":{"__proto__":{"bad":1},"fri:0":{"done":3,"sets":"oops"}}},{"id":"constructor","date":"2026-11-09","status":"complete","durationSec":99999999999999999999999999999999999,"lifts":null}]}';
 
 test("hostile prototype keys are dropped without polluting Object.prototype", () => {
@@ -620,7 +1000,9 @@ test("a dropped state record reads back through getLift defaults, not a crash", 
 test("importMerge with a null incoming record keeps the base record", () => {
   const base = S.emptyPayload();
   base.state["fri:0"] = { done: 1, load: 50, reps: 6, rir: 2 };
-  const merged = S.importMerge(base, '{"v":3,"cur":"fri","idx":0,"state":{"fri:0":null},"liftHistory":{},"sessionLog":[]}');
+  /* v411: the incoming file must carry a datum to be a backup at all —
+     one dated entry beside the null record under test. */
+  const merged = S.importMerge(base, '{"v":3,"cur":"fri","idx":0,"state":{"fri:0":null},"liftHistory":{"sat:0":[{"date":"2026-11-08","load":50,"reps":6,"rir":2,"setsDone":3}]},"sessionLog":[]}');
   assert.equal(merged.state["fri:0"].done, 1);
   assert.equal(merged.state["fri:0"].load, 50);
   assert.equal(Object.prototype.done, undefined);
@@ -657,7 +1039,10 @@ test("mergePayload drops null history entries and null session log entries", () 
 });
 
 test("null records never make backupDue or hasData crash", () => {
-  const p = S.importRaw('{"v":3,"cur":"fri","idx":0,"state":{"fri:0":null},"liftHistory":{"fri:0":[null]},"sessionLog":[null]}');
+  /* v411: a bodyweight signal makes this a backup without adding data —
+     the nulls under test survive normalize as before, and hasData stays
+     false (backupDue reads data, not the signal). */
+  const p = S.importRaw('{"v":3,"cur":"fri","idx":0,"bodyweight":75,"state":{"fri:0":null},"liftHistory":{"fri:0":[null]},"sessionLog":[null]}');
   assert.equal(S.backupDue(p), false);
   assert.equal(S.activeHasData(p), false);
 });
@@ -1203,8 +1588,8 @@ test("B6-03: bodyweightSet decides the merge, not the 165 heuristic", () => {
   }
 
   // (d) a v4 payload derives the flag from its value; 165 stays "unset"
-  assert.equal(S.migrate('{"v":4,"bodyweight":182}').bodyweightSet, true);
-  assert.equal(S.migrate('{"v":4,"bodyweight":165}').bodyweightSet, false);
+  assert.equal(S.migrate('{"v":4,"state":{},"bodyweight":182}').bodyweightSet, true);
+  assert.equal(S.migrate('{"v":4,"state":{},"bodyweight":165}').bodyweightSet, false);
 });
 
 /* ── B4-02: corrupt-payload salvage ──────────────────────────────────────── */
@@ -1346,6 +1731,110 @@ test("importRaw still throws on bytes with nothing to recover", () => {
   assert.throws(() => S.importRaw('{"some":"other","thing":[1,2,3]}'), /Not a valid Gym backup/);
 });
 
+/* ── Cell N: a bare {"v":N} is not a backup ────
+   migrate() accepted any object with a matching version and normalize()
+   filled every missing field with defaults, so a file with ZERO Gym data
+   restore-succeeded over the real log (the pre-restore snapshot made it
+   recoverable, not correct). The guard runs on the raw parse, before
+   migrateV2 synthesizes the payload keys it would otherwise check. */
+test("a bare {v:5} backup is rejected, never normalized into an empty log", () => {
+  assert.equal(S.migrate('{"v":5}'), null, "no payload-bearing key, no payload");
+  assert.throws(() => S.importRaw('{"v":5}'), /Not a valid Gym backup/);
+  assert.throws(() => S.importMerge(S.emptyPayload(), '{"v":5}'), /Not a valid Gym backup/);
+  assert.throws(() => S.importRaw('{"v":5,"cur":"fri","idx":0,"lastBackup":"2026-11-01"}'), /Not a valid Gym backup/,
+    "metadata keys are not data the log can lose");
+});
+
+test("bare {v:1..4} shapes are rejected at the same boundary", () => {
+  for (const v of [1, 2, 3, 4]) {
+    assert.equal(S.migrate('{"v":' + v + '}'), null, "v" + v + " carries no data to migrate");
+    assert.throws(() => S.importRaw('{"v":' + v + '}'), /Not a valid Gym backup/);
+  }
+});
+
+test("a minimal real backup still imports, and v1 data under migrateV2's keys survives", () => {
+  const p = S.importRaw('{"v":5,"liftHistory":{"fri:0":[{"date":"2026-11-01","load":50,"reps":6,"rir":2,"setsDone":3}]}}');
+  assert.equal(p.liftHistory["fri:0"].length, 1, "one entry is a real backup");
+  const v1 = S.migrate(JSON.stringify({ v: 1, cur: "sat", idx: 2, state: { "sat:0": { done: 1 } } }));
+  assert.equal(v1.v, 5);
+  assert.deepEqual(v1.state, { "sat:0": { done: 1 } }, "v1 state migrates forward intact");
+});
+
+test("a keyless v4 bodyweight-only shape is rejected; a keyed one derives the flag", () => {
+  /* a lone scalar is not data the log can lose — the B6-03 (d) pin now
+     carries a payload key; the future flag below is checked before the
+     guard so v > CURRENT is flagged even with no payload keys. */
+  assert.equal(S.migrate('{"v":4,"bodyweight":182}'), null);
+  assert.equal(S.migrate('{"v":4,"state":{},"bodyweight":182}').bodyweightSet, true);
+  const fut = S.migrate('{"v":99,"a":1}');
+  assert.equal(fut.__future.v, 99, "v > CURRENT stays flagged, never dropped");
+});
+
+test("load quarantines a stored bare {v:5} instead of silently normalizing it (v376 shape)", () => {
+  global.localStorage.setItem(S.STORE, '{"v":5}');
+  const p = S.load();
+  assert.equal(p.v, 5);
+  assert.equal(S.lastLoadError().kind, "corrupt");
+  assert.equal(S.quarantineRaw(), '{"v":5}', "the bytes are kept for recovery, never overwritten");
+  assert.equal(global.localStorage.getItem(S.STORE), '{"v":5}', "boot copy untouched");
+});
+
+/* ── Cell Z (v411): N1 foreign-shape sniffing ────
+   v400 rejected only zero-payload-key files. A parseable file that merely
+   copies Gym key NAMES with foreign-shaped values (a liftHistory of junk
+   scalars, a state record of foreign fields, a junk entry) still passed
+   the own-key guard, normalize+sanitize emptied it, and restore reported
+   success over the real log; merge adopted the foreign record likewise.
+   The guard now runs on the RAW parse, after the future check: every
+   present payload key must be the right container (state/liftHistory
+   plain objects, sessionLog array) AND the parse must carry ≥1 datum
+   (a dated/numeric history entry, a numeric state record field, a dated
+   session) or ≥1 corroborating signal (active object, finite savedAt,
+   finite bodyweight>0). Shape signals only — never entry counts, so a
+   legitimately-empty fresh export (active + bodyweight, zero entries)
+   still imports. The same datum predicate gates salvage recovered++
+   (the round-10 fold-in): a junk {"foo":"bar"} entry no longer counts
+   as recovered in either salvage path. */
+const FOREIGN_SHAPES = [
+  ['{"v":5,"liftHistory":{"foo":1}}', "foreign liftHistory scalar"],
+  ['{"v":5,"state":{"fri:0":{"score":999}}}', "foreign state record fields"],
+  ['{"v":5,"liftHistory":{"fri:0":[{"foo":"bar"}]}}', "foreign junk entry"],
+  ['{"v":5,"state":[1]}', "wrong-container state array"],
+  ['{"v":5,"sessionLog":{}}', "wrong-container sessionLog object"]
+];
+
+test("foreign-shaped files are rejected at the migrate boundary (v411)", () => {
+  for (const [raw, label] of FOREIGN_SHAPES) {
+    assert.equal(S.migrate(raw), null, label + ": migrate must refuse");
+    assert.throws(() => S.importRaw(raw), /Not a valid Gym backup/, label + ": restore must refuse");
+    assert.throws(() => S.importMerge(S.emptyPayload(), raw), /Not a valid Gym backup/, label + ": merge must refuse");
+  }
+});
+
+test("a fresh install's legitimately-empty export still imports (v411)", () => {
+  /* emptyPayload() IS the app's fresh export shape: active object +
+     bodyweight 165 with zero entries — signals, not counts, admit it. */
+  const p = S.emptyPayload();
+  const restored = S.importRaw(S.exportPayload(p));
+  assert.equal(restored.v, 5);
+  assert.deepEqual(restored.liftHistory, {}, "zero entries, still a real backup");
+  assert.equal(restored.bodyweight, 165);
+});
+
+test("salvage counts no datum-less entry as recovered (v411 fold-in)", () => {
+  const junk = '{"liftHistory":{"fri:0":[{"foo":"bar"}]}}';
+  const s = S.salvage(junk);
+  assert.equal(s.recovered, 0, "a junk entry carries no datum — nothing recovered");
+  assert.throws(() => S.importRaw(junk), /Not a valid Gym backup/, "junk never saves via importRaw");
+  /* the text path (unparseable bytes) agrees: same junk, same verdict */
+  const truncatedJunk = '{"v":4,"liftHistory":{"fri:0":[{"foo":"bar"},{"date":"2026-11-01","load":50';
+  const t = S.salvage(truncatedJunk);
+  assert.equal(t.recovered, 0, "text salvage also refuses a datum-less entry");
+  /* real entries are unaffected: dated entries still recover */
+  const real = S.salvage('{"liftHistory":{"fri:0":[{"date":"2026-11-01","load":50,"reps":6}]}}');
+  assert.equal(real.recovered, 1, "a dated entry still counts");
+});
+
 test("importMerge salvages a truncated backup and merges the recovered entries", () => {
   const base = S.emptyPayload();
   base.liftHistory = { "sat:1": [{ date: "2026-11-07", load: 40, reps: 8, rir: 1, setsDone: 2 }] };
@@ -1410,6 +1899,118 @@ test("migrate drops liftHistory entries dated on impossible calendar dates", () 
     }
   }));
   assert.deepEqual(p.liftHistory["fri:0"], [{ date: "2024-02-29", load: 45, reps: 6, rir: 3 }]);
+});
+
+/* v406 — the boundary ROUNDS like every in-app writer does: load 2dp (stepper
+   app.js:1319, typed Gym.round2 app.js:1395 → program.js:186; store.js has no
+   round2 of its own, so a local unexported helper mirrors it), reps integer
+   (typed app.js:1400 Math.round), rir integer (buttons 0–4, app.js:1253).
+   Clamp-then-round: bounds are enforced first, rounding can only land inside
+   them. Pre-fix every value below survived sanitize verbatim and rendered raw. */
+test("migrate rounds fractional set load/reps/rir at the import boundary (v406)", () => {
+  const p = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 2, load: 72.50000000001, reps: 6.5, rir: 1.5, lastRir: 1.5, swapLoad: 45.678,
+      sets: [{ load: 72.50000000001, reps: 6.5, rir: 1.5 }] } },
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 72.50000000001, reps: 6.5, rir: 1.5, setsDone: 3,
+      sets: [{ load: 72.50000000001, reps: 6.5, rir: 1.5 }] }] }
+  }));
+  assert.deepEqual(p.state["fri:0"].sets[0], { load: 72.5, reps: 7, rir: 2 });
+  assert.equal(p.state["fri:0"].load, 72.5, "record working load rounds to 2dp");
+  assert.equal(p.state["fri:0"].reps, 7, "record reps round integer (6.5 → 7)");
+  assert.equal(p.state["fri:0"].rir, 2, "record rir rounds integer (1.5 → 2)");
+  assert.equal(p.state["fri:0"].swapLoad, 45.68, "swapLoad rounds to 2dp like load");
+  assert.equal(p.state["fri:0"].lastRir, 2, "lastRir (a copied rir) rounds integer like rir");
+  assert.equal(p.state["fri:0"].done, 2, "counts are untouched");
+  const hist = p.liftHistory["fri:0"][0];
+  assert.equal(hist.load, 72.5, "entry representative load rounds to 2dp");
+  assert.equal(hist.reps, 7, "entry reps round integer");
+  assert.equal(hist.rir, 2, "entry rir rounds integer");
+  assert.deepEqual(hist.sets[0], { load: 72.5, reps: 7, rir: 2 });
+});
+
+test("migrate boundary rounding pins: clean 2dp halves, range edges, absent stays absent (v406)", () => {
+  const p = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 1, load: 72.567, reps: 6.4, rir: 0.4,
+      sets: [{ load: 72.562, reps: 6.4, rir: 4.6 }, { load: 1e9, reps: 999.6, rir: 99 }] },
+      "fri:1": { done: 0 } },
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 72.567, reps: 0.4, rir: 1.5, setsDone: 3 }] }
+  }));
+  assert.equal(p.state["fri:0"].load, 72.57, "72.567 → 72.57 (2dp)");
+  assert.equal(p.state["fri:0"].sets[0].load, 72.56, "72.562 → 72.56 (2dp)");
+  assert.equal(p.state["fri:0"].reps, 6, "6.4 reps → 6");
+  assert.equal(p.state["fri:0"].sets[0].reps, 6, "6.4 set reps → 6");
+  assert.equal(p.state["fri:0"].rir, 0, "0.4 rir → 0");
+  assert.equal(p.state["fri:0"].sets[0].rir, 4, "4.6 rir clamps to RIR_MAX then rounds to 4");
+  assert.deepEqual(p.state["fri:0"].sets[1], { load: 2000, reps: 999, rir: 4 },
+    "range edges still clamp to the same ceilings after rounding");
+  const synth = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0, state: {},
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 72.567, reps: 0.4, rir: 1.5, setsDone: 1 }] }
+  }));
+  assert.equal(synth.liftHistory["fri:0"][0].load, 72.57, "sets-less entry load rounds (feeds entrySets synthesis)");
+  assert.equal(synth.liftHistory["fri:0"][0].reps, 0, "0.4 entry reps → 0: a legal zero set (metric 0), never a crash");
+  assert.equal(synth.liftHistory["fri:0"][0].rir, 2, "1.5 entry rir → 2");
+  assert.ok(!("load" in p.state["fri:1"]) && !("reps" in p.state["fri:1"]) && !("rir" in p.state["fri:1"])
+    && !("swapLoad" in p.state["fri:1"]), "absent fields stay absent — rounding never invents a value");
+  assert.ok(!("swapLoad" in p.state["fri:0"]), "absent swapLoad stays absent");
+});
+
+test("migrate rounds bodyweight to one decimal and bwKg to two at the boundary (v406)", () => {
+  const p = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0, state: { "fri:0": { done: 1, sets: [] } },
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 60, reps: 6, rir: 2, setsDone: 3, bwKg: 165.567 }] },
+    bodyweight: 165.56, bodyweightSet: true
+  }));
+  assert.equal(p.bodyweight, 165.6, "bodyweight rounds 1dp like saveBw (app.js:2394)");
+  assert.equal(p.liftHistory["fri:0"][0].bwKg, 165.57, "bwKg rounds 2dp like a load");
+});
+
+test("load() rounds a stored fractional payload at the same boundary (v406)", () => {
+  S.save({ v: 5, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 1, load: 72.567, reps: 6.5, rir: 1.5, sets: [{ load: 72.567, reps: 6.5, rir: 1.5 }] } },
+    liftHistory: {}, sessionLog: [], bodyweight: 165.56, bodyweightSet: true, active: null });
+  const p = S.load();
+  assert.equal(p.state["fri:0"].sets[0].load, 72.57);
+  assert.equal(p.state["fri:0"].sets[0].reps, 7);
+  assert.equal(p.state["fri:0"].sets[0].rir, 2);
+  assert.equal(p.bodyweight, 165.6);
+});
+
+/* v410 — v406 rounded loads/reps/RIR but deliberately skipped COUNT fields:
+   done/topHits/setsDone went through clampCount unrounded, so an imported
+   2.6 rendered "Set 2.6 of 3" / "2.6/24 sets" / a fractional summary count
+   and "2.5 sets" in the Prev fallback. In-app writers always store integers
+   (s.done = s.sets.length). Clamp-then-round, mirroring v406 exactly. */
+test("migrate rounds fractional done/topHits/setsDone at the boundary (v410)", () => {
+  const p = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 2.6, topHits: 1.4 }, "fri:1": { load: 50 } },
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 60, reps: 6, rir: 2, setsDone: 2.4 },
+      { date: "2026-11-02", load: 60, reps: 6, rir: 2 }] }
+  }));
+  assert.equal(p.state["fri:0"].done, 3, "done 2.6 → 3 (writers store s.sets.length)");
+  assert.equal(p.state["fri:0"].topHits, 1, "topHits 1.4 → 1");
+  assert.equal(p.liftHistory["fri:0"][0].setsDone, 2, "setsDone 2.4 → 2 (Prev fallback reads it raw)");
+  assert.ok(!("done" in p.state["fri:1"]) && !("topHits" in p.state["fri:1"])
+    && !("setsDone" in p.liftHistory["fri:0"][1]), "absent counts stay absent — rounding never invents a value");
+});
+
+test("migrate count rounding pins: halves, range edges, caps (v410)", () => {
+  const p = S.migrate(JSON.stringify({
+    v: 5, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 2.5, topHits: 1e9 }, "fri:1": { done: 1e9 }, "fri:2": { done: -0.4, topHits: 0.4 } },
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 60, reps: 6, rir: 2, setsDone: 2.5 },
+      { date: "2026-11-02", load: 60, reps: 6, rir: 2, setsDone: 1e9 }] }
+  }));
+  assert.equal(p.state["fri:0"].done, 3, "done 2.5 → 3 (halves round up, like reps)");
+  assert.equal(p.state["fri:0"].topHits, S.DONE_MAX, "topHits 1e9 caps at DONE_MAX");
+  assert.equal(p.state["fri:1"].done, S.DONE_MAX, "done 1e9 caps at DONE_MAX");
+  assert.equal(p.state["fri:2"].done, 0, "done -0.4 → 0 (negative clamps to the floor)");
+  assert.equal(p.state["fri:2"].topHits, 0, "topHits 0.4 → 0: a legal zero, same as v406's reps discussion");
+  assert.equal(p.liftHistory["fri:0"][0].setsDone, 3, "setsDone 2.5 → 3");
+  assert.equal(p.liftHistory["fri:0"][1].setsDone, S.SETS_MAX, "setsDone 1e9 caps at SETS_MAX");
 });
 
 /* B5-15 — the store boundary clamps set values like the UI already does */
@@ -1513,15 +2114,17 @@ test("migrate clamps a history entry's own reps and rir like its sets", () => {
    the lift view dereferences undefined. normalize requires a whole number;
    a valid idx is untouched and the upper bound stays with app.js. */
 test("migrate rejects a non-integer idx", () => {
-  const frac = S.migrate(JSON.stringify({ v: 5, cur: "fri", idx: 1.5, state: {} }));
+  /* v411: each shell carries a bodyweight signal so it is a backup —
+     the idx normalization pinned below is unchanged. */
+  const frac = S.migrate(JSON.stringify({ v: 5, cur: "fri", idx: 1.5, state: {}, bodyweight: 165 }));
   assert.equal(frac.idx, 0, "a fractional idx falls back to the first lift");
-  const inf = S.migrate(JSON.stringify({ v: 5, cur: "fri", idx: 1e999, state: {} }));
+  const inf = S.migrate(JSON.stringify({ v: 5, cur: "fri", idx: 1e999, state: {}, bodyweight: 165 }));
   assert.equal(inf.idx, 0, "an infinite idx (1e999 parses to Infinity) falls back too");
-  const neg = S.migrate(JSON.stringify({ v: 5, cur: "fri", idx: -2, state: {} }));
+  const neg = S.migrate(JSON.stringify({ v: 5, cur: "fri", idx: -2, state: {}, bodyweight: 165 }));
   assert.equal(neg.idx, 0, "a negative idx still falls back");
-  const ok = S.migrate(JSON.stringify({ v: 5, cur: "fri", idx: 2, state: {} }));
+  const ok = S.migrate(JSON.stringify({ v: 5, cur: "fri", idx: 2, state: {}, bodyweight: 165 }));
   assert.equal(ok.idx, 2, "a valid whole idx is untouched");
-  const v2 = S.migrate(JSON.stringify({ v: 2, cur: "fri", idx: 0.5, state: {}, liftHistory: {} }));
+  const v2 = S.migrate(JSON.stringify({ v: 2, cur: "fri", idx: 0.5, state: { "fri:0": { done: 1 } }, liftHistory: {} }));
   assert.equal(v2.idx, 0, "the v1/v2 path funnels through the same check");
 });
 
@@ -1709,20 +2312,25 @@ test("rollSession clears an expired deload flag when it rolls", () => {
 });
 
 test("normalize keeps a valid deloadSince and rejects junk", () => {
-  const good = S.migrate(JSON.stringify({ v: 5, deloadSince: "2026-11-03" }));
+  /* v411: each shell carries a bodyweight signal so it is a backup —
+     the deloadSince normalization pinned below is unchanged. */
+  const good = S.migrate(JSON.stringify({ v: 5, state: {}, deloadSince: "2026-11-03", bodyweight: 165 }));
   assert.equal(good.deloadSince, "2026-11-03");
-  const impossible = S.migrate(JSON.stringify({ v: 5, deloadSince: "2026-02-30" }));
+  const impossible = S.migrate(JSON.stringify({ v: 5, state: {}, deloadSince: "2026-02-30", bodyweight: 165 }));
   assert.equal(impossible.deloadSince, null);
-  const notString = S.migrate(JSON.stringify({ v: 5, deloadSince: 42 }));
+  const notString = S.migrate(JSON.stringify({ v: 5, state: {}, deloadSince: 42, bodyweight: 165 }));
   assert.equal(notString.deloadSince, null);
-  const absent = S.migrate(JSON.stringify({ v: 5, state: {} }));
+  const absent = S.migrate(JSON.stringify({ v: 5, state: {}, bodyweight: 165 }));
   assert.equal(absent.deloadSince, null, "additive field defaults to null");
 });
 
 test("an oversized sessionLog imports in linear time (v380)", () => {
   /* shift-capping the RAW array (before invalid entries are filtered) is
      quadratic: 300k entries measured seconds on desktop, minutes on a phone */
-  const raw = JSON.stringify({ v: 5, sessionLog: Array.from({ length: 300000 }, () => ({})) });
+  /* v411: a bodyweight signal makes the oversized file a backup at all
+     without enlarging it past the 5 MB ceiling — the linear-time
+     capping under test is unchanged. */
+  const raw = JSON.stringify({ v: 5, bodyweight: 165, sessionLog: Array.from({ length: 300000 }, () => ({})) });
   const t0 = Date.now();
   S.importRaw(raw);
   const ms = Date.now() - t0;

@@ -412,3 +412,60 @@ test("an alternate with a banked session starts from that session's load", async
   await expect(page.locator("#exName")).toHaveText("Leg press");
   await expect(page.locator("#loadVal")).toHaveText("180");
 });
+
+test("Plan today skips a swapped lift — no dormant load, no phantom count (v412)", async ({ page }) => {
+  /* The Plan handler pre-filled s.load for a swapped lift from the ORIGINAL
+     lift's history: dormant while swapAlt is set (day row + lift view show
+     swapLoad), yet counted in planMsg ("Planned +2" for ONE visible change)
+     and resurfaced on un-swap. Post-fix the swapped lift is neither planned
+     nor counted — mirroring renderSuggest's B6-07 hide (app.js:519). Both
+     lifts carry two qualifying sessions (50x8 @2, top 6+2) so planFor says
+     "up" (52.5) for each; fri:0 is swapped at its default 60 with swapLoad 10. */
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url);
+  await page.evaluate(() => {
+    const prior = (date) => ({ date, load: 50, reps: 8, rir: 2, hitTop: true, setsDone: 3,
+      sets: [{ load: 50, reps: 8, rir: 2 }, { load: 50, reps: 8, rir: 2 }, { load: 50, reps: 8, rir: 2 }] });
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
+      state: {
+        "fri:0": { done: 0, load: 60, reps: 6, rir: 2, swapAlt: "Barbell back squat", swapLoad: 10, sets: [] },
+        "fri:1": { done: 0, load: 50, reps: 6, rir: 2, sets: [] }
+      },
+      liftHistory: {
+        "fri:0": [prior("2026-10-23"), prior("2026-10-30")],
+        "fri:1": [prior("2026-10-23"), prior("2026-10-30")]
+      },
+      sessionLog: []
+    }));
+  });
+  await page.reload();
+  await expect(page.locator(".liftrow").first().locator(".liftmeta")).toContainText("Load 10 lb");
+
+  await page.locator("#planBtn").click();
+  // (a) only the unswapped lift counts: +1, not +2
+  await expect(page.locator("#daySummary")).toContainText("Planned +1");
+  await expect(page.locator("#daySummary")).not.toContainText("Planned +2");
+  // (b) the swapped lift is untouched (load still default, swapLoad still 10);
+  //     the unswapped lift took its planned 52.5
+  let st = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).state);
+  expect(st["fri:0"].load, "swapped lift's dormant load stays at the default").toBe(60);
+  expect(st["fri:0"].swapLoad, "the alternate's load is untouched").toBe(10);
+  expect(st["fri:0"].swapAlt).toBe("Barbell back squat");
+  expect(st["fri:1"].load, "the unswapped lift takes its planned load").toBe(52.5);
+
+  // (c) un-swap exposes the default (no planned value resurfaces), and a
+  //     fresh Plan then applies to it (fri:1 is manual now — its 52.5 wins).
+  await page.locator(".liftrow").first().click();
+  await expect(page.locator("#exName")).toHaveText("Barbell back squat");
+  await page.locator("#swapBtn").click(); // undo the swap
+  await expect(page.locator("#exName")).toHaveText("Smith squat");
+  await expect(page.locator("#loadVal")).toHaveText("60");
+  await page.locator("#backBtn").click();
+  await page.locator("#planBtn").click();
+  st = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).state);
+  expect(st["fri:0"].load, "un-swapped then re-Planned: the plan now applies").toBe(52.5);
+  expect(errors).toEqual([]);
+});

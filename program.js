@@ -66,10 +66,11 @@
       { id: "sun-pullups", n: "Assisted pull-up", alts: ["Lat pulldown", "Band-assisted pull-up"], s: 3, r: 6, top: 6, load: 0, step: 2.5, rest: 120, rir: 2, bw: true, assist: true, cue: "Assist = help: 0 is bodyweight, less help is harder." },
       { id: "sun-machine-ohp", n: "Machine overhead press", alts: ["Seated DB overhead press", "Standing barbell overhead press", "Smith overhead press"], s: 3, r: 7, top: 9, load: 80, step: 5, rest: 120, rir: 2, cue: "Only overhead press this week." },
       /* Nov 15: cable fly retired for this DB fly (new id; old:sun-cable-fly
-         kept for volume/CSV). Dec 6: the row also carries Sunday's laterals
-         as a superset (antagonist pair, same rack; Larsen 2025: DB ≈ cable).
-         Id unchanged — the logged number is still the fly's.                 */
-      { id: "sun-incline-db-fly", n: "Incline DB fly ↔ DB lateral raise", alts: ["Flat DB fly", "Pec deck fly", "Machine chest fly"], s: 3, r: 12, top: 15, load: null, step: 2.5, rest: 90, rir: 1, partial: 1, cue: "Superset. Fly, then laterals ×12 — lighter pair, same rack. Bench ~30°, soft elbows. One rest after pair." },
+         kept for volume/CSV). Dec 6–13: briefly a fly ↔ DB lateral superset.
+         Dec 13 (Khang): superset dropped — he doesn't like the DB lateral
+         raise; Friday's machine lateral is now the only direct lateral work.
+         Id unchanged — the logged number was always the fly's.               */
+      { id: "sun-incline-db-fly", n: "Incline DB fly", alts: ["Flat DB fly", "Pec deck fly", "Machine chest fly"], s: 3, r: 12, top: 15, load: null, step: 2.5, rest: 90, rir: 1, partial: 1, cue: "Bench ~30°, soft elbows. Lower to a stretch." },
       { id: "sun-seated-row", n: "Machine seated row", alts: ["Barbell bent-over row", "One-arm DB row", "Cable seated row"], s: 3, r: 8, top: 8, load: 130, step: 5, rest: 120, rir: 2, cue: "Chest-supported. Pull to ribs." },
       /* Dec 6: the lateral ↔ reverse-pec superset is impossible (one deck,
          two movements). New id (number changes meaning): old:sun-lat-pec

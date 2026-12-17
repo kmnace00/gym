@@ -1,10 +1,9 @@
-/* Dec 8 — the guide's 2-line clamp silently hid the tempo line on the two
-   Sunday superset lifts: their long cues filled the clamp, so the tempo
-   (B3-26: it follows the lifter into every lift) laid out below the clip —
-   invisible. The clamp is now 3. These checks assert GEOMETRY, not pixels:
-   the tempo line must end inside the guide block and the cue's lines must
-   fit the clamp, on every Sunday superset lift, at both phone sizes. The
-   control (Calf press, short cue) pins the case that always fit.          */
+/* Dec 8 — the guide's clamp hid the tempo line on the Sunday superset lifts.
+   The clamp is now 4 (a max, not a height) and the tempo wraps, including
+   under wider-than-SF fonts. These checks assert GEOMETRY, not pixels: the
+   tempo line must end inside the guide block and the cue's lines must fit
+   the clamp, on every Sunday superset lift, at both phone sizes. The control
+   (Calf press, short cue) pins the case that always fit.                   */
 const { test, expect } = require("@playwright/test");
 const path = require("path");
 
@@ -27,10 +26,10 @@ async function seedSunday(page) {
   await page.reload();
 }
 
-/* rows 3 and 5 are the superset lifts (Incline DB fly ↔ DB lateral raise,
-   Pec deck fly ↔ Reverse pec deck) — the two longest cues in the program.
-   Row 7 (Calf press) is the short-cue control.                            */
-const SUPERSET_ROWS = [3, 5];
+/* row 5 (Pec deck fly ↔ Reverse pec deck) is the remaining superset — the
+   longest cue in the program. Row 3 (Incline DB fly, plain since Dec 13) and
+   row 7 (Calf press) are short-cue controls.                                */
+const SUPERSET_ROWS = [5];
 const CONTROL_ROW = 7;
 
 async function guideGeometry(page) {
@@ -58,11 +57,20 @@ function expectGuideFits(m, label) {
     .toBeLessThanOrEqual(m.guideClientH);
 }
 
+/* Verdana stands in for wider Linux/Android font substitution. Injected per
+   test, never persisted. */
+const WIDE_STYLE = "*{font-family:Verdana!important}";
+
+async function injectWideFont(page) {
+  await page.addStyleTag({ content: WIDE_STYLE });
+  await page.waitForTimeout(200);
+}
+
 for (const size of [{ width: 390, height: 667 }, { width: 390, height: 844 }]) {
   test.describe(`guide clamp 390x${size.height}`, () => {
     test.use({ viewport: size });
 
-    test("the tempo line paints inside the guide on every Sunday superset lift", async ({ page }) => {
+    test("the tempo line paints inside the guide on the Sunday superset lift", async ({ page }) => {
       await seedSunday(page);
       for (const row of SUPERSET_ROWS) {
         await page.locator(".liftrow").nth(row).click();
@@ -89,3 +97,38 @@ for (const size of [{ width: 390, height: 667 }, { width: 390, height: 844 }]) {
     });
   });
 }
+
+/* Wide-font reproductions at the tall gate viewport. The one-screen check is
+   intentionally omitted here: a wider guide may scroll rather than hide the
+   tempo; the SF one-screen pins above still stand. */
+test.describe("guide clamp under a wide font (Verdana) 390x844", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the tempo line paints inside the guide on the Sunday superset lift", async ({ page }) => {
+    await seedSunday(page);
+    await injectWideFont(page);
+    for (const row of SUPERSET_ROWS) {
+      await page.locator(".liftrow").nth(row).click();
+      await expect(page.locator("#exName")).toBeVisible();
+      await expect(page.locator("#tempoLine")).toBeAttached();
+
+      const m = await guideGeometry(page);
+      expect(m.tempoBottom, m.name + ": the tempo line must end inside the guide block under Verdana")
+        .toBeLessThanOrEqual(m.guideBottom + 0.5);
+
+      await page.locator("#backBtn").click();
+    }
+  });
+
+  test("the short-cue control still fits and shows the tempo under Verdana", async ({ page }) => {
+    await seedSunday(page);
+    await injectWideFont(page);
+    await page.locator(".liftrow").nth(CONTROL_ROW).click();
+    await expect(page.locator("#exName")).toBeVisible();
+
+    const m = await guideGeometry(page);
+    expect(m.name, "the control is Calf press").toBe("Calf press");
+    expect(m.tempoBottom, m.name + ": the tempo line must end inside the guide block under Verdana")
+      .toBeLessThanOrEqual(m.guideBottom + 0.5);
+  });
+});

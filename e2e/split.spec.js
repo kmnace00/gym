@@ -117,8 +117,9 @@ for (const size of sizes) {
       const errors = [];
       page.on("pageerror", (e) => errors.push(String(e)));
       await page.goto(url);
+      /* v411: bodyweight is the signal that makes this seed a backup. */
       await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
-        v: 5, cur: "fri", idx: 0, state: {}, liftHistory: {}, split: "4"
+        v: 5, cur: "fri", idx: 0, bodyweight: 165, state: {}, liftHistory: {}, split: "4"
       })));
       await page.reload();
       await expect(page.locator(".daytab")).toHaveCount(4);
@@ -226,8 +227,9 @@ for (const size of sizes) {
       page.on("pageerror", (e) => errors.push(String(e)));
       await page.goto(url);
       await page.evaluate(() => {
+        /* v411: bodyweight is the signal that makes this seed a backup. */
         localStorage.setItem("gym-tool-v2", JSON.stringify({
-          v: 5, cur: "fri", idx: 0, state: {}, liftHistory: {}, split: "4"
+          v: 5, cur: "fri", idx: 0, bodyweight: 165, state: {}, liftHistory: {}, split: "4"
         }));
         localStorage.setItem("gym-tool-v2-snapshot", JSON.stringify({
           at: Date.now(), label: "pre-reset-day",
@@ -259,8 +261,9 @@ for (const size of sizes) {
       const errors = [];
       page.on("pageerror", (e) => errors.push(String(e)));
       await page.goto(url);
+      /* v411: bodyweight is the signal that makes this seed a backup. */
       await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
-        v: 5, cur: "mon", idx: 0, state: {}, liftHistory: {}, split: "4"
+        v: 5, cur: "mon", idx: 0, bodyweight: 165, state: {}, liftHistory: {}, split: "4"
       })));
       await page.reload();
       await expect(page.locator(".daytab")).toHaveCount(4);

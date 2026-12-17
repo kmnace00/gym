@@ -48,3 +48,49 @@ test("rest view: clock visible at rest, footer reachable by scrolling the card",
   expect(clock2.top).toBeGreaterThanOrEqual(0);
   expect(clock2.bottom).toBeLessThanOrEqual(390 + 1);
 });
+
+/* ND-1 composition at landscape/short height (survey round 10 angle-2):
+   the v407 pin (features.spec.js, portrait) proves the partials cue and the
+   PR hint ride together in #restMsg; here the same seed must hold at
+   844x390 — the <=560px tiers clamp the guide and switch the rest timer to
+   internal scroll, so a composed two-line message is the regression risk.
+   Fri idx 4 = Pec deck fly (partial:1, 3 sets, load 100); earlier sets are
+   100 x 6 (metric 87.5), so the final 100 x 8 (100) beats both today's sets
+   and the seeded 50 x 6 history best (66.7) — the PR fires beside the cue. */
+test("rest view: ND-1 partials + PR message fits, End rest reachable at 844x390", async ({ page }) => {
+  await page.goto(url);
+  await page.evaluate((o) => localStorage.setItem("gym-tool-v2", JSON.stringify(o)), {
+    v: 4, cur: "fri", idx: 4, bodyweight: 165, sessionLog: [],
+    state: { "fri:4": { done: 2, load: 100, reps: 8, rir: 1, sets: [{ load: 100, reps: 6, rir: 1 }, { load: 100, reps: 6, rir: 1 }], lastRir: 1 } },
+    liftHistory: { "fri:4": [{ date: "2026-10-01", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 3 }] }
+  });
+  await page.reload();
+  await page.locator(".liftrow").nth(4).click();
+  await page.locator("#doneBtn").click();
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await expect(page.locator("#restMsg")).toContainText("partials");
+  await expect(page.locator("#restMsg")).toContainText("New PR");
+  await expect(page.locator("#restMsg")).not.toContainText("Stretch");
+
+  /* page never scrolls (house bound, as the day-view pin above); the timer
+     scrolls internally instead — the message span and its .tlabel container
+     sit fully inside the card with no internal clip, and the primary
+     action is painted in-view and hit-testable, never overlapped. */
+  const pageScrolls = await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight + 1);
+  expect(pageScrolls).toBe(false);
+  const msg = await page.evaluate(() => { const m = document.getElementById("restMsg").getBoundingClientRect(); const l = document.getElementById("restLive").getBoundingClientRect(); return { msgTop: m.top, msgBottom: m.bottom, liveTop: l.top, liveBottom: l.bottom, msgClipped: document.getElementById("restMsg").scrollHeight > document.getElementById("restMsg").clientHeight + 1 }; });
+  expect(msg.msgTop).toBeGreaterThanOrEqual(0);
+  expect(msg.msgBottom).toBeLessThanOrEqual(390 + 1);
+  expect(msg.liveTop).toBeGreaterThanOrEqual(0);
+  expect(msg.liveBottom).toBeLessThanOrEqual(390 + 1);
+  expect(msg.msgClipped).toBe(false);
+
+  await expect(page.locator("#skipRest")).toBeVisible();
+  const skip = await page.locator("#skipRest").boundingBox();
+  expect(skip).not.toBeNull();
+  expect(skip.height).toBeGreaterThanOrEqual(44);
+  expect(skip.y).toBeGreaterThanOrEqual(0);
+  expect(skip.y + skip.height).toBeLessThanOrEqual(390 + 1);
+  const hit = await page.evaluate(() => { const s = document.getElementById("skipRest"); const b = s.getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === s; });
+  expect(hit, "the primary rest action must not be overlapped at 844x390").toBe(true);
+});

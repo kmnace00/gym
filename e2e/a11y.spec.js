@@ -183,6 +183,75 @@ test("Import backup is reachable and activatable by keyboard", async ({ page }) 
   expect(await page.evaluate(() => window.__importClicked), "Enter opens the file picker").toBe(true);
 });
 
+/* Programmatic focus landings carry the author ring (v394). The v213/v217
+   landings — #restTime (after Set Done), #exName (openLift/navigateLift/
+   rest-end), #progTitle (showProgress) — are tabindex="-1" divs/h1, outside
+   the style.css:53 rule (button/[role="button"]/input only), so keyboard
+   users lost the visible ring until the next Tab. Probe (real Chrome,
+   Dec 12): after keyboard activation :focus-visible MATCHES these
+   landings (focus-visible = true), so the fix extends the existing rule
+   with [tabindex="-1"]:focus-visible — plain :focus would also paint
+   after a mouse-click landing, where focus-visible is deliberately
+   quiet, so :focus-visible is the honest selector. Pin the
+   COMPUTED outline (2px solid var(--accent), offset 2px), not selector
+   presence: pre-fix each reads the UA default (1px auto rgb(0,95,204) /
+   none). */
+test("programmatic landings show the author ring: #restTime, #exName, #progTitle (v394)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  const outlineOf = (sel) => page.evaluate((s) => {
+    const el = document.querySelector(s);
+    const cs = getComputedStyle(el);
+    /* computed --accent read through a throwaway probe div: the raw token
+       string ("#1b1d21") never equals the serialized outline color. */
+    const probe = document.createElement("div");
+    probe.style.color = "var(--accent)";
+    document.body.appendChild(probe);
+    const accent = getComputedStyle(probe).color;
+    probe.remove();
+    return {
+      id: document.activeElement && document.activeElement.id,
+      style: cs.outlineStyle, width: cs.outlineWidth,
+      color: cs.outlineColor, offset: cs.outlineOffset, accent
+    };
+  }, sel);
+  const expectRing = async (sel, where) => {
+    const r = await outlineOf(sel);
+    expect(r.id, `${where}: focus landed on ${sel}`).toBe(sel.slice(1));
+    expect(r.style, `${where}: ${sel} outline-style`).toBe("solid"); // pre-fix: auto (UA) / none
+    expect(r.width, `${where}: ${sel} outline-width`).toBe("2px"); // pre-fix: 1px (UA) / 3px none
+    expect(r.accent, `${where}: --accent token`).toBeTruthy();
+    expect(r.color, `${where}: ${sel} outline-color is --accent`).toBe(r.accent);
+    expect(r.offset, `${where}: ${sel} outline-offset`).toBe("2px");
+  };
+
+  await page.goto(url);
+  /* #restTime: log a set with the keyboard (Enter on Set Done) */
+  await page.locator(".liftrow").first().focus();
+  await page.keyboard.press("Enter");
+  await expectRing("#exName", "openLift by Enter");
+
+  await page.locator("#doneBtn").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await expectRing("#restTime", "Set Done by Enter");
+
+  /* #progTitle: open Progress by keyboard from day view — first end rest /
+     back out of the lift */
+  await page.locator("#skipRest").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#timerBar")).not.toHaveClass(/active/);
+  await page.locator("#backBtn").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#progressBtn").focus();
+  await page.keyboard.press("Enter");
+  await expectRing("#progTitle", "showProgress by Enter");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
 test("the day title names the day; the day chevrons are labelled (N12)", async ({ page }) => {
   await page.goto(url);
   await expect(page.locator(".day")).toHaveCount(0);
@@ -984,6 +1053,34 @@ test("one-shot hint live region is not rewritten on unrelated renders (U143)", a
   expect(await page.evaluate(() => window.__hintMut), "unchanged hint text must not mutate").toBe(0);
 });
 
+test("update bar is a polite status with 44px actions (N3 v414)", async ({ page }) => {
+  await page.goto(url);
+  const a = await page.evaluate(() => {
+    const el = document.getElementById("updateBar");
+    return el ? { role: el.getAttribute("role"), live: el.getAttribute("aria-live") } : null;
+  });
+  expect(a, "#updateBar must exist").not.toBeNull();
+  expect(a.role, "#updateBar role must be status").toBe("status");
+  expect(a.live, "#updateBar aria-live must be polite").toBe("polite");
+  await page.evaluate(() => { document.getElementById("updateBar").hidden = false; });
+  await expect(page.locator("#updateBarText")).toHaveText("App updated — reload to use the new version.");
+  await boxAtLeast(page.locator("#updateBarReload"), 44, 44);
+  await boxAtLeast(page.locator("#updateBarLater"), 44, 44);
+});
+
+test("print sheet hides the update bar (N3 v414)", async ({ page }) => {
+  await page.goto(url);
+  await page.evaluate(() => { document.getElementById("updateBar").hidden = false; });
+  await expect(page.locator("#updateBar")).toBeVisible(); // update bar is live on screen
+  await page.emulateMedia({ media: "print" });
+  const r = await page.evaluate(() => ({
+    bar: getComputedStyle(document.getElementById("updateBar")).display,
+    title: getComputedStyle(document.getElementById("dayTitle")).display
+  }));
+  expect(r.bar).toBe("none"); // pre-fix: the bar printed on paper
+  expect(r.title).not.toBe("none"); // day title must still print
+});
+
 test("print sheet hides the save/failure bar (U149)", async ({ page }) => {
   await page.goto(url);
   await page.evaluate(() => localStorage.setItem("gym-tool-v2", "not json"));
@@ -1058,6 +1155,158 @@ test("print rows stay compact on a tall canvas (U140)", async ({ page }) => {
   expect(minH).toBe("44px"); // pre-fix: 58px from the screen-only tall tier
 });
 
+/* Print freshness (v403, survey r7 T1-3): render() paints only the current
+   view, so #dayView's DOM is whatever the last day paint left — boot rows…
+   While a lift is open, logging a set updates only the lift/truth (loaded,
+   persisted, rest running), never #dayView, which the print sheet resurrects
+   unconditionally (style.css @media print). #doneBtn reads "Set Done" with
+   a live rest until the set is tapped into edit, and the load stepper
+   persists on click — so the sharpest staleness signal is the load itself:
+   boot paints the default 60 lb for a lift whose history says 70, the
+   stepper raises the working load to 75 before any set is logged, and the
+   sheet must then read 75 lb. beforeprint fires synchronously before the
+   sheet renders, so the fix refreshes the day there; Playwright's
+   emulateMedia does NOT fire it, hence the manual dispatch, which exercises
+   an addEventListener handler faithfully. */
+test("print sheet shows the current working load, not the boot rows (U162)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await seed(page, {
+    v: 2, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 0, load: 60, reps: 6, rir: 2, topHits: 0, lastRir: null, sets: [] } },
+    liftHistory: {
+      "fri:0": [
+        { date: "2026-10-01", load: 70, reps: 8, rir: 2, hitTop: true, setsDone: 3 },
+        { date: "2026-10-08", load: 70, reps: 8, rir: 2, hitTop: true, setsDone: 3 }
+      ]
+    }
+  });
+  // boot painted load 60 — the suggestion (72.5) exists only in the lift view
+  expect(await page.locator('.liftrow[data-i="0"] .liftmeta').innerText(),
+    "boot day rows show the pre-suggestion load").toContain("Load 60");
+
+  await page.locator('.liftrow[data-i="0"]').click();
+  await expect(page.locator("#exName")).toBeVisible();
+  await expect(page.locator("#applyLoad")).toBeVisible(); // open the suggestion (72.5)
+  await page.locator("#applyLoad").click();
+  await page.locator("#loadUp").click(); // 72.5 -> 75 before any set
+  await expect(page.locator("#loadVal")).toHaveText("75");
+
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  const r = await page.evaluate(() => {
+    const row = document.querySelector('.liftrow[data-i="0"]');
+    return {
+      meta: row ? row.querySelector(".liftmeta").textContent : "",
+      check: row ? row.querySelector(".liftstatus").textContent : ""
+    };
+  });
+  expect(r.meta, "printed sheet reflects the stepped working load").toContain("Load 75"); // pre-fix: Load 60 (boot rows)
+  expect(r.check, "no set was logged — no ✓ mark appears either way").toBe("");
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
+/* The load leg above needs the lift view; the done/✓ leg is leg-only — a
+   partial set shows in the day summary ("min left") but never a ✓ (that
+   needs a whole lift done). So: complete the whole lift behind the lift
+   view, then print. Each Set Done starts a rest, so the rest-peek dance
+   (details → set row → tap) is needed to log the next set on the same lift;
+   the last set's goNextBtn then navigates away. */
+test("print sheet shows a completed lift's ✓ after finishing it in the lift view (U163)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await seed(page, {
+    v: 2, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 0, load: 60, reps: 6, rir: 2, topHits: 0, lastRir: null, sets: [] } },
+    liftHistory: {}
+  });
+  expect(await page.locator('.liftrow[data-i="0"] .liftstatus').innerText(),
+    "boot rows carry no ✓").toBe("");
+
+  await page.locator('.liftrow[data-i="0"]').click();
+  await expect(page.locator("#exName")).toBeVisible();
+  /* log the sets in the lift view — never returning to day view. Each Set
+     Done starts a rest; between sets peek open → tap the set row into edit
+     (lifts rest-quiet) → skip the rest. Keyboard Enter on #detailsBtn
+     toggles the peek; a mouse click alone races the rest tick (which
+     blurs timerBar focus on phase changes) and the button's own label
+     swap. Re-focus + re-press until the peek lands — each press is a
+     plain toggle, so a retry is safe. The /active/ wait comes after the
+     peek: the rest only arms on the first tick (~200 ms), so waiting for
+     the class before the peek races its own blur. */
+  for (let s = 0; s < 2; s++) {
+    await page.locator("#doneBtn").click();
+    for (let tries = 0; tries < 5; tries++) {
+      await page.locator("#detailsBtn").focus();
+      await page.keyboard.press("Enter");
+      try { await expect(page.locator("#app")).toHaveClass(/show-details/); break; }
+      catch (e) { if (tries === 4) throw e; }
+    }
+    await expect(page.locator("#timerBar")).toHaveClass(/active/);
+    await page.locator('.setrow[data-set="' + s + '"]').click(); // tap into edit (lifts rest-quiet)
+    await expect(page.locator("#doneBtn")).toBeVisible();
+    await page.locator("#skipRest").click(); // end the rest so the next Set Done logs
+    await expect(page.locator("#timerBar")).not.toHaveClass(/active/);
+  }
+  /* hide the peek — finishes the open edit so the next Set Done logs a fresh
+     set rather than committing the edit */
+  await page.locator("#detailsBtn").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#doneBtn")).not.toHaveText(/Done editing/);
+  await page.locator("#doneBtn").click(); // third set — the lift completes; #goNextBtn appears below
+  await expect(page.locator("#goNextBtn")).not.toHaveAttribute("hidden"); // lift complete — navigated away
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById("dayView")).display),
+    "we never returned to the day view").toBe("none");
+
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  const r = await page.evaluate(() => {
+    const row = document.querySelector('.liftrow[data-i="0"]');
+    return {
+      meta: row ? row.querySelector(".liftmeta").textContent : "",
+      check: row ? row.querySelector(".liftstatus").textContent : "",
+      done: row ? row.classList.contains("done") : false
+    };
+  });
+  expect(r.check, "printed sheet shows the ✓ of the lift finished in lift view").toBe("✓"); // pre-fix: "" (boot rows)
+  expect(r.done, "printed row carries the done class").toBe(true);
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
+/* Non-print regression for the refresh: dispatching beforeprint in normal
+   flow must not break the current view, and renderDay must not disturb the
+   focused lift-view element (it rebuilds only #dayView internals — a
+   focused day row can exist only in day view, where the rebuild is a
+   refresh). Here #doneBtn is focused mid-flow: after beforeprint it must
+   still be focused and still log the set. */
+test("beforeprint in normal flow keeps the lift view and its focus (U164)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await seed(page, {
+    v: 2, cur: "fri", idx: 0,
+    state: { "fri:0": { done: 0, load: 60, reps: 6, rir: 2, topHits: 0, lastRir: null, sets: [] } },
+    liftHistory: {}
+  });
+  await page.locator('.liftrow[data-i="0"]').click();
+  await expect(page.locator("#exName")).toBeVisible();
+  await page.locator("#doneBtn").focus();
+
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await expect(page.locator("#exName")).toBeVisible(); // still in the lift view
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.id),
+    "renderDay rebuilt only day internals; the lift view's focus is untouched").toBe("doneBtn");
+  await expect(page.locator("#doneBtn")).toBeVisible();
+  await page.locator("#doneBtn").click(); // the focused button still logs its set
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
 test("print sheet hides day-switcher chrome (U138)", async ({ page }) => {
   await page.goto(url);
   await page.emulateMedia({ media: "print" });
@@ -1112,3 +1361,299 @@ test("forced colors keep day selection and status dots distinct (U135)", async (
   expect(r.partial.bs).toBe("dashed"); // pre-fix: solid
   expect(r.done.bg).not.toBe(r.today.bg); // pre-fix: both white
 });
+
+/* Label in Name (WCAG 2.5.3, v393): a voice-control user saying the visible
+   words must match the control, so each dynamic button's accessible name
+   leads with / verbatim-contains its visible text (the house pattern from
+   v214/v242/v281/v353). Playwright's toHaveAccessibleName uses an exact
+   match, so these assertions read the computed name and check containment
+   directly — that keeps the descriptive suffixes legal. */
+test("dynamic button names contain their visible text (Label in Name, v393)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  const nameOf = (sel) => page.evaluate((s) => {
+    const el = document.querySelector(s);
+    return el && el.getAttribute("aria-label");
+  }, sel);
+
+  /* fri:0 complete (3/3 sets), fri:1 still open — doneBtn reads the complete
+     state and goNextBtn names the next open lift. */
+  await seed(page, {
+    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
+    state: {
+      "fri:0": { done: 3, load: 60, reps: 6, rir: 2, sets: [{ load: 60, reps: 6, rir: 2 }, { load: 60, reps: 6, rir: 2 }, { load: 60, reps: 6, rir: 2 }] },
+      "fri:1": { done: 0, load: 50, reps: 6, rir: 2, sets: [] }
+    },
+    liftHistory: {}, sessionLog: []
+  });
+  await page.locator(".liftrow").first().click();
+
+  await expect(page.locator("#doneBtn")).toHaveText("✓ Add extra set");
+  expect(await nameOf("#doneBtn"), "complete Set Done name leads with its visible text")
+    .toContain("Add extra set"); // pre-fix: "All sets done. Tap to add an extra set."
+
+  const goText = await page.locator("#goNextBtn").innerText();
+  expect(goText, "goNextBtn is showing the next-lift state").toMatch(/^Next: .+ →$/);
+  expect(await nameOf("#goNextBtn"), "next-lift button name contains its visible text")
+    .toContain(goText.replace(/\s*→\s*$/, "")); // pre-fix: "Go to the next unfinished lift: <name>"
+
+  /* rest screen: #plus15 is visible with a "+15" label */
+  await page.locator("#doneBtn").click(); // extra set -> rest starts
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await expect(page.locator("#plus15")).toHaveText("+15");
+  expect(await nameOf("#plus15"), "+15 name contains its visible text")
+    .toContain("+15"); // pre-fix: "Add 15 seconds to rest"
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
+/* Rest-peek focus landings (v395): while a rest runs and the workout is
+   peeked open, rest-quiet hides #exName (style.css:356), yet openLift() /
+   navigateLift() called .focus() on it unguarded. The row path rebuilds the
+   day list under the focused row, so focus fell to <body>; the chevron path
+   left focus stranded on the chevron (engine-dependent). Both now fall back
+   to the visible #detailsBtn ("Hide workout"). Non-rest landings on #exName
+   are pinned by "view changes place keyboard focus..." above. */
+test("rest peek: chevron and row navigation land focus on #detailsBtn, not <body> (v395)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.setViewportSize({ width: 390, height: 667 });
+  await page.goto(url);
+
+  /* log a set by keyboard so the rest starts, then open the peek */
+  await page.locator(".liftrow").first().focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#doneBtn").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await page.locator("#detailsBtn").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#app")).toHaveClass(/show-details/);
+  await expect(page.locator("#app")).toHaveClass(/rest-quiet/);
+  await expect(page.locator("#exName")).toBeHidden();
+
+  /* chevron chain: keyboard-activate the next-lift chevron in the peek */
+  await page.locator("#nextLift").focus();
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.id),
+    "chevron nav in a rest peek falls back to the visible #detailsBtn").toBe("detailsBtn"); // pre-fix: "nextLift"
+
+  /* row chain: Back to the peeked day view, then open a row by keyboard */
+  await page.locator("#backBtn").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#dayView")).toBeVisible();
+  await page.locator(".liftrow").nth(2).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200); // let Chrome settle focus off the now-hidden row
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.tagName),
+    "row open in a rest peek must not drop focus to <body>").not.toBe("BODY"); // pre-fix: BODY
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.id),
+    "row open in a rest peek falls back to the visible #detailsBtn").toBe("detailsBtn");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
+/* Direct-edit inputs carry field-specific names (survey round 4 T1-2, v396):
+   editValue() labelled both tap-to-type inputs "Enter value", so a rotor /
+   elements list showed two indistinguishable "Enter value" entries and the
+   mid's visible field word ("Load (lb)" / "Reps") was lost on activation.
+   Each input's accessible name now contains its field word. */
+test("direct-edit inputs have field-specific names (v396)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.setViewportSize({ width: 390, height: 667 });
+  await page.goto(url);
+  await page.locator(".liftrow").first().focus();
+  await page.keyboard.press("Enter");
+
+  /* load mid: keyboard-activate -> the .vin input is named for Load */
+  await page.locator("#loadVal").locator("..").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".vin")).toBeVisible();
+  await expect(page.locator(".vin")).toHaveAccessibleName("Enter load (lb)"); // pre-fix: "Enter value"
+  await page.keyboard.press("Escape");
+
+  /* reps mid: keyboard-activate -> the .vin input is named for Reps */
+  await page.locator("#repVal").locator("..").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".vin")).toBeVisible();
+  await expect(page.locator(".vin")).toHaveAccessibleName("Enter reps"); // pre-fix: "Enter value"
+  await page.keyboard.press("Escape");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
+/* ND-2 (v408): assisted loads read as bare negatives ("-45") to screen
+   readers. The visual negative convention (N26) is deliberate and unchanged;
+   the accessible layer expands it — role=button surfaces carry aria-labels
+   with the help wording, static lines carry sr-only suffixes. Pre-fix every
+   assertion below fails (names read "minus 45 …" / no .sr-only anywhere). */
+async function seedAssist(page, over) {
+  await seed(page, {
+    v: 5, cur: "sun", idx: 1, bodyweight: 165, sessionLog: [],
+    state: { "sun:1": { done: over.done, load: over.load, reps: over.reps, rir: over.rir, sets: over.sets } },
+    liftHistory: over.history || {}
+  });
+  await page.locator('.liftrow[data-i="1"]').click();
+}
+
+test("assisted set-log rows and load mid announce help, not bare negatives (ND-2)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.setViewportSize({ width: 390, height: 667 });
+  await seedAssist(page, {
+    done: 1, load: 45, reps: 6, rir: 2,
+    sets: [{ load: 45, reps: 6, rir: 2 }],
+    /* one banked entry so renderPrev's normal path paints "Prev: -45×6" */
+    history: { "sun:1": [
+      { date: "2026-11-01", load: 45, reps: 6, rir: 2, hitTop: true, setsDone: 3, assist: true, exId: "sun-pullups" }
+    ] }
+  });
+
+  /* Group A.1: the done set row (role=button) names the help */
+  const row = page.locator('.setrow[data-set="0"]');
+  await expect(row).toHaveAccessibleName(/help 45 lb/);
+  expect(await row.getAttribute("aria-label")).toContain("-45");
+
+  /* Group A.2: the load mid's name contains its visible "-45" + the help */
+  const mid = page.locator("#loadVal").locator("..");
+  await expect(mid).toHaveAccessibleName(/help 45 lb/);
+  expect(await mid.getAttribute("aria-label")).toContain("Load (lb) -45");
+
+  /* stepper clicks move the assist value — the mid's name must follow */
+  await page.locator("#loadUp").click();
+  await expect(page.locator("#loadVal")).toHaveText("-42.5");
+  await expect(mid).toHaveAccessibleName(/help 42\.5 lb/);
+
+  /* Group A.3: the direct-edit input names the help amount */
+  await mid.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".vin")).toHaveValue("-42.5");
+  await expect(page.locator(".vin")).toHaveAccessibleName(/amount of help/);
+  await page.keyboard.press("Escape");
+
+  /* live patch on edit (A.1 second path): a stepper click while editing
+     set 1 must refresh the row's name, not just its visible text. The hold
+     repeater (400 ms + 70 ms ticks) makes the exact landing count fluid, so
+     assert the CONTRACT: the row name tracks whatever loadVal shows. */
+  await row.click();
+  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
+  await page.locator("#loadDown").click();
+  await expect(row).toHaveAccessibleName(/help [\d.]+ lb/);
+  const shown = (await page.locator("#loadVal").textContent()).replace(/^[-–]/, "");
+  expect(shown, "load mid shows a value").toMatch(/^[\d.]+$/);
+  await expect(row).toHaveAccessibleName(new RegExp("help " + shown.replace(".", "\\.") + " lb")); // patched name follows the step
+
+  /* Group B.4: the prev line carries the sr-only suffix on the banked set.
+     The seeded entry has no sets[] so it paints "Prev: -45×6 × 3 sets";
+     -45 + sr-only " lb help" sits between "Prev: " and "×6" — textContent
+     reads "Prev: -45 lb help×6 × 3 sets"; minus the clipped span it reads
+     exactly "Prev: -45×6 × 3 sets". */
+  await expect(page.locator("#prevLine .sr-only")).toHaveCount(1);
+  expect(await page.locator("#prevLine .sr-only").textContent()).toBe(" lb help");
+  await expect(page.locator("#prevLine")).toHaveText("Prev: -45 lb help×6 × 3 sets");
+  const prevVisible = await page.evaluate(() => {
+    const el = document.getElementById("prevLine");
+    const walk = (n) => n.nodeType === 3 ? n.textContent
+      : (n.classList && n.classList.contains("sr-only")) ? "" : Array.from(n.childNodes).map(walk).join("");
+    return Array.from(el.childNodes).map(walk).join("");
+  });
+  expect(prevVisible, "visible glyphs unchanged").toBe("Prev: -45×6 × 3 sets");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
+test("assisted suggest line carries sr-only help suffixes (ND-2)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.setViewportSize({ width: 390, height: 667 });
+  /* sunday.spec.js:136's proven shape: two hitTop entries at reps 8 (the
+     top of the assisted pull-up's 6–6 range… its r is 6, top 6 — 8 hits the
+     bar) so suggestLoad qualifies twice and the "try" branch paints */
+  await seedAssist(page, {
+    done: 0, load: 0, reps: 8, rir: 2, sets: [],
+    history: { "sun:1": [
+      { date: "2026-10-25", load: 45, reps: 8, rir: 2, hitTop: true, setsDone: 3, assist: true, exId: "sun-pullups" },
+      { date: "2026-11-01", load: 45, reps: 8, rir: 2, hitTop: true, setsDone: 3, assist: true, exId: "sun-pullups" }
+    ] }
+  });
+
+  /* qualified=2 branch: base ("Last …: -45 …") + try number both suffixed */
+  await expect(page.locator("#suggestText")).toContainText("hit top twice");
+  expect(await page.locator("#suggestText .sr-only").count(), "base + try suffixes").toBe(2);
+  /* visible glyphs: strip every sr-only span (clipped text still counts in
+     innerText) — the rendered line must read exactly as pre-fix painted it */
+  const visible = await page.evaluate(() => {
+    const el = document.getElementById("suggestText");
+    const walk = (n) => n.nodeType === 3 ? n.textContent
+      : (n.classList && n.classList.contains("sr-only")) ? "" : Array.from(n.childNodes).map(walk).join("");
+    return Array.from(el.childNodes).map(walk).join("");
+  });
+  expect(visible, "visible glyphs byte-identical").toBe("Last Nov 1: -45 × 8 @2 RIR (hit top twice) → try -42.5");
+
+  /* visible glyphs byte-identical; textContent gains the two sr-only
+     suffixes verbatim ("-45"→"-45 lb help", "-42.5"→"-42.5 lb help") */
+  await expect(page.locator("#suggestText")).toHaveText("Last Nov 1: -45 lb help × 8 @2 RIR (hit top twice) → try -42.5 lb help");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+
+test("assisted rest-prep load carries sr-only help suffix; non-assist surfaces stay bare (ND-2)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  await page.setViewportSize({ width: 390, height: 667 });
+  await page.clock.install({ time: new Date("2026-11-08T10:00:00") });
+  await page.goto(url);
+  await page.evaluate(() => {
+    localStorage.clear();
+    const state = {};
+    state["sun:0"] = { done: 2, load: 180, reps: 10, rir: 2, sets: [] };
+    state["sun:1"] = { done: 0, load: 45, reps: 8, rir: 2, sets: [] };
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: "sun", idx: 0, bodyweight: 75, state, liftHistory: {}, sessionLog: [],
+      active: { id: "ses_nd2", date: "", day: "sun", startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" }
+    }));
+  });
+  await page.reload();
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click();
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+
+  /* Group B.6: sr-only " lb help" after the visible "-45" */
+  await expect(page.locator("#restPrepLoad .sr-only")).toHaveCount(1);
+  expect(await page.locator("#restPrepLoad .sr-only").textContent()).toBe(" lb help");
+  /* textContent carries the sr-only suffix ("-45 lb help"); the visible
+     glyphs (text minus the clipped span) still read exactly "-45" */
+  await expect(page.locator("#restPrepLoad")).toHaveText("-45 lb help");
+  const restVisible = await page.evaluate(() => {
+    const el = document.getElementById("restPrepLoad");
+    const sr = el.querySelector(".sr-only");
+    return Array.from(el.childNodes).filter((n) => n !== sr).map((n) => n.textContent).join("");
+  });
+  expect(restVisible, "visible glyphs unchanged: bare -45").toBe("-45");
+
+  /* Group A.2 non-assist inverse: the load mid of a plain lift keeps NO
+     aria-label and its name stays its visible text (v353 pattern). skipRest
+     lands on sun:1 (the pull-up just prepped) — back out, open sun:0 */
+  await page.locator("#skipRest").click();
+  await page.locator("#backBtn").click();
+  await page.locator(".liftrow").first().click();
+  await expect(page.locator("#loadVal")).toHaveText("180");
+  expect(await page.locator("#loadVal").locator("..").getAttribute("aria-label"), "non-assist mid: no label invented").toBeNull();
+  await expect(page.locator("#loadVal").locator("..")).toHaveAccessibleName(/180/);
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e)), "no console errors").toEqual([]);
+});
+

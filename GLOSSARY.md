@@ -17,7 +17,7 @@ _Avoid_: total weight, weight on the bar, working weight (ambiguous about sides)
 
 **Per-side set**:
 A lift worked one side at a time where one logged set covers both sides
-(Bulgarian split squat, cable lateral raise, preacher curl). About *set
+(Bulgarian split squat, preacher curl). About *set
 counting*, not load units — the load for these is still per-side Load.
 
 **Tonnage**:
@@ -29,8 +29,9 @@ _Avoid_: volume (alone), total weight lifted
 
 **Bodyweight lift**:
 A lift valued at total system weight (bodyweight + added load) rather
-than Load alone — weighted dips and pull-ups. The added load here is the
-real total (one belt/vest), the one place Load is not per side.
+than Load alone — a plain bodyweight lift with added load (a belt/vest;
+today's program carries none, both bw lifts being assisted — see below).
+Here the added load is the real total, the one place Load is not per side.
 
 **Assisted lift**:
 A machine-assisted lift valued at bodyweight minus help, where the

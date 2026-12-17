@@ -58,7 +58,13 @@ test("restMsg picks the partials or stretch cue, prefixing only when lengthened"
   assert.equal(R.restMsg("partials", 121, 120), prefix + partials);
   assert.equal(R.restMsg("", 120, 120, "New PR — 60 lb × 6"), "New PR — 60 lb × 6");
   assert.equal(R.restMsg("", 150, 120, "New PR — 60 lb × 6"), prefix + "New PR — 60 lb × 6");
-  assert.equal(R.restMsg("partials", 120, 120, "New PR"), partials); // the in-rest cue wins
+  /* ND-1 (v407): the partials cue leads but no longer swallows a PR hint —
+     the longest hint app.js builds ("New PR — 1,000 lb × 12 (est. 1RM 1500)")
+     fits beside it; an empty hint keeps partials byte-identical. */
+  assert.equal(R.restMsg("partials", 120, 120, "New PR — 60 × 6"), partials + " New PR — 60 × 6");
+  assert.equal(R.restMsg("partials", 150, 120, "New PR — 60 × 6"), prefix + partials + " New PR — 60 × 6");
+  assert.equal(R.restMsg("partials", 120, 120, "New PR"), partials + " New PR");
+  assert.equal(R.restMsg("partials", 120, 120, ""), partials);
 });
 
 test("goLabel matches the three GO-screen states", () => {

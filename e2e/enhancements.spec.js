@@ -111,6 +111,55 @@ test("restore and merge salvage a damaged backup instead of rejecting it (B5-06)
   expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
 });
 
+/* Cell N: a file with zero Gym data must not restore-success over the real log */
+test("a bare {v:5} file is rejected on restore and merge — the log survives (v400)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  const entry = { date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: true, setsDone: 3 };
+  await seed(page, { v: 5, cur: "fri", idx: 0, state: {}, liftHistory: { "fri:0": [entry] }, sessionLog: [] });
+
+  await page.locator("#menuBtn").click();
+  await page.setInputFiles("#replaceFile", { name: "bare.json", mimeType: "application/json", buffer: Buffer.from('{"v":5}') });
+  await expect(page.locator("#modalMsg"), "a zero-data file must not read as restored").toContainText("Restore failed — not a Gym backup");
+  await expect(page.locator("#modalMsg")).not.toContainText("restored");
+
+  await page.setInputFiles("#importFile", { name: "bare.json", mimeType: "application/json", buffer: Buffer.from('{"v":5}') });
+  await expect(page.locator("#modalMsg"), "a zero-data file must not read as merged").toContainText("Import failed — not a Gym backup");
+
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(stored.liftHistory["fri:0"], "the real log entry survives both rejections").toHaveLength(1);
+  expect(stored.liftHistory["fri:0"][0].load).toBe(50);
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
+});
+
+/* Cell Z: a foreign-shaped file copying Gym key names must not
+   restore-success or merge-success over the real log either (v411) */
+test("a foreign-shaped file is rejected on restore and merge — the log survives (v411)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  const entry = { date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: true, setsDone: 3 };
+  await seed(page, { v: 5, cur: "fri", idx: 0, state: {}, liftHistory: { "fri:0": [entry] }, sessionLog: [] });
+
+  await page.locator("#menuBtn").click();
+  await page.setInputFiles("#replaceFile", { name: "foreign.json", mimeType: "application/json", buffer: Buffer.from('{"v":5,"liftHistory":{"foo":1}}') });
+  await expect(page.locator("#modalMsg"), "a foreign-shaped file must not read as restored").toContainText("Restore failed — not a Gym backup");
+  await expect(page.locator("#modalMsg")).not.toContainText("restored");
+
+  await page.setInputFiles("#importFile", { name: "foreign.json", mimeType: "application/json", buffer: Buffer.from('{"v":5,"liftHistory":{"foo":1}}') });
+  await expect(page.locator("#modalMsg"), "a foreign-shaped file must not read as merged").toContainText("Import failed — not a Gym backup");
+
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(stored.liftHistory["fri:0"], "the real log entry survives both rejections").toHaveLength(1);
+  expect(stored.liftHistory["fri:0"][0].load).toBe(50);
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
+});
+
 test("restoring a newer-version backup says so (B5-07)", async ({ page }) => {
   await seed(page, { v: 2, cur: "fri", idx: 0, state: {}, liftHistory: {} });
   const v99 = JSON.stringify({ v: 99, cur: "fri", idx: 0, state: {}, liftHistory: {}, sessionLog: [] });
@@ -292,6 +341,138 @@ test("the undo button dates an evening snapshot by the local day, not UTC (v197)
   await page.locator("#menuBtn").click();
   await expect(page.locator("#restoreSnapshot")).toContainText("Undo Reset day (Nov 18)");
   await context.close();
+});
+
+test("undo walks down the stack and redoes at the bottom (N2 v417)", async ({ page }) => {
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  const day = "fri";
+  const bw = () => page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).bodyweight);
+
+  // P0 (bodyweight 90 with one logged set) → Reset day → P1 (done 0) → Clear all → P2 (empty)
+  await seed(page, { v: 5, cur: day, idx: 0, bodyweight: 90, state: { "fri:0": { done: 1, load: 60, reps: 6, rir: 2, topHits: 0, lastRir: 2, sets: [{ load: 60, reps: 6, rir: 2 }] } }, liftHistory: {}, sessionLog: [] });
+  await page.locator("#menuBtn").click();
+  await page.locator("#resetDay").click(); await page.locator("#resetDay").click();
+  const btn1 = (await page.locator("#restoreSnapshot").textContent()) || "";
+  expect(btn1, "depth 1 keeps today's exact label shape").toMatch(/^Undo Reset day( \(.+\))?$/);
+  expect(btn1, "no more-saved suffix at depth 1").not.toContain("more saved");
+  await page.locator("#clearAll").click(); await page.locator("#clearAll").click();
+  await expect(page.locator("#restoreSnapshot")).toContainText("Undo Clear (");
+  await expect(page.locator("#restoreSnapshot")).toContainText("· 1 more saved");
+  // Undo once: pre-clear (post-reset) data back; next undo names the reset
+  await page.locator("#restoreSnapshot").click();
+  await expect(page.locator("#modalMsg")).toContainText("Snapshot restored");
+  await expect(page.locator("#restoreSnapshot")).toContainText("Undo Reset day (");
+  await expect(page.locator("#restoreSnapshot")).not.toContainText("more saved");
+  expect(await bw(), "pre-clear bodyweight back").toBe(90);
+  // Undo again: pre-reset data back (two sets' worth of history marker: done 1)
+  await page.locator("#restoreSnapshot").click();
+  expect(await bw(), "pre-reset bodyweight back").toBe(90);
+  const doneNow = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).state["fri:0"].done);
+  expect(doneNow, "pre-reset set back").toBe(1);
+  // Bottom of the stack: the button offers the redo
+  await expect(page.locator("#restoreSnapshot")).toContainText("Redo snapshot restore (");
+  // Redo: pre-clear (post-reset) state again
+  await page.locator("#restoreSnapshot").click();
+  const doneRedo = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).state["fri:0"].done);
+  expect(doneRedo, "redo returns to the post-reset (pre-clear) state").toBe(0);
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
+});
+
+test("undo×2 keeps the redo stack — redo×2 restores post-clear work (N2 v418 critic repro)", async ({ page }) => {
+  /* The critic's repro: sets logged AFTER Clear all live only in the redo
+     slot after Undo #1. Undo×2 replaced that slot, so Redo×2 lost them. */
+  await seed(page, {
+    v: 5, cur: "fri", idx: 0, bodyweight: 165,
+    state: { "fri:0": { done: 1, load: 60, reps: 6, rir: 2, topHits: 0, lastRir: 2, sets: [{ load: 60, reps: 6, rir: 2 }] } },
+    liftHistory: {}, sessionLog: []
+  });
+  const readP = () => page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2"));
+    const f = (p.state && p.state["fri:0"]) || {};
+    return { done: f.done || 0, sets: f.sets || [] };
+  });
+  const logSet = async () => {
+    await page.locator(".liftrow").first().click();
+    await page.locator("#doneBtn").click(); await page.locator("#skipRest").click();
+    await page.locator("#backBtn").click();
+  };
+
+  // Reset day → done cleared; log a post-reset set
+  await page.locator("#menuBtn").click();
+  await page.locator("#resetDay").click(); await page.locator("#resetDay").click();
+  await page.locator("#modalClose").click();
+  await logSet();
+  let p = await readP();
+  expect(p.done, "post-reset set logs").toBe(1);
+
+  // Clear all → log post-clear work at a marker load (62.5 = one step up);
+  // it lives only in the redo slot after Undo #1
+  await page.locator("#menuBtn").click();
+  await page.locator("#clearAll").click(); await page.locator("#clearAll").click();
+  await page.locator("#modalClose").click();
+  await page.locator(".liftrow").first().click();
+  await page.locator("#loadUp").click(); // 62.5, the post-clear marker
+  await page.locator("#doneBtn").click(); await page.locator("#skipRest").click();
+  await page.locator("#backBtn").click();
+  p = await readP();
+  const postClear = p;
+  expect(postClear.sets.length, "post-clear work exists before undo").toBe(1);
+  expect(postClear.sets[0].load, "post-clear marker load").toBe(62.5);
+
+  await page.locator("#menuBtn").click();
+  await expect(page.locator("#restoreSnapshot")).toContainText("Undo Clear (");
+  await expect(page.locator("#restoreSnapshot")).toContainText("· 1 more saved");
+
+  // Undo #1 → post-reset work; button offers the deeper undo
+  await page.locator("#restoreSnapshot").click();
+  await expect(page.locator("#modalMsg")).toContainText("Snapshot restored");
+  await expect(page.locator("#restoreSnapshot")).toContainText("Undo Reset day (");
+
+  // Undo #2 → pre-reset work; button offers REDO with two steps to go
+  await page.locator("#restoreSnapshot").click();
+  await expect(page.locator("#restoreSnapshot")).toContainText("Redo snapshot restore (");
+  await expect(page.locator("#restoreSnapshot")).toContainText("· 1 more to redo");
+
+  // Redo #1 → post-reset work again (newest redo entry)
+  await page.locator("#restoreSnapshot").click();
+  p = await readP();
+  expect(p.done, "redo #1 returns to the post-reset state").toBe(1);
+
+  // Redo #2 → the post-Clear sets MUST come back (the money assert)
+  await page.locator("#restoreSnapshot").click();
+  p = await readP();
+  expect(p.sets, "the post-clear sets survive Undo×2 → Redo×2").toEqual(postClear.sets);
+  // direction exhausted → reversed: the next offer is undo again, and its
+  // top entry is the payload saved by the last redo ("Snapshot restore"),
+  // with the pre-clear entry still beneath it
+  await expect(page.locator("#restoreSnapshot")).toContainText("Undo Snapshot restore (");
+  await expect(page.locator("#restoreSnapshot")).toContainText("· 1 more saved");
+});
+
+test("a hand-desynced nextDir boots clean and offers the live direction (N2 v420)", async ({ page }) => {
+  /* v418 critic SHOULD-FIX: a wrapper naming the empty stack ("undo" with
+     undo empty, redo live) made updateFoot throw at boot — the button never
+     rendered. The store reader re-derives the direction instead. */
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  const entry = (bw) => ({ at: 1762000000000, label: "pre-snapshot-restore", payload: { v: 5, cur: "fri", idx: 0, bodyweight: bw, state: {}, liftHistory: {}, sessionLog: [], active: null } });
+  await seed(page, { v: 5, cur: "fri", idx: 0, state: {}, liftHistory: {} });
+  await page.evaluate((e) => {
+    localStorage.setItem("gym-tool-v2-snapshot", JSON.stringify({ v: 1, undo: [], redo: [e], nextDir: "undo" }));
+  }, entry(91));
+  await page.reload();
+  await page.locator("#menuBtn").click();
+  await expect(page.locator("#restoreSnapshot"), "the desynced wrapper offers the live redo direction, not a crash").toContainText("Redo snapshot restore");
+  await page.locator("#restoreSnapshot").click();
+  await expect(page.locator("#modalMsg")).toContainText("Snapshot restored");
+
+  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
 });
 
 test("arming a second destructive button restores the first one's label (B5-10)", async ({ page }) => {

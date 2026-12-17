@@ -172,7 +172,7 @@ async function captureWorker(page, failPlan) {
 
 async function pushArmedPage(page, opts) {
   const o = opts || {};
-  await page.addInitScript(({ key, id, seq, hidden, notify, permission, revoked }) => {
+  await page.addInitScript(({ key, id, seq, hidden, notify, permission, revoked, subFail }) => {
     if (key) localStorage.setItem("gym-push-vapid", key);
     localStorage.setItem("gym-push-api", "https://push.test");
     localStorage.setItem("gym-notify", notify ? "1" : "0"); // the tap must grant, then subscribe
@@ -187,6 +187,8 @@ async function pushArmedPage(page, opts) {
       pushManager: {
         subscribe: (so) => {
           window.__subs.push(so);
+          /* subFail: iOS-shape rejections (not installed Home Screen app) */
+          if (subFail) return Promise.reject(Object.assign(new Error("Subscribe failed"), { name: "NotAllowedError" }));
           return Promise.resolve({ toJSON: () => ({ endpoint: "https://fcm.googleapis.com/fcm/send/e2e", keys: { p256dh: "k", auth: "a" } }) });
         },
         /* revoked: iOS silently dropped the subscription (getSubscription null) */
@@ -199,7 +201,7 @@ async function pushArmedPage(page, opts) {
     });
     window.Notification = { permission: permission, requestPermission: () => Promise.resolve(permission) };
     Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-  }, { key: o.key === undefined ? PUSH_KEY : o.key, id: o.id, seq: o.seq, hidden: !!o.hidden, notify: !!o.notify, permission: o.permission || "granted", revoked: !!o.revoked });
+  }, { key: o.key === undefined ? PUSH_KEY : o.key, id: o.id, seq: o.seq, hidden: !!o.hidden, notify: !!o.notify, permission: o.permission || "granted", revoked: !!o.revoked, subFail: !!o.subFail });
   await page.clock.install({ time: new Date(T0) });
   await page.goto(base);
   /* install ticks in real time; freeze at F0 so goAt/prepAt assertions are exact */
@@ -273,6 +275,25 @@ test("pause cancels the push and resume re-arms it from the resume moment", asyn
   expect(posts[3].body.prepAt).toBe(F0 + 285000, "prep rides the machine's end (F0+300 s) minus 15 s");
 });
 
+test("restarting a lift mid-rest cancels the away push (v399)", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: true });
+  await expect.poll(() => posts.length).toBe(1); // boot cancel
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click(); // set 1 -> active rest, away push scheduled
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1].path).toBe("/api/schedule");
+
+  await page.locator("#detailsBtn").click(); // peek
+  await page.locator("#setLog .setrow").first().click(); // editing a set lifts the quiet; Restart reachable
+  await page.locator("#resetLiftBtn").click();
+  await page.locator("#resetLiftBtn").click(); // two taps
+  await expect.poll(() => posts.length).toBe(3);
+  expect(posts[2].path, "restarting a lift mid-rest must cancel its away push").toBe("/api/cancel");
+  await expect(page.locator("#timerBar")).not.toHaveClass(/active|go/);
+});
+
 test("hiding the page mid-rest arms the heads-up push; returning cancels it", async ({ page }) => {
   const posts = await captureWorker(page);
   await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: false });
@@ -340,6 +361,36 @@ test("a 404 from the Worker clears the record, stops posting, and says so (page 
     .toContain("Away pushes ended");
   await page.clock.runFor(181000); // GO — nothing further: the dead record is gone
   expect(posts.length, "no posts ride a cleared record").toBe(2);
+  /* the toggle must tell the truth too, or the one-tap re-arm the copy
+     promises takes two taps: the first turns the lying "On" off */
+  expect(await page.evaluate(() => localStorage.getItem("gym-notify")), "404 downgrades the opt-in").toBe("0");
+  /* at GO the header/menu is hidden — start the next set, then open the menu */
+  await page.locator("#skipRest").click();
+  await page.locator("#menuBtn").click();
+  await expect(page.locator("#notifyToggle")).toHaveText("Rest notifications: Off");
+  const subsBefore = await page.evaluate(() => window.__subs.length);
+  await page.locator("#notifyToggle").click(); // one tap re-arms
+  await expect.poll(() => page.evaluate(() => window.__subs.length)).toBe(subsBefore + 1);
+  await expect.poll(() => posts.filter((p) => p.path === "/api/subscribe").length).toBe(1);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("gym-push") || "null")?.id)).toBe(CAP_ID);
+  await expect(page.locator("#notifyToggle")).toHaveText("Rest notifications: On");
+});
+
+test("a failed subscribe rolls the opt-in back to Off instead of showing On (v391)", async ({ page }) => {
+  const posts = await captureWorker(page);
+  /* the tap sets gym-notify="1" and renders "On" before pushOn() runs;
+     a rejected subscribe (iOS: not an installed Home Screen app) must
+     roll the opt-in back, mirroring the off path, or the toggle shows
+     "On" with no subscription behind it */
+  await pushArmedPage(page, { subFail: true });
+  await page.locator("#menuBtn").click();
+  await page.locator("#notifyToggle").click();
+  await expect.poll(() => page.evaluate(() => window.__subs.length)).toBe(1);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("gym-notify"))).toBe("0");
+  await expect(page.locator("#notifyToggle")).toHaveText("Rest notifications: Off");
+  expect(await page.evaluate(() => document.getElementById("modalMsg").textContent))
+    .toContain("Away pushes need the app installed on the Home Screen");
+  expect(posts.filter((p) => p.path === "/api/subscribe").length).toBe(0);
 });
 
 test("a 5xx on the schedule gets exactly one retry at the same seq", async ({ page }) => {

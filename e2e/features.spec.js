@@ -54,7 +54,7 @@ test("rest footer links sit on one even row", async ({ page }) => {
   expect(u.x).toBeGreaterThan(d.x);
 });
 
-test("a New PR hint survives on the rest screen", async ({ page }) => {
+test("a New PR hint survives on the rest screen, even beside a partials cue", async ({ page }) => {
   await seed(page, {
     v: 4, cur: "fri", idx: 0, bodyweight: 165, sessionLog: [],
     state: { "fri:0": { done: 0, load: 60, reps: 6, rir: 2, sets: [] } },
@@ -71,6 +71,41 @@ test("a New PR hint survives on the rest screen", async ({ page }) => {
 
   const fits = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1);
   expect(fits, "the hint must not overflow the rest screen").toBe(true);
+});
+
+/* ND-1 (v407): a partials-flagged lift finished at RIR <= 1 that also sets a
+   PR used to show the partials cue alone (#restMsg) — the PR hint went to
+   #hint (display:none under rest-quiet) and GO-advance cleared it. The PR
+   now rides appended after the cue. Fri idx 4 = Pec deck fly (partial:1,
+   program.js:29, 3 sets, load 100); final set at RIR 1 logging 100 x 8
+   beats the seeded 50 x 6 history best (metric 66.7 vs 100) AND today's
+   earlier 100 x 6 sets (app.js:1473-1475: today's banked sets already hold
+   PR-hood, so the final set must beat their metric too — earlier sets are
+   seeded 100 x 6 (metric 87.5), never 100 x 8, or no PR fires at all). */
+test("a PR on a partials finish shows beside the partials cue on the rest screen", async ({ page }) => {
+  await seed(page, {
+    v: 4, cur: "fri", idx: 4, bodyweight: 165, sessionLog: [],
+    state: {
+      "fri:4": {
+        done: 2, load: 100, reps: 8, rir: 1,
+        sets: [{ load: 100, reps: 6, rir: 1 }, { load: 100, reps: 6, rir: 1 }],
+        lastRir: 1
+      }
+    },
+    liftHistory: {
+      "fri:4": [{ date: "2026-10-01", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 3 }]
+    }
+  });
+
+  await page.locator(".liftrow").nth(4).click();
+  await page.locator("#doneBtn").click();
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await expect(page.locator("#restMsg")).toContainText("partials");
+  await expect(page.locator("#restMsg")).toContainText("New PR");
+  await expect(page.locator("#restMsg")).not.toContainText("Stretch");
+
+  const fits = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1);
+  expect(fits, "the appended hint must not overflow the rest screen").toBe(true);
 });
 
 test("set log shows a row per set and records the values", async ({ page }) => {
@@ -184,6 +219,62 @@ test("restart lift clears sets but keeps load", async ({ page }) => {
   await page.locator("#resetLiftBtn").click(); // two-tap guard
   await expect(page.locator("#setCount")).toContainText("Set 1 of 3");
   await expect(page.locator("#loadVal")).toHaveText(loadBefore);
+});
+
+test("restarting a lift mid-rest idles the rest (v399)", async ({ page }) => {
+  await page.goto(url);
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click(); // set 1 logged -> rest starts
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+
+  await page.locator("#detailsBtn").click(); // peek: rest-quiet hides the editor, Restart included
+  await expect(page.locator("#doneBtn")).toBeHidden();
+  await page.locator("#setLog .setrow").first().click(); // editing a set lifts the quiet
+  await expect(page.locator("#doneBtn")).toBeVisible();
+
+  await page.locator("#resetLiftBtn").click();
+  await page.locator("#resetLiftBtn").click(); // two taps
+  await expect(page.locator("#setCount")).toContainText("Set 1 of 3");
+  await expect(page.locator("#timerBar"), "a restarted lift must not leave its rest counting down").not.toHaveClass(/active|go|paused/);
+  await expect(page.locator("#doneBtn")).toBeVisible(); // editor back, not stuck behind rest-quiet
+});
+
+test("restarting a lift with a failed snapshot write says so (v404)", async ({ page }) => {
+  await page.goto(url);
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click();
+  await page.locator("#skipRest").click(); // end rest, back to the lift — one set logged
+  await expect(page.locator("#setCount")).toContainText("Set 2 of 3");
+
+  /* only the snapshot key throws, exactly like pass3's reset-day probe: the
+     restart itself must still happen, and the hint must say there is no undo copy */
+  await page.evaluate(() => {
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (String(k).indexOf("-snapshot") >= 0) throw new Error("QuotaExceededError");
+      return orig.call(this, k, v);
+    };
+  });
+  await page.evaluate(() => localStorage.removeItem("gym-tool-v2-snapshot"));
+
+  await page.locator("#resetLiftBtn").click();
+  await page.locator("#resetLiftBtn").click(); // two taps
+  await expect(page.locator("#setCount")).toContainText("Set 1 of 3");
+  await expect(page.locator("#hint"), "the lift restarts, but the lost undo copy must be said in the lift view").toContainText("(no undo copy — storage full)");
+  expect(await page.evaluate(() => localStorage.getItem("gym-tool-v2-snapshot")), "no pre-restart copy exists to restore").toBeNull();
+});
+
+test("a successful restart shows no storage-full hint (v404)", async ({ page }) => {
+  await page.goto(url);
+  await page.locator(".liftrow").first().click();
+  await page.locator("#doneBtn").click();
+  await page.locator("#skipRest").click();
+  await expect(page.locator("#setCount")).toContainText("Set 2 of 3");
+  await page.locator("#resetLiftBtn").click();
+  await page.locator("#resetLiftBtn").click(); // two taps
+  await expect(page.locator("#setCount")).toContainText("Set 1 of 3");
+  await expect(page.locator("#hint")).not.toContainText("no undo copy");
+  expect(await page.evaluate(() => localStorage.getItem("gym-tool-v2-snapshot")), "the happy path keeps its undo copy").not.toBeNull();
 });
 
 test("reset day clears all lifts via the menu (two taps)", async ({ page }) => {
@@ -378,6 +469,37 @@ test("merging a backup abandons a set edit before applying (U17)", async ({ page
   await page.locator("#modalClose").click();
   await page.locator(".liftrow").first().click();
   await expect(page.locator("#doneBtn")).not.toHaveText("Done editing");
+  /* the abandoned edit's working load (77) must not persist through the merge */
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(stored.state["fri:0"].load).toBe(60);
+  expect(stored.state["fri:0"].sets[0].load).toBe(77);
+});
+
+test("merging a salvaged backup also abandons a set edit before applying (U17s)", async ({ page }) => {
+  await seed(page, {
+    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
+    state: { "fri:0": { load: 60, reps: 6, rir: 2, done: 1, topHits: 0, lastRir: 2, exId: "fri-smith-squat",
+      sets: [{ load: 77, reps: 8, rir: 1 }] } },
+    liftHistory: {}, sessionLog: []
+  });
+  await page.locator(".liftrow").first().click();
+  await page.locator('.setrow[data-set="0"]').click();
+  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
+  const backup = JSON.stringify({
+    v: 5, cur: "fri", idx: 0, bodyweight: 170, bodyweightSet: false,
+    state: { "fri:0": { load: 30, reps: 4, rir: 3, done: 0, topHits: 0, lastRir: null, exId: "fri-smith-squat" } },
+    liftHistory: { "fri:0": [{ date: "2026-10-26", load: 55, reps: 6, rir: 2, setsDone: 3, sets: [{ load: 55, reps: 6, rir: 2 }] }] },
+    sessionLog: []
+  }) + "}}TRUNCATED";
+  await page.locator("#menuBtn").click();
+  await page.setInputFiles("#importFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
+  await expect(page.locator("#modalMsg")).toContainText("Recovered");
+  await page.locator("#modalClose").click();
+  await page.locator(".liftrow").first().click();
+  await expect(page.locator("#doneBtn")).not.toHaveText("Done editing");
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(stored.state["fri:0"].load).toBe(60);
+  expect(stored.state["fri:0"].sets[0].load).toBe(77);
 });
 
 test("menu hides out-of-contract calibration values (U19)", async ({ page }) => {
@@ -860,6 +982,25 @@ test("load/reps value can be keyboard-edited and focus restores (U31)", async ({
   await expect(mid).toBeFocused();
   const load = await page.evaluate(()=>JSON.parse(localStorage.getItem("gym-tool-v2")).state["fri:0"].load);
   expect(load).toBe(65);
+});
+
+/* Escape is finish()'s third exit (app.js:1374 -> finish(false)): it cancels
+   the typed value and must land focus back on the mid it was opened from.
+   Pin for v398's dead-branch deletion in the focus-restore chain — this
+   behavior is identical pre- and post-change, so the pin passes on both. */
+test("Escape from a direct edit cancels and restores focus to the mid (v398)", async ({ page }) => {
+  await page.goto(url);
+  await page.locator('[data-i="0"]').click();
+  const mid = page.locator("#loadVal").locator("..");
+  const before = await page.locator("#loadVal").innerText();
+  await mid.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".vin")).toBeVisible();
+  await page.locator(".vin").fill("999");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".vin")).toHaveCount(0);
+  await expect(mid).toBeFocused();
+  await expect(page.locator("#loadVal")).toHaveText(before);
 });
 
 test("notify toggle clears stale denied permission on init (U32)", async ({ page }) => {
@@ -1411,6 +1552,38 @@ test("finished pill's stray tap only arms — the day's progress survives (U158)
   expect(after2.accSec).toBeLessThan(10);
 });
 
+test("finished pill restart abandons an open set edit (U159)", async ({ page }) => {
+  await page.goto(url);
+  const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
+  await page.evaluate(({ day, date }) => {
+    localStorage.clear();
+    const state = {};
+    Gym.DAYS[day].ex.forEach((e, i) => {
+      state[day + ":" + i] = { done: e.s, load: e.load || 0, reps: e.r, rir: e.rir, sets: [0, 1, 2].map(() => ({ load: 100, reps: 6, rir: 2 })) };
+    });
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: day, idx: 0, bodyweight: 165, bodyweightSet: false, state, sessionLog: [], liftHistory: {},
+      active: { id: "ses_u159", date, day, startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" }
+    }));
+  }, { day, date });
+  await page.reload();
+  await page.locator("#finishBtn").click();
+  await page.locator("#sumDone").click();
+  await page.locator('[data-i="0"]').click();
+  await page.locator('.setrow[data-set="0"]').click(); // startEdit has no complete-status guard
+  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
+  await page.locator("#sessBtn").click(); // finished day arms (U158)…
+  await page.locator("#sessBtn").click(); // …second tap starts fresh
+  await expect(page.locator("#doneBtn"), "fresh session must not inherit a stale set edit").toHaveText("Set Done");
+  const fresh = await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2"));
+    return { status: p.active.status, id: p.active.id, done: p.state[Object.keys(p.state)[0]].done };
+  });
+  expect(fresh.status).toBe("active");
+  expect(fresh.id).not.toBe("ses_u159");
+  expect(fresh.done).toBe(0);
+});
+
 test("a second same-day session's undo keeps the first session's banked entry", async ({ page }) => {
   await page.goto(url);
   const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
@@ -1503,15 +1676,15 @@ test("failed import keeps the pre-merge undo snapshot (U69)", async ({ page }) =
   await page.locator("#menuBtn").click();
   await page.setInputFiles("#importFile", { name:"good.json", mimeType:"application/json", buffer:Buffer.from(backup) });
   await expect(page.locator("#modalMsg")).toContainText("Merged:");
-  const before = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).payload.state["fri:0"].load);
+  const before = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).undo[0].payload.state["fri:0"].load);
   expect(before).toBe(111);
   await page.setInputFiles("#importFile", { name:"bad.json", mimeType:"application/json", buffer:Buffer.from("not json") });
   await expect(page.locator("#modalMsg")).toContainText("Import failed");
-  const after = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).payload.state["fri:0"].load);
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).undo[0].payload.state["fri:0"].load);
   expect(after).toBe(111);
   await page.setInputFiles("#replaceFile", { name:"bad.json", mimeType:"application/json", buffer:Buffer.from("not json") });
   await expect(page.locator("#modalMsg")).toContainText("Restore failed");
-  const afterRestore = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).payload.state["fri:0"].load);
+  const afterRestore = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).undo[0].payload.state["fri:0"].load);
   expect(afterRestore).toBe(111);
 });
 
@@ -1534,7 +1707,7 @@ test("destructive undo snapshot ignores abandoned set edit (U70)", async ({ page
   await page.locator('#menuBtn').click();
   await page.locator('#resetDay').click();
   await page.locator('#resetDay').click();
-  const snapLoad = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).payload.state["fri:0"].load);
+  const snapLoad = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).undo[0].payload.state["fri:0"].load);
   expect(snapLoad).toBe(120);
 });
 
@@ -2156,6 +2329,47 @@ test("summary PR label agrees with a single new PR (U99)", async ({ page }) => {
   await expect(page.locator('#sumPrs + .sumk')).toHaveText('PR');
 });
 
+test("second same-day session's summary shows no PR it did not set (v405)", async ({ page }) => {
+  await page.goto(url);
+  const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
+  await page.evaluate(({ day, date }) => {
+    const state = {}, sets = [0, 1, 2].map(() => ({ load: 100, reps: 6, rir: 2 }));
+    /* every lift owns a stronger past best (100×30), so logging today's
+       100×6 sets sets NO PR — except fri:0, whose only history is today's
+       (U99's shape): the morning session's fri:0 PR is the one a second
+       same-day session must not claim in its summary */
+    const hist = { [day + ":0"]: [{ date, load: 100, reps: 6, rir: 2, hitTop: true, setsDone: 3, sets }] };
+    Gym.DAYS[day].ex.forEach(function (e, i) {
+      state[day + ":" + i] = { done: e.s, load: 100, reps: 6, rir: 2, sets: sets };
+      if (i) hist[day + ":" + i] = [{ date: "2000-01-01", load: 100, reps: 30, rir: 2, hitTop: false, setsDone: 3 }];
+    });
+    localStorage.clear();
+    localStorage.setItem("gym-tool-v2", JSON.stringify({ v: 5, cur: day, idx: 0, bodyweight: 165, state,
+      liftHistory: hist, sessionLog: [],
+      active: { id: "ses_a", date, day, startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" } }));
+  }, { day, date });
+  await page.reload();
+  await page.locator('#finishBtn').click();
+  /* the morning session set the fri:0 PR — pin its summary before restarting */
+  await expect(page.locator('#sumPrs')).toHaveText('1 new');
+  await page.locator('#sumDone').click();
+  await page.locator('#sessBtn').click(); // arms "Tap again?"
+  await page.locator('#sessBtn').click(); // confirms: startFresh mints a new sid
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2"));
+    if (!p || !p.active || !p.active.id || p.active.id === "ses_a") throw new Error("pill x2 must mint a fresh sid");
+  });
+  /* evening: log one NON-PR set (60×6 < the 100×6 same-day PR) and finish */
+  await page.locator('.liftrow').first().click();
+  await page.locator('#doneBtn').click();
+  await page.clock.runFor(400);
+  await page.locator('#skipRest').click();
+  await page.clock.runFor(400);
+  await page.locator('#backBtn').click();
+  await page.locator('#finishBtn').click();
+  await expect(page.locator('#sumPrs')).toHaveText('—', { timeout: 20000 });
+});
+
 test("plan message omits a zero increment for all resets (U100)", async ({ page }) => {
   await page.goto(url);
   const day = await page.evaluate(() => Gym.todayDay());
@@ -2266,6 +2480,91 @@ test("plan note does not return in a fresh session after finish (U105)", async (
   await page.locator('#sessBtn').click(); // finished day arms (U158)…
   await page.locator('#sessBtn').click(); // …second tap starts fresh
   await expect(page.locator('#daySummary')).not.toContainText('Planned');
+});
+
+test("an extra set's rest keeps counting after the finish — the pill never restarts (U160)", async ({ page }) => {
+  await page.goto(url);
+  const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
+  await page.evaluate(({ day, date }) => {
+    localStorage.clear();
+    const state = {};
+    Gym.DAYS[day].ex.forEach((e, i) => {
+      state[day + ":" + i] = { done: e.s, load: e.load || 0, reps: e.r, rir: e.rir, sets: [0, 1, 2].map(() => ({ load: 100, reps: 6, rir: 2 })) };
+    });
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: day, idx: 0, bodyweight: 165, bodyweightSet: false, state, sessionLog: [], liftHistory: {},
+      active: { id: "ses_u160", date, day, startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" }
+    }));
+  }, { day, date });
+  await page.reload();
+  await page.locator("#finishBtn").click();
+  await page.locator("#sumDone").click();
+  await expect(page.locator("#timerBar")).not.toHaveClass(/active|go|paused/);
+  await page.locator("[data-i=\"0\"]").click();
+  await page.locator("#doneBtn").click(); // extra set: rest starts, the session reopens, the clock starts
+  await expect(page.locator("#timerBar")).toHaveClass(/active/);
+  await page.locator("#detailsBtn").click(); // peek — the header (and its pill) is up again
+  await page.locator("#sessBtn").click(); // clock running: this tap pauses — it never arms a restart
+  await page.locator("#sessBtn").click(); // …reopens the clock
+  await page.locator("#sessBtn").click(); // …pauses again — still no restart path
+  const paused = await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("gym-tool-v2"));
+    return { status: p.active.status, runningSince: p.active.runningSince, id: p.active.id, done: p.state[Object.keys(p.state)[0]].done };
+  });
+  expect(paused.status).not.toBe("complete"); // the extra set reopened the session — startFresh's arm is unreachable here
+  expect(paused.id).not.toBe("ses_u160"); // startSessionTimer replaced the finished session (app.js:1174) — a NEW session, never startFresh
+  expect(paused.done).toBeGreaterThan(0); // its sets survive: the pill only paused/reopened the clock
+  expect(paused.runningSince).toBeNull(); // the pill only paused the clock
+  await expect(page.locator("#timerBar"), "the extra set's rest keeps counting — no session-replacing call ran").toHaveClass(/active/);
+});
+
+test("finished pill restart clears a stale plan note (U161)", async ({ page }) => {
+  await page.goto(url);
+  const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
+  await page.evaluate(({ day, date }) => {
+    localStorage.clear();
+    const state = {};
+    Gym.DAYS[day].ex.forEach((e, i) => {
+      state[day + ":" + i] = { done: 1, load: e.load || 0, reps: e.r, rir: e.rir, sets: [{ load: 100, reps: 6, rir: 2 }] };
+    });
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: day, idx: 0, bodyweight: 165, bodyweightSet: false, state, sessionLog: [],
+      liftHistory: { [day + ":0"]: [{ date: "2026-11-01", load: 60, reps: 6, rir: 2, hitTop: true, setsDone: 3 }] },
+      active: { id: "ses_u161", date, day, startedAt: Date.now() - 600000, endedAt: null, accSec: 600, runningSince: null, status: "active" }
+    }));
+  }, { day, date });
+  await page.reload();
+  await page.locator("#finishBtn").click(); // partial finish: banked, status complete
+  await page.locator("#sumDone").click();
+  await page.locator("#menuBtn").click();
+  await page.locator("#resetDay").click();
+  await page.locator("#resetDay").click(); // every lift cleared — totalDone===0, so the plan note shows
+  await page.locator("#modalClose").click();
+  await page.locator("#planBtn").click(); // planMsg set AFTER finish (U105 clears before); resetDay keeps status complete
+  await expect(page.locator("#daySummary")).toContainText("Planned");
+  await page.locator("#sessBtn").click(); // finished day arms (U158)…
+  await page.locator("#sessBtn").click(); // …second tap starts fresh
+  await expect(page.locator("#daySummary"), "a fresh session must not inherit the finished day's plan note").not.toContainText("Planned");
+});
+
+test("split toggle clears a stale plan note (U165)", async ({ page }) => {
+  await page.goto(url);
+  await page.evaluate(() => {
+    localStorage.clear();
+    const hist = {};
+    Gym.DAYS.fri.ex.forEach(function (e, i) { hist["fri:" + i] = [{ date: "2026-11-01", load: 100, reps: 6, rir: 2, hitTop: true, setsDone: 3 }]; });
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: "fri", idx: 0, bodyweight: 165, state: {}, liftHistory: hist,
+      active: { id: "ses_u165", date: "2026-11-06", day: "fri", startedAt: null, endedAt: null, accSec: 0, runningSince: null, status: "active" }
+    }));
+  });
+  await page.reload();
+  await page.locator("#planBtn").click(); // planMsg set on the empty 3-day Friday — its summary shows it
+  await expect(page.locator("#daySummary")).toContainText("Planned");
+  await page.locator("#menuBtn").click();
+  await page.locator("#split4Btn").click(); // a different program/day — the 3-day note must not ride along
+  await page.locator("#modalClose").click();
+  await expect(page.locator("#daySummary"), "the new day must not inherit the other split's plan note").not.toContainText("Planned");
 });
 
 test("stacked day summary stays readable (U106)", async ({ page }) => {
@@ -2514,7 +2813,7 @@ test("single stepper tap keeps the starting-guess tag (U125)", async ({ page }) 
     liftHistory: {}, sessionLog: []
   });
   await page.locator(".liftrow").nth(3).click();
-  await expect(page.locator("#exName")).toHaveText("Incline DB fly ↔ DB lateral raise");
+  await expect(page.locator("#exName")).toHaveText("Incline DB fly");
   await expect(page.locator("#exPres")).toContainText("starting guess");
   await page.locator("#loadUp").click(); // single tap: light path, no full render
   await expect(page.locator("#exPres")).toContainText("starting guess"); // stale pre-fix

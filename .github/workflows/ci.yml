@@ -7,7 +7,16 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # macOS, not ubuntu-latest (Dec 12): the e2e suite asserts pixel geometry
+    # (guideclamp, layoutguards), which moves with font metrics. The app and
+    # its gate target Apple rendering (SF via system-ui); a Linux runner's
+    # floating font set rendered the tempo line one line lower (clipped by the
+    # guide clamp, guideclamp.spec) and pushed the 360px header row 5.8px out
+    # of the header (layoutguards.spec) — red on every push since Dec 9 while
+    # the same 434 tests pass on macOS Chrome. macOS hosted runners are free
+    # for public repos and render with the OS-pinned SF stack this gate was
+    # authored against.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

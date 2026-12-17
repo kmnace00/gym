@@ -1,11 +1,9 @@
-/* ── persistence: schema v2 + real migration + per-lift history ─────────────
-   Browser global (window.Gym) + Node module. localStorage is referenced at
-   call time and guarded, so requiring this file in Node never throws.        */
+/* ── persistence: schema v2 + migration + per-lift history (Browser global
+   window.Gym + Node module; localStorage guarded, Node-safe). */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else {
-    /* flat-namespace registration with a collision guard: two modules that
-       export the same key must never silently clobber each other.            */
+    /* flat-namespace registration; duplicate exports warn, never clobber. */
     root.Gym = root.Gym || {};
     var mod = factory(), k;
     for (k in mod) if (Object.prototype.hasOwnProperty.call(mod, k)) {
@@ -49,9 +47,7 @@
   /** Write a string to localStorage; false when the write is refused. */
   function write(key, val) { try { localStorage.setItem(key, val); return true; } catch (e) { return false; } }
 
-  /* open on today's training day; off days land on Fri, the next session.
-     Split "4" (Nov 26, 2026) adds Monday as the fourth training day:
-     Fri/Sat/Sun/Mon map to themselves, Tue–Thu land on Fri (next cycle). */
+  /* today's training day; off days land on Fri (split "4" adds Monday). */
   function todayDay(split) {
     var d = new Date().getDay();
     if (split === "4" && d === 1) return "mon";
@@ -63,12 +59,9 @@
     if (split === "4" && d === 1) return "mon";
     return d === 5 ? "fri" : d === 6 ? "sat" : d === 0 ? "sun" : null;
   }
-  /** True only for real training-day keys (mon exists only in the 4-day split,
-      but a session banked under it must stay valid after toggling back). */
+  /** Real training-day keys (mon valid in both modes). */
   function validDay(d) { return d === "fri" || d === "sat" || d === "sun" || d === "mon"; }
-  /** True only for a strict "YYYY-MM-DD" string that is a real calendar
-      date: the components must round-trip through Date, so impossible dates
-      like 2025-02-29 or 2026-04-31 are rejected, not rolled to a neighbor.  */
+  /** True only for a real-calendar "YYYY-MM-DD" (round-trips through Date). */
   function validDate(s) {
     if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
     var y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10);
@@ -93,28 +86,27 @@
     };
   }
 
-  /* sanitize untrusted backups at the data boundary, before innerHTML render */
+  /* sanitize untrusted backups before innerHTML render */
   function num(v, dflt) {
     var n = typeof v === "number" ? v : Number(v);
     return isFinite(n) ? n : dflt;
   }
-  /* count fields are clamped before anything iterates them: `done: 1e9` would
-     make getLift() backfill a billion placeholder rows, and `setsDone` the
-     same in Stats.entrySets. Never negative, never above the cap.            */
+  /* counts clamped before iteration: `done: 1e9` would backfill a billion rows */
   function clampCount(v, max) {
     var n = num(v, 0);
     return n < 0 ? 0 : (n > max ? max : n);
   }
+  /* two decimals, like the load stepper/typed paths (program.js round2) */
+  function round2(v) { return Math.round(v * 100) / 100; }
   /** True for the prototype-poisoning key names. */
   function unsafeKey(k) {
     if (k === "__proto__" || k === "constructor" || k === "prototype") return true;
-    /* any other Object.prototype member would land as a phantom own pair and
-       surface as a bogus entry under Object.keys — screen it (v176) */
+    /* any other Object.prototype member surfaces as a bogus Object.keys entry — screened (v176) */
     return k in Object.prototype;
   }
   /* only a real object is data the app can read; the rest drops at the boundary */
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
-  /* real progress carried, for merge ties: zero progress is a default — unless it carries a swap */
+  /* real progress carried, for merge ties: zero progress is a default — unless it carries a swap   */
   function progressScore(r) {
     if (!isObj(r)) return -1;
     return (r.done || 0) * 1000 + (Array.isArray(r.sets) ? r.sets.length : 0) * 10 + (r.topHits || 0);
@@ -145,11 +137,10 @@
       if (set) {
         stripUnsafeKeys(set);
         coerceNum(set, "load"); coerceNum(set, "reps"); coerceNum(set, "rir");
-        /* clamp at the store boundary so a hand-edited or foreign backup can
-           never poison tonnage or the PR baseline (B5-15).                  */
-        set.load = clampCount(set.load, SET_LOAD_MAX);
-        set.reps = clampCount(set.reps, SET_REPS_MAX);
-        set.rir = clampCount(set.rir, RIR_MAX);
+        /* clamp (B5-15), then round like the writers: load 2dp, reps/rir int (v406) */
+        set.load = round2(clampCount(set.load, SET_LOAD_MAX));
+        set.reps = Math.round(clampCount(set.reps, SET_REPS_MAX));
+        set.rir = Math.round(clampCount(set.rir, RIR_MAX));
         if (Object.prototype.hasOwnProperty.call(set, "kind")) set.kind = String(set.kind);
         /* N10: per-set timestamps + the edited mark survive import,
            normalized — a plausible epoch ms or nothing at all. */
@@ -159,8 +150,7 @@
       }
     }
   }
-  /** Normalise the `sets` field: sanitize array items, cap at SETS_MAX,
-      replace a non-array with an empty one.                                    */
+  /** Normalise `sets`: sanitize items, cap at SETS_MAX. */
   function sanitizeSetsField(obj) {
     if (!obj || typeof obj !== "object") return;
     if (Object.prototype.hasOwnProperty.call(obj, "sets")) {
@@ -175,31 +165,26 @@
     if (!isObj(r)) return r;
     stripUnsafeKeys(r);               // nested `__proto__` must not survive the boundary
     coerceNum(r, "load"); coerceNum(r, "reps"); coerceNum(r, "rir"); coerceNum(r, "swapLoad"); // B6-07: the alternate's working load coerces like load
-    /* cap the record's own load at the sets' ceiling (B5-15's intent): a
-       hand-edited or foreign backup can't inject a huge working load into
-       the suggestion / PR / tonnage reads. Existing keys only, so a fresh
-       lift keeps its "start light" guess. */
-    if (own(r, "load")) r.load = clampCount(r.load, SET_LOAD_MAX);
-    if (own(r, "swapLoad")) r.swapLoad = clampCount(r.swapLoad, SET_LOAD_MAX);
-    if (own(r, "reps")) r.reps = clampCount(r.reps, SET_REPS_MAX); // mirror sanitizeSets: a record's working reps/rir obey the same ceilings as its logged sets
-    if (own(r, "rir")) r.rir = clampCount(r.rir, RIR_MAX);
-    if (own(r, "done")) r.done = clampCount(r.done, DONE_MAX);
-    if (own(r, "topHits")) r.topHits = clampCount(r.topHits, DONE_MAX);
-    if (r.lastRir !== null && Object.prototype.hasOwnProperty.call(r, "lastRir")) coerceNum(r, "lastRir");
-    /* B6-06: the swap marker survives only as a sane short string; hostile
-       becomes null, absent stays absent (additive, Pass 3 precedent). */
+    /* cap the record's own load (B5-15), then round like its sets (v406); existing keys only */
+    if (own(r, "load")) r.load = round2(clampCount(r.load, SET_LOAD_MAX));
+    if (own(r, "swapLoad")) r.swapLoad = round2(clampCount(r.swapLoad, SET_LOAD_MAX));
+    if (own(r, "reps")) r.reps = Math.round(clampCount(r.reps, SET_REPS_MAX));
+    if (own(r, "rir")) r.rir = Math.round(clampCount(r.rir, RIR_MAX));
+    if (own(r, "done")) r.done = Math.round(clampCount(r.done, DONE_MAX)); // v410: counts round like reps (writers store integers)
+    if (own(r, "topHits")) r.topHits = Math.round(clampCount(r.topHits, DONE_MAX));
+    if (r.lastRir !== null && Object.prototype.hasOwnProperty.call(r, "lastRir")) { coerceNum(r, "lastRir"); r.lastRir = Math.round(r.lastRir); } // v406: a copied rir, rounds like rir
+    /* B6-06: swap marker — sane short string or null; absent stays absent */
     if (Object.prototype.hasOwnProperty.call(r, "swapAlt")) {
       r.swapAlt = typeof r.swapAlt === "string" && r.swapAlt.length <= SWAP_ALT_MAX ? r.swapAlt : null;
     }
-    /* N14: the per-alternate load memory keeps only sane entries — short name
-       keys, finite non-negative numbers; a non-object becomes an empty map. */
+    /* N14: per-alternate loads keep only sane entries; a non-object becomes {} */
     if (Object.prototype.hasOwnProperty.call(r, "swapLoads")) {
       if (isObj(r.swapLoads) && !Array.isArray(r.swapLoads)) {
         var cleanLoads = {};
         Object.keys(r.swapLoads).forEach(function (k) {
           var v = Number(r.swapLoads[k]);
           if (k.length > 0 && k.length <= SWAP_ALT_MAX && isFinite(v) && v >= 0 && !unsafeKey(k))
-            cleanLoads[k] = v > SET_LOAD_MAX ? SET_LOAD_MAX : v; // B5-15: cap at the same ceiling as a set load
+            cleanLoads[k] = round2(v > SET_LOAD_MAX ? SET_LOAD_MAX : v); // B5-15 ceiling + v406 2dp like load
         });
         r.swapLoads = cleanLoads;
       } else r.swapLoads = {};
@@ -213,16 +198,14 @@
   function sanitizeEntry(e) {
     if (!isObj(e)) return e;
     stripUnsafeKeys(e);
-    /* a non-date would poison the date-keyed analytics maps: the entry drops.
-       Dateless legacy entries stay (the merge key has a value fallback). */
+    /* a non-date poisons the date maps: the entry drops; dateless legacy stays */
     if (own(e, "date") && !validDate(e.date)) return null;
     coerceNum(e, "load"); coerceNum(e, "reps"); coerceNum(e, "rir");
-    /* the representative load feeds the next-load suggestion and PR baseline —
-       bounded like a set (B5-15) */
-    if (own(e, "load")) e.load = clampCount(e.load, SET_LOAD_MAX);
-    if (own(e, "reps")) e.reps = clampCount(e.reps, SET_REPS_MAX); // entrySets synthesizes a sets-less entry's flat reps/rir into sets
-    if (own(e, "rir")) e.rir = clampCount(e.rir, RIR_MAX);
-    if (own(e, "setsDone")) e.setsDone = clampCount(e.setsDone, SETS_MAX);
+    /* representative load feeds suggestion/PR (B5-15); rounded like its sets (v406) */
+    if (own(e, "load")) e.load = round2(clampCount(e.load, SET_LOAD_MAX));
+    if (own(e, "reps")) e.reps = Math.round(clampCount(e.reps, SET_REPS_MAX)); // entrySets synthesizes a sets-less entry's flat reps/rir into sets
+    if (own(e, "rir")) e.rir = Math.round(clampCount(e.rir, RIR_MAX));
+    if (own(e, "setsDone")) e.setsDone = Math.round(clampCount(e.setsDone, SETS_MAX)); // v410: Prev reads this raw when sets are absent
     if (Object.prototype.hasOwnProperty.call(e, "hitTop")) e.hitTop = !!e.hitTop;
     if (Object.prototype.hasOwnProperty.call(e, "deload")) e.deload = e.deload === true; // literal true only — a foreign "false" string is truthy
     if (Object.prototype.hasOwnProperty.call(e, "partial")) e.partial = e.partial === true; // v386: same rule — only literal true marks a partial session
@@ -231,9 +214,10 @@
     if (own(e, "bwKg")) {
       e.bwKg = num(e.bwKg, 0);
       if (!(e.bwKg > 0 && e.bwKg <= BODYWEIGHT_MAX)) delete e.bwKg;
+      else e.bwKg = round2(e.bwKg); // v406: banked bodyweight, rounds like a load
     }
     if (Object.prototype.hasOwnProperty.call(e, "exId")) e.exId = typeof e.exId === "string" ? e.exId : String(e.exId);
-    /* B6-06: a history entry's swap marker is a name string, same bounds */
+    /* B6-06: entry swap marker, same bounds */
     if (Object.prototype.hasOwnProperty.call(e, "swap")) {
       e.swap = typeof e.swap === "string" && e.swap.length <= SWAP_ALT_MAX ? e.swap : null;
     }
@@ -249,8 +233,7 @@
   function sanitizeSession(s) {
     if (!isObj(s)) return s;
     stripUnsafeKeys(s);
-    /* id: entry-sid's trim+cap (v366) — " ses_a " would read as a second
-       session and split one workout's banks across two stamps */
+    /* id trim+cap (v366): " ses_a " would split one workout across two stamps */
     s.id = typeof s.id === "string" ? s.id.trim().slice(0, 64) : "";
     if (!s.id || unsafeKey(s.id)) s.id = uid("ses");
     s.date = validDate(s.date) ? s.date : dateKey();
@@ -270,8 +253,7 @@
     }
     return s;
   }
-  /** Sanitize state records, history entries and sessions in place; drop
-      non-object values so consumers never dereference junk.                  */
+  /** Sanitize records/history/sessions in place; drop non-object values. */
   function sanitizePayload(p) {
     var k, i;
     stripUnsafeKeys(p.state);
@@ -311,13 +293,12 @@
     if (typeof p.idx !== "number" || !isFinite(p.idx) || Math.floor(p.idx) !== p.idx || p.idx < 0) p.idx = 0; // whole numbers only
     if (!validDay(p.cur)) p.cur = "fri";
     p.lastBackup = validDate(p.lastBackup) ? p.lastBackup : null;
-    p.bodyweight = typeof p.bodyweight === "number" && isFinite(p.bodyweight) && p.bodyweight > 0 && p.bodyweight <= BODYWEIGHT_MAX ? p.bodyweight : 165;
+    /* 1dp like saveBw (app.js): imported fractions don't display verbatim (v406) */
+    p.bodyweight = typeof p.bodyweight === "number" && isFinite(p.bodyweight) && p.bodyweight > 0 && p.bodyweight <= BODYWEIGHT_MAX ? Math.round(p.bodyweight * 10) / 10 : 165;
     p.bodyweightSet = p.bodyweightSet === true;
-    /* B6-09: the deload start date is additive on v5 — kept only when it is a
-       real date, otherwise null (no version bump).                          */
+    /* B6-09: deloadSince is additive on v5 — kept only as a real date. */
     p.deloadSince = validDate(p.deloadSince) ? p.deloadSince : null;
-    /* Nov 26, 2026: the split toggle is additive on v5, like deloadSince —
-       kept only when it is exactly "4", otherwise the 3-day default.     */
+    /* the split toggle is additive on v5 — kept only as exactly "4". */
     p.split = p.split === "4" ? "4" : "3";
     if (!isObj(p.active)) p.active = emptySession(p.cur);
     sanitizeSession(p.active);
@@ -327,8 +308,7 @@
     return sanitizePayload(p);
   }
 
-  /* Latest history date + day key, used to attach an upgraded v2 payload to the
-     session it actually belongs to (so a completed week can roll over).       */
+  /* Latest history date + day key (lets a v2 upgrade attach its session). */
   function latestHistory(p) {
     var best = null, k, arr, i, e;
     for (k in p.liftHistory) if (Object.prototype.hasOwnProperty.call(p.liftHistory, k)) {
@@ -342,9 +322,8 @@
     return best;
   }
 
-  /* v1 / v2 → v3. The old key name is kept; the payload version is the source
-     of truth. Old history entries become the per-lift index; sessions are
-     counted by distinct history dates, so no lossy regrouping is needed.     */
+  /* v1/v2 → v3: the old key name is kept; old history entries become the
+     per-lift index, sessions counted by distinct history dates. */
   function migrateV2(p) {
     var out = {
       v: 3,
@@ -363,8 +342,7 @@
     return out;
   }
 
-  /* v3 stored the bodyweight scalar (and every banked `bwKg`) in kg, while
-     the programme's loads were always pounds. Convert once, on load/migrate. */
+  /* v3 stored bodyweight/bwKg in kg; the programme's loads were lb. Convert once. */
   function migrateV3(p) {
     var K = 2.20462, k, arr, i;
     if (typeof p.bodyweight === "number" && isFinite(p.bodyweight) && p.bodyweight > 0) {
@@ -383,27 +361,54 @@
     return p;
   }
 
-  /* v1 → v2 → v3 → v4 → v5; unknown/future versions are flagged, never dropped.
-     v4 had no `bodyweightSet`, so derive it the way its merge rule behaved:
-     165 was the unset default, anything else was a real choice. */
+  /* v411: foreign sniff on raw: right containers + ≥1 datum or signal
+     (active/savedAt/bodyweight); shape only, never counts. */
+  function finNum(o, k) { return own(o, k) && typeof o[k] === "number" && isFinite(o[k]); }
+  function entryDatum(e) {
+    return isObj(e) && (validDate(e.date) || finNum(e, "load") || finNum(e, "reps") || finNum(e, "setsDone"));
+  }
+  function looksLikeGym(p) {
+    var present = false, k, i, arr, r, s;
+    if (own(p, "state")) { if (!isObj(p.state)) return false; present = true; }
+    if (own(p, "liftHistory")) { if (!isObj(p.liftHistory)) return false; present = true; }
+    if (own(p, "sessionLog")) { if (!Array.isArray(p.sessionLog)) return false; present = true; }
+    if (!present) return false;
+    if (isObj(p.active) || finNum(p, "savedAt") ||
+        (finNum(p, "bodyweight") && p.bodyweight > 0)) return true;
+    if (isObj(p.state)) for (k in p.state) if (own(p.state, k)) {
+      r = p.state[k];
+      if (isObj(r) && (finNum(r, "done") || finNum(r, "load") || finNum(r, "reps") ||
+          finNum(r, "rir") || finNum(r, "topHits") || finNum(r, "swapLoad") ||
+          typeof r.swapAlt === "string")) return true;
+    }
+    if (isObj(p.liftHistory)) for (k in p.liftHistory) if (own(p.liftHistory, k) && Array.isArray(p.liftHistory[k])) {
+      arr = p.liftHistory[k];
+      for (i = 0; i < arr.length; i++) if (entryDatum(arr[i])) return true;
+    }
+    if (Array.isArray(p.sessionLog)) for (i = 0; i < p.sessionLog.length; i++) {
+      s = p.sessionLog[i];
+      if (isObj(s) && validDate(s.date)) return true;
+    }
+    return false;
+  }
+
+  /* v1→v5; future flagged. v411 sniff before migration synthesizes keys. */
   function migrate(raw) {
     var p;
     try { p = JSON.parse(raw); } catch (e) { return null; }
     if (!p || typeof p !== "object") return null;
+    if (typeof p.v === "number" && p.v > CURRENT) return { __future: p };
+    if (!looksLikeGym(p)) return null;
     if (p.v === CURRENT) return normalize(p);
     if (p.v === 1 || p.v === 2) p = migrateV3(migrateV2(p));
     else if (p.v === 3) p = migrateV3(p);
-    else if (p.v !== 4) return typeof p.v === "number" && p.v > CURRENT ? { __future: p } : null;
+    else if (p.v !== 4) return null;
     p.bodyweightSet = p.bodyweight !== 165;
     p.v = CURRENT;
     return normalize(p);
   }
 
-  /* ── corrupt-payload salvage (B4-02) ─────────────────────────────────────
-     Bytes that do not parse (or parse to something that is not a payload)
-     are recovered as far as they still balance, not discarded — months of
-     history ride on it. A truncated tail is never guessed; everything
-     recovered runs the import sanitize path (hostile keys die). */
+  /* ── salvage (B4-02): recover what balances; never guess the tail. ── */
   function skipWs(s, i) {
     while (i < s.length) {
       var c = s[i];
@@ -412,7 +417,7 @@
     }
     return i;
   }
-  /** Index just past the JSON string starting at `i`, or -1 when unbalanced. */
+  /** Index past the JSON string at `i`, or -1 when unbalanced. */
   function jsonStringEnd(s, i) {
     var esc = false;
     for (i = i + 1; i < s.length; i++) {
@@ -446,7 +451,7 @@
     }
     return -1;
   }
-  /** Index of the `,` / closing bracket that ends the primitive at `i`. */
+  /** Index ending the primitive at `i`. */
   function primitiveEnd(s, i) {
     while (i < s.length) {
       var c = s[i];
@@ -460,9 +465,7 @@
     }
     return -1;
   }
-  /** Balanced object elements at the top level of the array at `start`.
-      A candidate cut short at a `,{` boundary is abandoned (one dropped piece)
-      and scanning restarts, so one mangled entry cannot swallow the rest. */
+  /** Balanced top-level objects; cut-short candidates abandoned (one drop). */
   function arrayObjects(s, start) {
     var pieces = [], dropped = 0, i = start + 1, depth = 0, cand = -1, prev = "[";
     var inStr = false, esc = false, c;
@@ -541,7 +544,7 @@
   function safeParse(s) {
     try { return JSON.parse(s); } catch (e) { return undefined; }
   }
-  /** Case A: the bytes do not parse — recover balanced pieces from the text. */
+  /** Case A: unparseable — recover balanced pieces from the text. */
   function salvageText(raw) {
     var out = { liftHistory: {}, sessionLog: [], recovered: 0, dropped: 0 };
     var at = valueStart(raw, "liftHistory"), res, g, j, obj, arr;
@@ -554,7 +557,7 @@
           obj = safeParse(res.groups[g].pieces[j]);
           if (!isObj(obj)) { out.dropped++; continue; }
           obj = sanitizeEntry(obj);
-          if (!obj) { out.dropped++; continue; }
+          if (!obj || !entryDatum(obj)) { out.dropped++; continue; } // v411: junk counts as dropped, never recovered
           arr.push(obj); out.recovered++;
         }
         if (arr.length) out.liftHistory[res.groups[g].key] = arr;
@@ -584,7 +587,7 @@
           e = arr[i];
           if (!isObj(e)) { out.dropped++; continue; }
           e = sanitizeEntry(e);
-          if (!e) { out.dropped++; continue; }
+          if (!e || !entryDatum(e)) { out.dropped++; continue; } // v411: junk counts as dropped, never recovered
           if (!own(out.liftHistory, k)) out.liftHistory[k] = [];
           out.liftHistory[k].push(e); out.recovered++;
         }
@@ -599,8 +602,7 @@
     }
     return out;
   }
-  /** Recover history/session entries from a corrupt payload. Pure: reads
-      neither localStorage nor the module state.                              */
+  /** Recover entries from a corrupt payload (pure). */
   function salvage(raw) {
     if (typeof raw !== "string" || !raw) return { liftHistory: {}, sessionLog: [], recovered: 0, dropped: 0 };
     var p, ok = true;
@@ -608,8 +610,7 @@
     return ok ? salvagePayload(p) : salvageText(raw);
   }
 
-  /** Load from localStorage, migrating v1/v2; unparseable bytes are
-      quarantined and an empty payload is returned.                            */
+  /** Load (migrating v1/v2); unparseable bytes quarantined. */
   function load() {
     loadError = null;
     var raw = read(STORE) || read(LEGACY);
@@ -659,21 +660,73 @@
   /** The currently stored payload's write stamp (fresh read), or null. */
   function storedSavedAt() { return savedAtOf(read(STORE)); }
 
-  /** Snapshot the current payload before a destructive action. */
-  function snapshot(p, label) {
-    return write(SNAPSHOT, JSON.stringify({ at: Date.now(), label: label || "pre-destructive", payload: p }));
+  /* N2: stack {v:1,undo≤3,redo≤3} newest-first; nextDir recomputed per
+     write so walks continue in one direction until a stack exhausts. */
+  var SNAPSHOT_MAX_CHARS = 3000000;
+  function snapEntry(e) {
+    if (!isObj(e) || !isObj(e.payload)) return null;
+    if (typeof e.at !== "number" || !isFinite(e.at) || isNaN(new Date(e.at).getTime())) e.at = 0;
+    return e;
   }
-  /** Parse the snapshot written by snapshot(); null when absent or corrupt.
-      Metadata is validated here: a junk `at` would throw in the boot
-      footer's toISOString() and blank the app, so it is zeroed instead.    */
-  function readSnapshot() {
+  function snapList(raw) {
+    var out = [], i, e;
+    if (!Array.isArray(raw)) return out;
+    for (i = 0; i < raw.length; i++) { e = snapEntry(raw[i]); if (e) out.push(e); }
+    return out;
+  }
+  /* v420: stored direction naming an empty stack re-derives (boot crash). */
+  function snapNextDir(s, undo, redo) {
+    if (s.nextDir === "undo" && !undo.length && redo.length) return "redo";
+    if (s.nextDir === "redo" && !redo.length && undo.length) return "undo";
+    if (s.nextDir === "undo" || s.nextDir === "redo") return s.nextDir;
+    return undo.length ? "undo" : "redo";
+  }
+  function readSnapshotStack() {
     var s;
-    try { s = JSON.parse(read(SNAPSHOT)); } catch (e) { return null; }
-    if (!isObj(s) || !isObj(s.payload)) return null;
-    if (typeof s.at !== "number" || !isFinite(s.at) || isNaN(new Date(s.at).getTime())) s.at = 0;
-    return s;
+    try { s = JSON.parse(read(SNAPSHOT)); } catch (e) { return { undo: [], redo: [], nextDir: "undo" }; }
+    if (!isObj(s)) return { undo: [], redo: [], nextDir: "undo" };
+    var undo, redo;
+    if (s.v === 1 && Array.isArray(s.undo)) {
+      undo = snapList(s.undo).slice(0, 3);
+      redo = snapList(s.redo).slice(0, 3);
+    } else {
+      var e = snapEntry(s);
+      undo = e ? [e] : []; redo = [];
+    }
+    return { undo: undo, redo: redo, nextDir: snapNextDir(s, undo, redo) };
   }
-  /* v376: a failed quarantine/future write (quota) keeps the bytes here. */
+  function trimStack(st) {
+    while ((st.undo.length > 3 || JSON.stringify(st).length > SNAPSHOT_MAX_CHARS) && st.undo.length > 1) st.undo.pop();
+    while ((st.redo.length > 3 || JSON.stringify(st).length > SNAPSHOT_MAX_CHARS) && st.redo.length > 1) st.redo.pop();
+    /* both shallow yet over: drop oldest of the deeper stack */
+    while (JSON.stringify(st).length > SNAPSHOT_MAX_CHARS && (st.undo.length > 1 || st.redo.length > 1)) {
+      if (st.undo.length >= st.redo.length && st.undo.length > 1) st.undo.pop();
+      else if (st.redo.length > 1) st.redo.pop();
+      else st.undo.pop();
+    }
+    return st;
+  }
+  function writeSnapshotStack(st) {
+    return write(SNAPSHOT, JSON.stringify(trimStack({ v: 1, undo: st.undo || [], redo: st.redo || [], nextDir: nextDirOf(st) })));
+  }
+  /* next offer after a move in `lastMoved` */
+  function nextDirOf(st) {
+    if (st.lastMoved === "redo") return st.redo.length ? "redo" : "undo";
+    if (st.lastMoved === "undo") return st.undo.length ? "undo" : "redo";
+    return st.undo.length ? "undo" : "redo";
+  }
+  function snapshot(p, label) {
+    var st = readSnapshotStack();
+    st.undo.unshift({ at: Date.now(), label: label || "pre-destructive", payload: p });
+    st.redo = [];
+    st.lastMoved = "undo";
+    return writeSnapshotStack(st);
+  }
+  function readSnapshot() {
+    var u = readSnapshotStack().undo;
+    return u.length ? u[0] : null;
+  }
+  /* v376: a failed quarantine/future write keeps the bytes in memory. */
   var quarantineMem = null, futureMem = null;
   /** The raw bytes quarantined by the last failed load, or null. */
   function quarantineRaw() { return read(QUARANTINE) || quarantineMem; }
@@ -683,9 +736,7 @@
   /** Serialize a payload for export. */
   function exportPayload(p) { return JSON.stringify(p); }
 
-  /* Defence in depth (B3-17): a multi-MB "backup" must never reach JSON.parse.
-     The shell rejects oversized files before reading; these guards catch any
-     caller that skips that step. */
+  /* B3-17: oversize never reaches JSON.parse. */
   var MAX_IMPORT_CHARS = 5000000;
   function checkImportSize(raw) {
     if (typeof raw !== "string" || raw.length > MAX_IMPORT_CHARS) {
@@ -693,9 +744,7 @@
     }
   }
 
-  /** Parse a backup raw string and save it; throws when it is not valid.
-      B5-06: bytes that fail to migrate are salvaged exactly as load() does
-      at boot. Returns the payload, plus a `salvaged` marker when it did.  */
+  /* B5-06: parse+save a backup; bad bytes salvage like load(). */
   function importRaw(raw) {
     checkImportSize(raw);
     var m = migrate(raw);
@@ -717,7 +766,7 @@
     return m;
   }
 
-  /* ── per-lift history: append or replace today's entry in place ─────────── */
+  /* ── per-lift history: append / replace today's entry ── */
   function pushHistory(p, d, i, entry) {
     if (!p.liftHistory) p.liftHistory = {};
     var k = d + ":" + i, arr = p.liftHistory[k] || (p.liftHistory[k] = []);
@@ -725,14 +774,12 @@
     while (arr.length > HISTORY_MAX) arr.shift();
     return arr;
   }
-  /* arr's newest entry: dated the live session AND banked by it (unsigned =
-     pre-v365 legacy, still ownable; another same-day session's sid is not). */
+  /* newest dated the live session and banked by it; other sid not ownable. */
   function ownToday(arr, p) {
     var e = arr && arr.length ? arr[arr.length - 1] : null;
     return !!(e && e.date === sessionDate(p) && (e.sid == null || e.sid === (p && p.active && p.active.id)));
   }
-  /** Upsert today's entry for one lift (extra sets / edits replace it; another
-      session's sid stamp appends instead — v365). */
+  /** Upsert today's entry (edits replace; another sid appends — v365). */
   function upsertHistory(p, d, i, entry) {
     if (!p.liftHistory) p.liftHistory = {};
     var k = d + ":" + i, arr = p.liftHistory[k] || (p.liftHistory[k] = []);
@@ -742,14 +789,7 @@
     while (arr.length > HISTORY_MAX) arr.shift();
     return arr;
   }
-  /* v386: the ONE banked-entry builder — finish (app.js) and the roll path
-     both call it, so a rolled session banks byte-identically (a second
-     builder would drift stamps and silently mis-value tonnage/PRs). Deps are
-     injected per call (store.js loads before stats.js — the restctl seam):
-     progressMetric + topSet from the app, deloadSets from program.js.
-     Deload is judged at the SESSION's date, never the wall clock (a roll
-     banks yesterday). A lift with fewer sets than its effective target is
-     stamped partial (progression excludes it; volume keeps it). */
+  /* v386: ONE banked-entry builder (finish + roll). Below-target partial. */
   function bankEntry(p, e, s, deps) {
     if (!p || !e || !s || !Array.isArray(s.sets) || !s.sets.length) return null;
     if (!deps || !deps.progressMetric || !deps.topSet || !deps.deloadSets) return null;
@@ -787,8 +827,7 @@
     if (typeof target === "number" && s.sets.length < target) entry.partial = true;
     return entry;
   }
-  /* Bank every lift of a closing session (finish + roll share this);
-     skips old:/exId mismatches; same-sid upserts stay idempotent. */
+  /* Bank every lift of a closing session (finish + roll share this). */
   function bankSessionLifts(p, DAYS, deps) {
     var n = 0;
     if (!p || !DAYS || !p.state) return 0;
@@ -805,35 +844,32 @@
     }
     return n;
   }
-  /** True when the lift's newest history entry is today's and ownable. */
+  /** True when the newest entry is today's and ownable. */
   function hasTodayEntry(p, d, i) {
     return ownToday(p.liftHistory && p.liftHistory[d + ":" + i], p);
   }
-  /** Drop the lift's history entry when it is today's and ownable. */
+  /** Drop today's ownable entry. */
   function removeTodayEntry(p, d, i) {
     var arr = p.liftHistory && p.liftHistory[d + ":" + i];
     if (ownToday(arr, p)) arr.pop();
   }
-  /** Newest history entry for a lift, or null. */
+  /** Newest entry, or null. */
   function lastEntry(p, d, i) {
     var arr = p.liftHistory && p.liftHistory[d + ":" + i];
     return arr && arr.length ? arr[arr.length - 1] : null;
   }
-  /** Copy of the lift's history, or its last `n` entries. */
+  /** History copy, or its last `n` entries. */
   function series(p, d, i, n) {
     var arr = (p.liftHistory && p.liftHistory[d + ":" + i]) || [];
     return n ? arr.slice(Math.max(0, arr.length - n)) : arr.slice();
   }
-  /** Remove the newest history entry for a lift; no-op when empty. */
+  /** Pop the newest entry; no-op when empty. */
   function popHistory(p, d, i) {
     var arr = p.liftHistory && p.liftHistory[d + ":" + i];
     if (arr && arr.length) arr.pop();
   }
 
-  /* ── session lifecycle ────────────────────────────────────────────────────
-     `active` is the workout in progress; `sessionLog` keeps finished ones
-     (duration + snapshot) for the summary. History stays the per-lift
-     index, so old payloads keep working. */
+  /* ── session lifecycle: active = live; sessionLog keeps finished. ── */
   function activeHasData(p) {
     var st = (p && p.state) || {}, k, rec;
     for (k in st) if (Object.prototype.hasOwnProperty.call(st, k)) {
@@ -842,7 +878,7 @@
     }
     return false;
   }
-  /** Stamp the session's start/pause clock if it has not started yet. */
+  /** Stamp the session clock if unset. */
   function startSessionClock(p, now) {
     if (!p.active) p.active = emptySession(p.cur || todayDay());
     var ts = now || Date.now();
@@ -852,7 +888,7 @@
     p.active.endedAt = null;
     return p.active;
   }
-  /** Freeze the clock without ending the session (pause). */
+  /** Freeze the clock (pause). */
   function pauseSessionClock(p, now) {
     var a = p && p.active;
     if (!a || !a.runningSince) return a;
@@ -861,9 +897,7 @@
     a.runningSince = null;
     return a;
   }
-  /** Whole seconds the active session has accrued, running time included.
-      Clamped to ACC_SEC_MAX so an interrupted, never-closed session cannot
-      report a day-long workout (B5-09). */
+  /** Accrued seconds clamped to ACC_SEC_MAX (B5-09). */
   function sessionElapsedSec(p, now) {
     var a = p && p.active;
     if (!a) return 0;
@@ -871,7 +905,7 @@
     if (a.runningSince) total += Math.max(0, (now || Date.now()) - a.runningSince) / 1000;
     return clampCount(Math.round(total), ACC_SEC_MAX);
   }
-  /** Close the current session and append its snapshot to the log. */
+  /** Close the session and log its snapshot. */
   function finalizeSession(p, now) {
     if (!p.active) return null;
     var a = p.active, ts = now || Date.now(), k;
@@ -903,7 +937,7 @@
     a.endedAt = ts; a.status = "complete";
     return entry;
   }
-  /** Clear set progress for a fresh workout while keeping working loads. */
+  /** Fresh workout: clears set progress, keeps working loads. */
   function startSession(p, day, now) {
     var d = validDay(day) ? day : todayDay(), k, rec;
     for (k in (p.state || {})) if (Object.prototype.hasOwnProperty.call(p.state, k)) {
@@ -915,9 +949,7 @@
     p.cur = d; p.idx = 0;
     return p.active;
   }
-  /** On a new calendar day, close the old session and start today's.
-      `bank` {DAYS, deps} (v386) banks the stale session's sets into
-      liftHistory first; without it the roll behaves exactly as before. */
+  /** New day: bank+close stale session, start today's (v386 optional bank). */
   function rollSession(p, day, now, bank) {
     var ts = now || Date.now(), today = dateKey(new Date(ts));
     if (!p.active) { p.active = emptySession(day || p.cur || todayDay(), today); return p; }
@@ -925,16 +957,13 @@
       if (bank && bank.DAYS && bank.deps && (p.active.status !== "complete" || activeHasData(p))) bankSessionLifts(p, bank.DAYS, bank.deps);
       if (p.active.status !== "complete" || activeHasData(p)) finalizeSession(p, ts);
       startSession(p, validDay(day) ? day : todayDay(), ts);
-      /* B6-09: a deload is a 7-day mode — once it has run its course the
-         rolled session clears the flag (day 6 still counts as active).      */
+      /* B6-09: the rolled session clears an expired deload flag. */
       if (p.deloadSince && !deloadActive(p, today)) p.deloadSince = null;
     }
     return p;
   }
 
-  /* B6-09: true while `deloadSince` is set and fewer than 7 whole days have
-     passed (day 6 active, day 7 not). Pure: reads only the payload and `now`
-     (a "YYYY-MM-DD" string or a timestamp; defaults to today).              */
+  /* B6-09: true while deloadSince is set and <7 whole days passed (day 6 active). Pure. */
   function deloadActive(p, now) {
     var since = p && validDate(p.deloadSince) ? parseDay(p.deloadSince) : null;
     if (!since) return false;
@@ -951,7 +980,7 @@
     var y = +m[1], mo = +m[2], d = +m[3], dt = new Date(y, mo - 1, d);
     return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? dt : null;
   }
-  /** True when history or state carries any recorded progress. */
+  /** True when history/state carries any progress. */
   function hasData(p) {
     var lh = (p && p.liftHistory) || {}, st = (p && p.state) || {}, k;
     for (k in lh) if (Object.prototype.hasOwnProperty.call(lh, k) && lh[k] && lh[k].length) return true;
@@ -960,7 +989,7 @@
   }
   /** Record that a full export happened today. */
   function markBackup(p) { p.lastBackup = dateKey(); return p.lastBackup; }
-  /** Whole days since the last export, or null when never backed up. */
+  /** Whole days since last export, or null if never. */
   function backupAgeDays(p, now) {
     var last = parseDay(p && p.lastBackup);
     if (!last) return null;
@@ -968,7 +997,7 @@
     if (!today) today = parseDay(dateKey(new Date()));
     return Math.max(0, Math.round((today.getTime() - last.getTime()) / 86400000));
   }
-  /** True when there is data and it is overdue for a backup (default 7 days). */
+  /** True when data is overdue for a backup (default 7 days). */
   function backupDue(p, days) {
     days = typeof days === "number" ? days : 7;
     if (!hasData(p)) return false;
@@ -977,8 +1006,7 @@
   }
 
   /* ── merge-on-import: union history by date, keep the fuller state record ── */
-  /** Merge a backup into the current payload (never discards current data).
-     Optional `stats` object ({added, collisions}) receives merge counts (B3-19). */
+  /** Merge a backup in (counts to optional stats, B3-19). */
   function mergePayload(base, incoming, stats) {
     var inc = isObj(stats) ? stats : null;
     var out = JSON.parse(JSON.stringify(base || emptyPayload()));
@@ -999,8 +1027,8 @@
     }
 
     var incHist = isObj(incoming && incoming.liftHistory) ? incoming.liftHistory : {}, k2;
-    /* count whole workout dates, not per-lift rows: a date already logged
-       locally is a collision even under a lift key that was empty before. */
+    /* count whole dates, not per-lift rows: a logged date collides even
+       under a previously-empty lift key. */
     var localDates = Object.create(null), inDates = Object.create(null), kd;
     for (kd in out.liftHistory) if (own(out.liftHistory, kd) && Array.isArray(out.liftHistory[kd])) {
       out.liftHistory[kd].forEach(function (e) { if (e && e.date) localDates[e.date] = 1; });
@@ -1048,8 +1076,7 @@
       .sort(function (x, y) { return String(x.date || "").localeCompare(String(y.date || "")); });
     if (out.sessionLog.length > SESSION_MAX) out.sessionLog = out.sessionLog.slice(-SESSION_MAX);
 
-    /* B6-03: a set local bodyweight wins; adopt the incoming one only while the
-       local flag says unset (legacy incoming: derive from ≠ 165). */
+    /* B6-03: a set local bodyweight wins; adopt incoming only while unset. */
     var ib = incoming && incoming.bodyweight;
     if (out.bodyweightSet !== true && typeof ib === "number" && isFinite(ib) && ib > 0 && ib <= BODYWEIGHT_MAX) {
       out.bodyweight = ib;
@@ -1066,34 +1093,36 @@
     return normalize(out);
   }
 
-  /** Merge a backup into the current payload (never discards current data).
-      B5-06: unparseable bytes salvage like importRaw; the result carries a
-      `salvaged` marker.                                                  */
-  function importMerge(base, raw, stats) {
+  /* v401: merge parse phase; shell validates before abandoning edits. */
+  function prepareMerge(raw) {
     checkImportSize(raw);
     var m = migrate(raw);
     if (m && m.__future) throw new Error("Backup is from a newer version of the app");
     if (!m) {
       var s = salvage(raw);
       if (s.recovered > 0) {
-        var salvaged = emptyPayload();
-        salvaged.liftHistory = s.liftHistory;
-        salvaged.sessionLog = s.sessionLog;
-        salvaged = normalize(salvaged);
-        var mergedSalv = mergePayload(base, salvaged, stats);
-        save(mergedSalv);
-        Object.defineProperty(mergedSalv, "salvaged", { value: { recovered: s.recovered, dropped: s.dropped }, configurable: true });
-        return mergedSalv;
+        m = emptyPayload();
+        m.liftHistory = s.liftHistory;
+        m.sessionLog = s.sessionLog;
+        m = normalize(m);
+        Object.defineProperty(m, "salvaged", { value: { recovered: s.recovered, dropped: s.dropped }, configurable: true });
+        return m;
       }
       throw new Error("Not a valid Gym backup");
     }
+    return m;
+  }
+
+  /** Merge a backup; bad bytes salvage; carries `salvaged` marker. */
+  function importMerge(base, raw, stats) {
+    var m = prepareMerge(raw);
     var merged = mergePayload(base, m, stats);
     save(merged);
+    if (m.salvaged) Object.defineProperty(merged, "salvaged", { value: m.salvaged, configurable: true });
     return merged;
   }
 
-  /* ── stable identity: re-home day:index records after a program reorder ──
-     (records follow their stamped exId; BACKLOG N20).                         */
+  /* ── re-home records/history by stamped exId (N20). ── */
   function reconcile(p, DAYS) {
     if (!p || !DAYS) return p;
     var idKey = Object.create(null), d, i, list, e, k, hk, arr, j, target, en;
@@ -1107,10 +1136,7 @@
     var newState = {};
     for (k in p.state) if (Object.prototype.hasOwnProperty.call(p.state, k)) {
       var rec = p.state[k];
-      /* N20: a record whose stamped exId is no longer a programme lift (some
-         retire, e.g. the Bayesian curl) follows its id to a retired key,
-         not stranding where whatever lift now sits could read it. A lift
-         without an exId stays put. */
+      /* N20: retired exId follows its id; no exId stays put. */
       target = rec && rec.exId ? (idKey[rec.exId] || "old:" + rec.exId) : k;
       if (newState[target]) {
         var a = newState[target], b = rec;
@@ -1122,10 +1148,7 @@
     var newHist = {};
     for (hk in p.liftHistory) if (Object.prototype.hasOwnProperty.call(p.liftHistory, hk)) {
       arr = p.liftHistory[hk] || [];
-      /* per-entry routing: each entry follows its own stamped exId — still in
-         the program lands on that lift's slot, retired lands on "old:" + id
-         so its banked history survives and never feeds the lift that
-         replaced it. No exId → stays put. */
+      /* per-entry routing by exId; retired → "old:"+id; none stays. */
       for (j = 0; j < arr.length; j++) {
         en = arr[j];
         target = en && en.exId ? (idKey[en.exId] || "old:" + en.exId) : hk;
@@ -1147,6 +1170,23 @@
       newHist[k] = merged;
     }
     p.liftHistory = newHist;
+    /* v413: Dec 9–12 unstamped partials read complete; backfill below-target
+       (s stable in window). Deload/old:/stamped keep. */
+    for (d in DAYS) if (Object.prototype.hasOwnProperty.call(DAYS, d)) {
+      list = DAYS[d].ex;
+      for (i = 0; i < list.length; i++) {
+        e = list[i];
+        arr = newHist[d + ":" + i];
+        if (!e || typeof e.s !== "number" || !arr) continue;
+        for (j = 0; j < arr.length; j++) {
+          en = arr[j];
+          if (!en || en.exId !== e.id || en.deload === true || own(en, "partial")) continue;
+          if (!validDate(en.date) || en.date < "2026-12-09" || en.date > "2026-12-12") continue;
+          var n = Array.isArray(en.sets) && en.sets.length ? en.sets.length : Math.max(0, Math.round(en.setsDone || 0)); // entrySets rule (stats.js)
+          if (n < e.s) en.partial = true;
+        }
+      }
+    }
     return p;
   }
 
@@ -1159,9 +1199,7 @@
     return p;
   }
 
-  /* true when the trailing entry mirrors the lift's current sets (this
-     session banked them). A signed foreign entry is never banked here (v366);
-     unsigned legacy keeps the sets heuristic. */
+  /* true when the trailing entry mirrors current sets (v366 signed rules) */
   function bankedSnapshot(arr, rec, p) {
     if (!arr || !arr.length || !rec) return false;
     var e = arr[arr.length - 1];
@@ -1176,8 +1214,7 @@
     return true;
   }
 
-  /* clear one lift's finished sets, keeping the working load / reps / RIR.
-     Its trailing history snapshot is dropped so a redo replaces it.        */
+  /* clear one lift, keeping working load/reps/RIR */
   function resetLift(p, d, i) {
     var k = d + ":" + i, rec = p.state && p.state[k];
     var arr = p.liftHistory && p.liftHistory[k], banked = rec && bankedSnapshot(arr, rec, p);
@@ -1209,9 +1246,8 @@
     return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
   }
 
-  /* the date the live workout belongs to: a session that crosses midnight
-     keeps banking into the day it started, so its lifts never split across
-     two dates (the week strip, CSV, PR dates and undo all key off this).    */
+  /* the live workout's date: a session crossing midnight keeps banking
+     into its start day, so lifts never split across two dates. */
   function sessionDate(p) {
     return p && isObj(p.active) && validDate(p.active.date) ? p.active.date : dateKey();
   }
@@ -1221,7 +1257,7 @@
     HISTORY_MAX: HISTORY_MAX, SESSION_MAX: SESSION_MAX,
     SETS_MAX: SETS_MAX, DONE_MAX: DONE_MAX, ACC_SEC_MAX: ACC_SEC_MAX,
     emptyPayload: emptyPayload, emptySession: emptySession, migrate: migrate, load: load, save: save,
-    lastLoadError: lastLoadError, quarantineRaw: quarantineRaw, futureRaw: futureRaw, salvage: salvage, snapshot: snapshot, readSnapshot: readSnapshot,
+    lastLoadError: lastLoadError, quarantineRaw: quarantineRaw, futureRaw: futureRaw, salvage: salvage, snapshot: snapshot, readSnapshot: readSnapshot, readSnapshotStack: readSnapshotStack, writeSnapshotStack: writeSnapshotStack, nextDirOf: nextDirOf,
     exportPayload: exportPayload, importRaw: importRaw,
     pushHistory: pushHistory, upsertHistory: upsertHistory, bankEntry: bankEntry, bankSessionLifts: bankSessionLifts, hasTodayEntry: hasTodayEntry,
     removeTodayEntry: removeTodayEntry, lastEntry: lastEntry, series: series, popHistory: popHistory,
@@ -1230,7 +1266,7 @@
     finalizeSession: finalizeSession, startSession: startSession, rollSession: rollSession, reopenSession: reopenSession,
     resetLift: resetLift, resetDay: resetDay, bankedSnapshot: bankedSnapshot,
     markBackup: markBackup, backupAgeDays: backupAgeDays, backupDue: backupDue, hasData: hasData,
-    mergePayload: mergePayload, importMerge: importMerge, reconcile: reconcile,
+    mergePayload: mergePayload, importMerge: importMerge, prepareMerge: prepareMerge, reconcile: reconcile,
     deloadActive: deloadActive,
     todayDay: todayDay, actualDay: actualDay, validDay: validDay, validDate: validDate,
     dateKey: dateKey, sessionDate: sessionDate, savedAtOf: savedAtOf, storedSavedAt: storedSavedAt

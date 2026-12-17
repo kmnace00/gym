@@ -416,8 +416,10 @@ same weekly sets per muscle, spread over four shorter days.
   and maps cleanly onto Khang's calendar: Fri/Sat/Sun as today, plus
   Monday — with the app's off-day logging covering a Wed/Thu swap.
 - **The honest trade (no magic gains):** per-session estimates drop
-  from 105/98/100 min (3-day, honest clock) to 80/80/90/77 min (4-day),
-  while the week total rises ~303 → ~327 min because each extra day
+  from 105/98/100 min (3-day, honest clock) to 90/80/81/77 min (4-day,
+  Fri–Mon; Dec 13 correction — the Dec 6 crossover move re-pinned these
+  from the v346 figures in the test, not in this prose),
+  while the week total rises ~303 → ~328 min because each extra day
   carries its own stretch block, ramps and Zone 2 finisher. The gain
   is shorter, fresher sessions — not more growth per set.
 - **Layout (all lifts reused by id; loads/reps/rests unchanged):**

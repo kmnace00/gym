@@ -96,14 +96,22 @@ test("the rest-prep card shows an assisted lift's load as negative help, no unit
   await expect(page.locator("#timerBar")).toHaveClass(/active/);
 
   await expect(page.locator("#restPrepName")).toHaveText("Next — Assisted pull-up, Set 1 of 3");
-  await expect(page.locator("#restPrepLoad")).toHaveText("-45");
-  await expect(page.locator("#restPrepLoad")).not.toHaveText("-45 lb");
+  /* ND-2 (v408): the sr-only " lb help" rides after the visible "-45" —
+     textContent reads "-45 lb help"; the visible span still reads "-45" */
+  await expect(page.locator("#restPrepLoad")).toHaveText("-45 lb help");
+  const visible = await page.evaluate(() => {
+    const el = document.getElementById("restPrepLoad");
+    const sr = el.querySelector(".sr-only");
+    return el.childNodes ? Array.from(el.childNodes).filter((n) => n !== sr).map((n) => n.textContent).join("") : "";
+  });
+  expect(visible, "visible glyphs unchanged: bare -45").toBe("-45");
+  await expect(page.locator("#restPrepLoad .sr-only")).toHaveText(" lb help");
 });
 
 test("the retired cable fly is an incline DB fly now", async ({ page }) => {
   await seedSunday(page);
   const fly = page.locator(".liftrow").nth(3);
-  await expect(fly.locator(".liftname")).toHaveText("Incline DB fly ↔ DB lateral raise");
+  await expect(fly.locator(".liftname")).toHaveText("Incline DB fly");
   await expect(fly.locator(".liftmeta"), "no cable stack on Sunday").not.toContainText("Cable fly");
 
   await fly.click();

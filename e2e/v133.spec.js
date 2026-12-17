@@ -9,8 +9,10 @@ const url = "file://" + path.resolve(__dirname, "..", "index.html");
 
 async function openDay(page, dayKey) {
   await page.evaluate((dayKey) => {
+    /* v411: bodyweight is the corroborating signal that makes this seed
+       a backup at all — the day-list assertions below are unchanged. */
     localStorage.setItem("gym-tool-v2", JSON.stringify({
-      v: 4, cur: dayKey, idx: 0, state: {}, liftHistory: {}, sessionLog: []
+      v: 4, cur: dayKey, idx: 0, bodyweight: 165, state: {}, liftHistory: {}, sessionLog: []
     }));
   }, dayKey);
   await page.reload();
