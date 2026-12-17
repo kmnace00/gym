@@ -148,7 +148,7 @@ test("Sunday: the cable fly is retired for an incline DB fly", () => {
   const ids = P.DAYS.sun.ex.map((e) => e.id);
   assert.ok(!ids.includes("sun-cable-fly"), "the cable stack is gone from Sunday");
   const fly = P.DAYS.sun.ex.find((e) => e.id === "sun-incline-db-fly");
-  assert.equal(fly.n, "Incline DB fly ↔ DB lateral raise"); // Dec 6: the row carries Sunday's laterals (below)
+  assert.equal(fly.n, "Incline DB fly"); // Dec 13: plain fly — DB lateral superset dropped (below)
   assert.equal(fly.alts[0], "Flat DB fly");
   assert.equal(fly.load, null); // dumbbell load is per hand and starts light/guessed
 });
@@ -197,16 +197,20 @@ test("Friday: machine lateral raise is the primary lateral (Dec 11)", () => {
   assert.ok(!P.DAYS4.fri.ex.some((e) => e.id === "fri-cable-lat"), "no cable id in the 4-day either");
 });
 
-test("Sunday: the fly row carries the direct lateral work as its superset", () => {
+/* Dec 13 (Khang): the fly ↔ DB lateral superset is dropped — he doesn't like
+   the DB lateral raise. The row is a plain fly again (id, load and guess
+   anchor unchanged); Friday's machine lateral raise is now the only direct
+   lateral work in either mode. */
+test("Sunday: the fly is a plain fly — the DB lateral superset is dropped", () => {
   const fly = P.DAYS.sun.ex.find((e) => e.id === "sun-incline-db-fly");
   assert.equal(fly.id, "sun-incline-db-fly", "no retire — the fly's number never changed meaning");
-  assert.ok(/↔/.test(fly.n) && /lateral/i.test(fly.n), "the row names the pair: " + fly.n);
-  assert.ok(/superset/i.test(fly.cue) && /lateral/i.test(fly.cue), "the cue carries the pairing");
-  assert.equal(fly.s, 3); assert.equal(fly.rest, 90); // one rest after the pair, fly's own clock
-  // direct side-delt work is back to two sessions a week, both modes
+  assert.equal(fly.n, "Incline DB fly");
+  assert.ok(!/lateral/i.test(fly.n + " " + fly.cue), "no lateral work rides this row");
+  assert.equal(fly.s, 3); assert.equal(fly.rest, 90); // fly's own clock, as before
+  // direct side-delt work is Friday's machine raise only, both modes
   for (const DAYS of [P.DAYS, P.DAYS4]) {
     const days = Object.keys(DAYS).filter((d) => DAYS[d].ex.some((e) => /lateral raise/i.test(e.n)));
-    assert.deepEqual(days, ["fri", "sun"], "direct laterals live on Friday AND Sunday");
+    assert.deepEqual(days, ["fri"], "direct laterals live on Friday only");
   }
 });
 

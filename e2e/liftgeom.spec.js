@@ -130,7 +130,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 390, height: 667 }]) {
     test("the prescription meta line never clips (longest text in the program)", async ({ page }) => {
       await page.goto(url);
       await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
-        v: 4, cur: "sun", idx: 7, state: {}, liftHistory: {}
+        v: 4, cur: "sun", idx: 7, state: {}, liftHistory: {}, bodyweight: 165
       })));
       await page.reload();
       await page.locator(".liftrow").nth(7).click();
