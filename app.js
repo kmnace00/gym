@@ -1665,15 +1665,12 @@
 
   /* -- finish workout + one-screen summary -- */
   function nextTrainingGap() {
+    /* next after the session just finished (cur, rehomed by finishWorkout),
+       not after today: an off-day finish of Friday's session used to name
+       Friday itself as "next". Gap counts from today to that day. */
     var order = DAY_KEYS, orderDow = { fri: 5, sat: 6, sun: 0, mon: 1 };
-    var now = new Date(), dow = now.getDay(), t = Gym.actualDay(splitMode());
-    var day;
-    if (!t) day = Gym.todayDay(splitMode());
-    else {
-      var i = order.indexOf(t);
-      day = order[(i + 1) % order.length];
-    }
-    var gap = (orderDow[day] - dow + 7) % 7;
+    var day = order[(order.indexOf(cur) + 1) % order.length];
+    var gap = (orderDow[day] - new Date().getDay() + 7) % 7;
     return { day: day, gap: gap };
   }
   var sumFocus = null;
@@ -2112,10 +2109,10 @@
     reader.onload = function () {
       try {
         var imported = Gym.importRaw(String(reader.result));
+        resetEdit(); planMsg = ""; timerIdle("", ""); // old DAYS first
+        var snapOk = Gym.snapshot(payload, "pre-restore");
         applySplit(imported); // a backup carries its own split — reconcile against it
         var restored = Gym.reconcile(imported, DAYS);
-        resetEdit(); planMsg = ""; timerIdle("", "");
-        var snapOk = Gym.snapshot(payload, "pre-restore");
         adoptStoredStamp(); /* v389: user-intended replace wins over storage */
         payload = restored;
         Gym.rollSession(payload, Gym.todayDay(splitMode()), null, rollBank());

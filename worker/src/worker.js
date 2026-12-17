@@ -105,6 +105,7 @@ export class Scheduler {
     if (typeof id !== "string" || !UUID_RE.test(id)) throw bad(400, "id");
     const lastSeq = await this.state.storage.get("seq:" + id);
     if (L.seqStale(lastSeq, body.seq)) return Response.json({ ok: true, stale: true });
+    if (!(await this.state.storage.get("sub:" + id))) throw bad(404, "unknown-id");
     await this.delRows(id);
     await this.armEarliest();
     await this.state.storage.put("seq:" + id, body.seq);
@@ -121,7 +122,9 @@ export class Scheduler {
      rows left the alarm is dropped — waking for an empty pass is waste.  */
   async armEarliest() {
     const rows = await this.state.storage.list({ prefix: "row:" });
-    const next = L.pickAlarm([...rows.values()], Date.now()).nextAt;
+    const now = Date.now();
+    const picked = L.pickAlarm([...rows.values()], now);
+    const next = picked.due.length ? now : picked.nextAt;
     const cur = await this.state.storage.getAlarm();
     if (next === null) { if (cur !== null) await this.state.storage.deleteAlarm(); return; }
     if (cur === null || next < cur) await this.state.storage.setAlarm(next);

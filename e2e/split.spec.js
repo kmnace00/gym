@@ -271,5 +271,26 @@ for (const size of sizes) {
       await noOverflow(page);
       expect(errors).toEqual([]);
     });
+
+    test("restoring a 3-day backup while viewing Monday succeeds with an undo snapshot (round 12)", async ({ page }) => {
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(String(e)));
+      await page.goto(url);
+      await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
+        v: 5, cur: "mon", idx: 0, bodyweight: 165, state: {}, liftHistory: {}, split: "4"
+      })));
+      await page.reload();
+      await expect(page.locator(".daytab")).toHaveCount(4);
+      await page.locator("#menuBtn").click();
+      const backup = JSON.stringify({ v: 5, cur: "fri", idx: 0, bodyweight: 165, state: {}, sessionLog: [],
+        liftHistory: { "fri:0": [{ date: "2026-11-01", load: 60, reps: 6, rir: 2, hitTop: false, setsDone: 3, exId: "fri-smith-squat" }] } });
+      await page.setInputFiles("#replaceFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
+      await expect(page.locator("#modalMsg")).toContainText("Backup restored");
+      await expect(page.locator(".daytab")).toHaveCount(3);
+      const snap = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")));
+      expect(snap.undo[0].label).toBe("pre-restore");
+      expect(snap.undo[0].payload.split).toBe("4");
+      expect(errors).toEqual([]);
+    });
   });
 }

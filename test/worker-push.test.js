@@ -430,3 +430,16 @@ test("Scheduler: subscribe caps abuse — hostile endpoints and oversize bodies 
   const oversized = await post(s, "/schedule", { id: crypto.randomUUID(), seq: 1, goAt: Date.now() + 90000, lift: "x".repeat(5000) });
   assert.ok(oversized.status >= 400, "oversize body must not pass through");
 });
+test("Scheduler: unknown cancel writes nothing; due rows keep an alarm (round 12)", async () => {
+  const store = shimStorage();
+  const s = sched(store);
+  const ghost = crypto.randomUUID();
+  assert.equal((await post(s, "/cancel", { id: ghost, seq: 1 })).status, 404);
+  assert.equal(store.map.has("seq:" + ghost), false);
+  const sub = await realSubscription();
+  const { json } = await post(s, "/subscribe", sub);
+  store.map.set("row:" + json.id + ":go", { id: json.id, kind: "go", at: Date.now() - 100, lift: "Squat", attempts: 0 });
+  store.map.set("row:" + json.id + ":prep", { id: json.id, kind: "prep", at: Date.now() + 3600000, lift: "Squat", attempts: 0 });
+  await s.armEarliest();
+  assert.ok((await store.getAlarm()) <= Date.now(), "a due row wakes now, not at the future row");
+});

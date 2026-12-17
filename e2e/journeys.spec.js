@@ -112,6 +112,53 @@ test("the summary reports the day's tonnage and PRs", async ({ page }) => {
   await expect(page.locator("#sumNext")).toContainText("Next");
 });
 
+/* round 13: the summary's next-session label follows the session just
+   finished, not today's calendar day (an off-day finish of Friday's session
+   named Friday itself as "next"). */
+async function seedFullDay(page, dayKey) {
+  const { date } = await page.evaluate(() => ({ date: Gym.dateKey() }));
+  await page.evaluate(({ dayKey, date }) => {
+    const state = {};
+    Gym.DAYS[dayKey].ex.forEach((e, i) => {
+      state[dayKey + ":" + i] = { done: e.s, load: e.load || 0, reps: e.r, rir: e.rir, sets: Array.from({ length: e.s }, () => ({ load: 100, reps: 6, rir: 2 })) };
+    });
+    localStorage.setItem("gym-tool-v2", JSON.stringify({
+      v: 5, cur: dayKey, idx: 0, bodyweight: 165, bodyweightSet: true, state, sessionLog: [], liftHistory: {},
+      active: { id: "ses_next", date: date, day: dayKey, startedAt: Date.now() - 1800000, endedAt: null, accSec: 1800, runningSince: null, status: "active" }
+    }));
+  }, { dayKey, date });
+  await page.reload();
+}
+
+test("summary next label: off-day finish of Friday's session names Saturday", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-15T10:00:00") }); // Tuesday — an off day
+  await page.goto(url);
+  await seedFullDay(page, "fri");
+  await page.locator("#finishBtn").click();
+  await expect(page.locator("#summary")).toBeVisible();
+  await expect(page.locator("#sumNext")).toContainText("Next Sat in 4d");
+});
+
+test("summary next label: Sunday finish of Saturday's session names today", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-11-08T10:00:00") }); // Sunday
+  await page.goto(url);
+  await seedFullDay(page, "sat");
+  await page.locator("#finishBtn").click();
+  await expect(page.locator("#summary")).toBeVisible();
+  const txt = await page.locator("#sumNext").textContent();
+  expect(txt.startsWith("Next Sun")).toBe(true);
+  expect(txt).not.toContain(" in ");
+});
+
+test("summary next label: Friday finish of Friday's session names Saturday in 1d", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
+  await page.goto(url);
+  await seedFullDay(page, "fri");
+  await page.locator("#finishBtn").click();
+  await expect(page.locator("#summary")).toBeVisible();
+  await expect(page.locator("#sumNext")).toContainText("Next Sat in 1d");
+});
+
 test("a time-boxed session can finish partial, and the summary says so", async ({ page }) => {
   await page.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
   await page.setViewportSize({ width: 390, height: 667 });

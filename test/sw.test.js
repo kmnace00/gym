@@ -379,3 +379,19 @@ test("activate deletes stale caches, keeps the current one, then claims clients"
   assert.deepEqual(deleted, ["gym-v208", "gym-v209"], "only older versions are evicted");
   assert.equal(claimed, true, "the new worker takes control of the page");
 });
+
+test("asset navigation never overwrites the offline shell (round 12)", async () => {
+  const puts = [];
+  const h = fetchHandler({ put: (k) => { puts.push(k); return Promise.resolve(); },
+    fetch: () => Promise.resolve({ ok: true, clone: () => ({}) }) });
+  async function nav(url) {
+    let p, w;
+    h({ request: { method: "GET", mode: "navigate", url: url },
+      respondWith: (x) => { p = x; }, waitUntil: (x) => { w = x; } });
+    await p; if (w) await w;
+  }
+  await nav(ORIGIN + "/gym/version.js");
+  assert.deepEqual(puts, []);
+  await nav(ORIGIN + "/gym/");
+  assert.deepEqual(puts, ["./index.html"]);
+});
