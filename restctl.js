@@ -125,10 +125,10 @@
       ctx.goAtMs = nowMs;
       ctx.finishUntil = 0;
       ctx.frozen = false;
-      /* current finishRest order: vibrate, beep, notification. The cancel
-         kills the Worker's scheduled push: it fires 4 s after this moment,
-         so a live page's cancel always wins — a suspended page can't emit
-         it, and gets the banner instead (P2, worker/README.md).         */
+      /* finishRest order: vibrate, beep, notification. The cancel kills
+         the Worker's push: a visible page's GO fires 4 s after this so
+         the cancel always wins; a hidden page's GO fires at rest end and
+         a suspended page gets the banner (P2, worker/README.md).       */
       return out([{ type: "vibrate", ms: 200 }, { type: "beep" }, { type: "notify" }, { type: "pushCancel" }]);
     }
 
