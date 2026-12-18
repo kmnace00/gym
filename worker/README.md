@@ -66,11 +66,13 @@ runs — everything except the actual delivery to a push service.
 - **Ordering**: every request carries a monotonic `seq`; the DO drops
   anything at or below the last applied seq, so two requests racing (cancel
   vs reschedule) can never land out of order.
-- **Timing**: the GO push fires 4 s *after* the in-app GO time. A live page
-  cancels its own push at GO (its tick beats the alarm by ~3.5 s); a
-  suspended page can't, and gets the banner — which is the entire point.
-  The 15 s heads-up push is only armed when the page actually goes hidden
-  (`visibilitychange`), so an on-app rest never banners.
+- **Timing**: while the page is visible, the GO push fires 4 s *after* the
+  in-app GO time so a live page cancels its own push at GO (its tick beats
+  the alarm by ~3.5 s); when the page is hidden, GO fires at rest end (on
+  time) and a suspended page gets the banner — which is the entire point.
+  The 15 s heads-up push is armed when the page goes hidden
+  (`visibilitychange`), so an on-app rest never banners; a late schedule
+  fires due rows immediately instead of rejecting the whole rest.
 - **Accepted races**: delivery lags the alarm by ~1–3 s; skipping a rest on
   the app while the alarm is already firing may still deliver a truthful
   banner; being offline when a rest starts means no away push for that rest

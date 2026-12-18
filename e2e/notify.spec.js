@@ -241,9 +241,9 @@ test("a rest schedules the away push with a sanitized lift line; GO cancels it",
   expect(posts[0].path, "boot cancels any rows a dead page left behind").toBe("/api/cancel");
   await startRest(page);
   await expect.poll(() => posts.length).toBe(2);
-  /* hidden page: the 15 s heads-up push is armed alongside GO (+4 s late) */
+  /* hidden page: GO fires at rest end (on time); the 15 s heads-up is armed alongside */
   expect(posts[1].path).toBe("/api/schedule");
-  expect(posts[1].body.goAt).toBe(F0 + 184000);
+  expect(posts[1].body.goAt).toBe(F0 + 180000);
   expect(posts[1].body.prepAt).toBe(F0 + 165000);
   expect(posts[1].body.lift, "uncapped from the client — the Worker caps it").toMatch(/^Set 2 of 3 · 6 reps/);
   expect(posts[1].body.id).toBe(CAP_ID);
@@ -271,7 +271,7 @@ test("pause cancels the push and resume re-arms it from the resume moment", asyn
   await page.locator("#pauseRest").click(); // Resume
   await expect.poll(() => posts.length).toBe(4);
   expect(posts[3].path).toBe("/api/schedule");
-  expect(posts[3].body.goAt, "resume at F0+240 s: 60 s rest + 4 s delay").toBe(F0 + 304000);
+  expect(posts[3].body.goAt, "resume at F0+240 s: 60 s rest ends at F0+300 s").toBe(F0 + 300000);
   expect(posts[3].body.prepAt).toBe(F0 + 285000, "prep rides the machine's end (F0+300 s) minus 15 s");
 });
 
@@ -301,15 +301,66 @@ test("hiding the page mid-rest arms the heads-up push; returning cancels it", as
   await startRest(page); // visible: only the GO push is armed
   await expect.poll(() => posts.length).toBe(2);
   expect(posts[1].body.prepAt, "an on-app rest arms no heads-up push").toBe(0);
+  expect(posts[1].body.goAt, "visible GO keeps the 4 s cancel margin").toBe(F0 + 184000);
 
   await setHidden(page, true);
   await expect.poll(() => posts.length).toBe(3);
   expect(posts[2].path).toBe("/api/schedule");
+  expect(posts[2].body.goAt, "hidden GO fires at rest end").toBe(F0 + 180000);
   expect(posts[2].body.prepAt, "the heads-up joins when the page hides").toBe(F0 + 165000);
 
   await setHidden(page, false);
   await expect.poll(() => posts.length).toBe(4);
   expect(posts[3].path, "returning to the app cancels the away pushes").toBe("/api/cancel");
+});
+
+test("a late hide still arms the heads-up and schedules GO at rest end (GYM-4)", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: false });
+  await expect.poll(() => posts.length).toBe(1); // boot cancel
+  await startRest(page);
+  await expect.poll(() => posts.length).toBe(2);
+  await page.clock.runFor(166000); // 1 s past the heads-up moment (165 s)
+  await setHidden(page, true);
+  await expect.poll(() => posts.length).toBe(3);
+  expect(posts[2].path).toBe("/api/schedule");
+  expect(posts[2].body.goAt, "hidden GO fires at rest end (F0+180 s)").toBe(F0 + 180000);
+  expect(posts[2].body.prepAt, "a late heads-up is still posted so the Worker fires it now").toBe(F0 + 165000);
+});
+
+test("hiding near GO schedules GO at rest end instead of dropping the schedule (GYM-4)", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { id: CAP_ID, seq: 0, hidden: false });
+  await expect.poll(() => posts.length).toBe(1);
+  await startRest(page);
+  await expect.poll(() => posts.length).toBe(2);
+  await page.clock.runFor(179000); // 1 s before rest end
+  await setHidden(page, true);
+  await expect.poll(() => posts.length).toBe(3);
+  expect(posts[2].path).toBe("/api/schedule");
+  expect(posts[2].body.goAt, "hidden GO fires at rest end (F0+180 s), 1 s ahead").toBe(F0 + 179000 + 1000);
+  expect(posts[2].body.prepAt, "the heads-up moment is already past; Worker fires it now").toBe(F0 + 165000);
+});
+
+test("enabling notifications mid-rest arms the heads-up for a later hide (GYM-4)", async ({ page }) => {
+  const posts = await captureWorker(page);
+  await pushArmedPage(page, { id: null, seq: 0, hidden: false });
+  await startRest(page);
+  expect(posts.length).toBe(0); // no push record yet: nothing posted
+  await page.locator("#detailsBtn").click(); // peek opens the header/menu during rest
+  await page.locator("#menuBtn").click();
+  await page.locator("#notifyToggle").click(); // enable mid-rest
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[0].path).toBe("/api/subscribe");
+  expect(posts[1].path).toBe("/api/schedule");
+  expect(posts[1].body.goAt, "visible GO keeps the 4 s cancel margin").toBe(F0 + 184000);
+  expect(posts[1].body.prepAt, "an on-app enable arms no heads-up push").toBe(0);
+
+  await setHidden(page, true);
+  await expect.poll(() => posts.length).toBe(3);
+  expect(posts[2].path).toBe("/api/schedule");
+  expect(posts[2].body.goAt, "hidden GO fires at rest end").toBe(F0 + 180000);
+  expect(posts[2].body.prepAt, "the heads-up joins when the page hides").toBe(F0 + 165000);
 });
 
 test("a reload mid-rest cancels the Worker's rows on boot (no phantom banner)", async ({ page }) => {

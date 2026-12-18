@@ -163,19 +163,20 @@ function subscriptionProblem(sub) {
   return null;
 }
 
-const GO_DELAY_MS = 4000;      // GO push fires after the in-app GO so a live page can cancel first
+const GO_DELAY_MS = 4000;      // visible-page GO delay so a live page can cancel first
 const PREP_BEFORE_MS = 15000;  // mirror of restctl's PRE_NOTIFY_SEC heads-up (v384; unused — the client owns prepAt)
 
 /**
- * Validate one schedule request's timing payload.
+ * Validate one schedule request's timing payload. Past times are accepted:
+ * a late schedule fires due rows immediately instead of dropping the rest.
  * @returns {string|null} null when valid, else the reason
  */
 function scheduleProblem(nowMs, s) {
   if (!s || typeof s.goAt !== "number" || !isFinite(s.goAt)) return "goAt";
-  if (s.goAt < nowMs + 3000 || s.goAt > nowMs + 6 * 3600000) return "goAt-window";
+  if (s.goAt > nowMs + 6 * 3600000) return "goAt-window";
   if (s.prepAt) {
     if (typeof s.prepAt !== "number" || !isFinite(s.prepAt)) return "prepAt";
-    if (s.prepAt < nowMs || s.prepAt > s.goAt - 2000) return "prepAt-window";
+    if (s.prepAt > s.goAt - 2000) return "prepAt-window";
   }
   return null;
 }

@@ -91,12 +91,13 @@ test("subscriptions: real push-service endpoints only — no SSRF relay", () => 
   assert.equal(L.subscriptionProblem({ endpoint: "https://fcm.googleapis.com/x", keys: shortKey }), "keys");
 });
 
-test("schedule windows: past, too-far-out and late preps are rejected", () => {
+test("schedule windows: too-far-out and prep-too-close rejected; past/near times accepted (GYM-4)", () => {
   const now = 1000000;
   assert.equal(L.scheduleProblem(now, { goAt: now + 90000, prepAt: now + 80000 }), null);
-  assert.equal(L.scheduleProblem(now, { goAt: now + 2000 }), "goAt-window");
+  assert.equal(L.scheduleProblem(now, { goAt: now + 2000 }), null, "a near GO is accepted");
+  assert.equal(L.scheduleProblem(now, { goAt: now - 1000 }), null, "a late GO fires immediately");
   assert.equal(L.scheduleProblem(now, { goAt: now + 7 * 3600000 }), "goAt-window");
-  assert.equal(L.scheduleProblem(now, { goAt: now + 90000, prepAt: now - 5 }), "prepAt-window");
+  assert.equal(L.scheduleProblem(now, { goAt: now + 90000, prepAt: now - 5 }), null, "a late prep fires immediately");
   assert.equal(L.scheduleProblem(now, { goAt: now + 90000, prepAt: now + 89500 }), "prepAt-window");
   assert.equal(L.scheduleProblem(now, {}), "goAt");
 });
@@ -283,6 +284,53 @@ test("Scheduler: schedule writes prep+go rows and arms the earliest alarm; repla
   assert.equal(await store.getAlarm(), now + 30000);
 });
 
+test("a late prep keeps the GO row and fires the heads-up immediately (GYM-4)", async () => {
+  const store = shimStorage();
+  const s = sched(store, await makeVapidEnv());
+  const sub = await realSubscription();
+  const { json } = await post(s, "/subscribe", sub);
+  const now = Date.now();
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => { sent.push({ url: String(url), opts }); return { ok: true, status: 200 }; };
+  try {
+    const r = await post(s, "/schedule", { id: json.id, seq: 1, goAt: now + 90000, prepAt: now - 1000, lift: "Squat · set 2/3" });
+    assert.equal(r.status, 200, "a late prep must not reject the whole schedule");
+    assert.ok(store.map.get("row:" + json.id + ":go"), "GO row survives");
+    assert.equal(store.map.get("row:" + json.id + ":go").at, now + 90000);
+    assert.ok(store.map.get("row:" + json.id + ":prep"), "late prep row is kept");
+    assert.ok((await store.getAlarm()) <= Date.now(), "the late prep wakes the alarm now");
+    await s.alarm();
+  } finally { globalThis.fetch = realFetch; }
+  assert.equal(sent.length, 1, "the late heads-up fires immediately");
+  const body = JSON.parse(await L.decryptPush(new Uint8Array(sent[0].opts.body), sub.keys.pair, sub.keys.authB64));
+  assert.equal(body.notification.title, "Rest almost done");
+  assert.equal(store.map.get("row:" + json.id + ":prep"), undefined, "sent prep row deleted");
+  assert.ok(store.map.get("row:" + json.id + ":go"), "GO still pending");
+});
+
+test("a late GO fires immediately instead of dropping the schedule (GYM-4)", async () => {
+  const store = shimStorage();
+  const s = sched(store, await makeVapidEnv());
+  const sub = await realSubscription();
+  const { json } = await post(s, "/subscribe", sub);
+  const now = Date.now();
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => { sent.push({ url: String(url), opts }); return { ok: true, status: 200 }; };
+  try {
+    const r = await post(s, "/schedule", { id: json.id, seq: 1, goAt: now - 1000, lift: "Squat · set 2/3" });
+    assert.equal(r.status, 200, "a late GO must not reject the schedule");
+    assert.ok(store.map.get("row:" + json.id + ":go"), "GO row written");
+    assert.ok((await store.getAlarm()) <= Date.now(), "due GO wakes the alarm now");
+    await s.alarm();
+  } finally { globalThis.fetch = realFetch; }
+  assert.equal(sent.length, 1);
+  const body = JSON.parse(await L.decryptPush(new Uint8Array(sent[0].opts.body), sub.keys.pair, sub.keys.authB64));
+  assert.equal(body.notification.title, "Rest done — GO");
+  assert.equal(store.map.get("row:" + json.id + ":go"), undefined, "sent GO row deleted");
+});
+
 test("new subscriptions are rate-limited per source so one client can't exhaust the slots (v381)", async () => {
   const s = sched(shimStorage());
   const k = await makeSubscriptionKeys();
@@ -299,7 +347,7 @@ test("new subscriptions are rate-limited per source so one client can't exhaust 
   assert.equal((await postIp(4, "10.0.0.2")).status, 200, "another source is unaffected");
 });
 
-test("Scheduler: unknown id, bad shape and stale seq are refused", async () => {
+test("Scheduler: unknown id, bad shape and stale seq are refused; a near GO is accepted (GYM-4)", async () => {
   const store = shimStorage();
   const s = sched(store);
   const ghost = crypto.randomUUID();
@@ -307,7 +355,7 @@ test("Scheduler: unknown id, bad shape and stale seq are refused", async () => {
   const sub = await realSubscription();
   const { json } = await post(s, "/subscribe", sub);
   assert.equal((await post(s, "/schedule", { id: "not-a-uuid", seq: 1, goAt: Date.now() + 90000 })).status, 400);
-  assert.equal((await post(s, "/schedule", { id: json.id, seq: 1, goAt: Date.now() + 500 })).status, 400);
+  assert.equal((await post(s, "/schedule", { id: json.id, seq: 1, goAt: Date.now() + 500 })).status, 200);
   const ok = await post(s, "/schedule", { id: json.id, seq: 4, goAt: Date.now() + 90000 });
   assert.equal(ok.status, 200);
   const rowAt = store.map.get("row:" + json.id + ":go").at;

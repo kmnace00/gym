@@ -2226,7 +2226,7 @@
       PUSH_VAPID = localStorage.getItem("gym-push-vapid") || PUSH_VAPID;
     } catch (e) {}
   }
-  var PUSH_GO_DELAY = 4000; /* GO push delay so the in-app cancel wins (restctl) */
+  var PUSH_GO_DELAY = 4000; /* visible-page GO delay so the in-app cancel wins (restctl) */
   var pushRec = null, pushIntent = null, pushChain = null;
   function pushReady() { return !!(PUSH_API && PUSH_VAPID && pushRec && pushRec.id); }
   function loadPushRec() { try { pushRec = JSON.parse(localStorage.getItem("gym-push") || "null"); } catch (e) { pushRec = null; } }
@@ -2278,10 +2278,10 @@
   function applyPushEffect(e) {
     if (e.type === "pushSchedule") {
       pushIntent = { goAt: e.goAt, prepAt: e.prepAt || 0, lift: pushLiftLine() };
-      /* only GO armed here — heads-up joins at visibilitychange (v204) */
+      /* hidden page fires GO at rest end; visible page delays so its cancel wins */
       pushPost("/api/schedule", {
-        goAt: e.goAt + PUSH_GO_DELAY,
-        prepAt: e.prepAt && document.hidden ? e.prepAt : 0,
+        goAt: document.hidden ? e.goAt : e.goAt + PUSH_GO_DELAY,
+        prepAt: document.hidden ? pushIntent.prepAt : 0,
         lift: pushIntent.lift
       });
     } else {
@@ -2293,8 +2293,8 @@
     if (!pushReady() || !pushIntent) return;
     if (document.hidden) {
       pushPost("/api/schedule", {
-        goAt: pushIntent.goAt + PUSH_GO_DELAY,
-        prepAt: pushIntent.prepAt > Date.now() + 1000 ? pushIntent.prepAt : 0,
+        goAt: pushIntent.goAt,
+        prepAt: pushIntent.prepAt || 0,
         lift: pushIntent.lift
       });
     } else pushPost("/api/cancel", {});
@@ -2326,8 +2326,9 @@
           /* enabling mid-rest arms the live rest too */
           var v = restCtl.view();
           if (v.phase === "active" && v.secs > 0) {
-            pushIntent = { goAt: Date.now() + v.secs * 1000, prepAt: 0, lift: pushLiftLine() };
-            pushPost("/api/schedule", { goAt: pushIntent.goAt + PUSH_GO_DELAY, prepAt: 0, lift: pushIntent.lift });
+            var goAt = Date.now() + v.secs * 1000;
+            pushIntent = { goAt: goAt, prepAt: v.secs > 15 ? goAt - 15000 : 0, lift: pushLiftLine() };
+            pushPost("/api/schedule", { goAt: goAt + PUSH_GO_DELAY, prepAt: 0, lift: pushIntent.lift });
           }
           return undefined;
         })
