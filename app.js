@@ -21,7 +21,7 @@
     DAY_LIFTS = {}; DAY_LABEL = {};
     DAY_KEYS.forEach(function (d) { DAY_LIFTS[d] = DAYS[d].ex.length; DAY_LABEL[d] = DAY_SHORT[d]; });
   }
-  /* active.day must be a day of the active program set. */
+  // active day
   function rehomeSessionDay() {
     if (!payload || !payload.active || DAYS[payload.active.day]) return;
     var best = "", bestN = 0, d, i, n, rec;
@@ -36,17 +36,17 @@
   function dayMinsLeft(d, state, cal) { return Gym.dayMinsLeft(d, state, cal, DAYS); }
   function firstOpenLift(d, state, from, target) { return Gym.firstOpenLift(d, state, from, target, DAYS); }
 
-  /* ── state ── */
+  // state
   var payload, cur, idx, view = "day", hintText = "", hintGood = false, planMsg = "";
 
   function st(d, i) { return getLift(payload.state, d, i, DAYS[d].ex[i]); }
   function ex() { return DAYS[cur].ex[idx]; }
   function curSt() { return st(cur, idx); }
-  /* B6-09: effective set targets — deload-reduced, else the programme `s`. */
+  // B6-09 deload targets
   function effSets(e) { return deloadActive(payload) ? deloadSets(e) : e.s; }
   /** First open lift of the day for the effective (deload-aware) target. */
   function firstOpen(from) { return firstOpenLift(cur, payload.state, from, effSets); }
-  /* N6/N10: learned pace from 6 timed sessions (>=3), outside the payload. */
+  // N6/N10 pace
   var CALIB_KEY = "gym-calibration";
   function learnedCal() {
     try { var c = JSON.parse(localStorage.getItem(CALIB_KEY) || "null"); return c && typeof c === "object" ? c : null; }
@@ -54,11 +54,11 @@
   }
   function calOpts() {
     var c = learnedCal();
-    /* only calibration()'s own contract (0–1200 / 5–40, finite) is accepted */
+    // calibration contract
     return {
       stretch: c && typeof c.warmupSec === "number" && isFinite(c.warmupSec) && c.warmupSec >= 0 && c.warmupSec <= 1200 ? c.warmupSec : Gym.STRETCH_SECS,
       setup: c && typeof c.overheadSec === "number" && isFinite(c.overheadSec) && c.overheadSec >= 5 && c.overheadSec <= 40 ? c.overheadSec : Gym.SETUP_SECS,
-      /* B6-09: deload week cuts sets — estimate must agree. */
+      // B6-09 deload estimate
       deload: deloadActive(payload)
     };
   }
@@ -88,7 +88,7 @@
     } else info.textContent = "Clock learning: starter values until 3 timed sessions.";
     info.hidden = false;
   }
-  /* resolve a lift id to its working load (state first, program fallback) */
+  // resolve lift id
   function loadForId(id) {
     for (var d in DAYS) {
       var list = DAYS[d].ex;
@@ -101,10 +101,10 @@
   function rampText(ramp) {
     return (ramp.kind === "full" ? "Ramp: " : ramp.kind === "feeler" ? "Feeler: " : "Warm-up: ") + ramp.steps.map(function (s2) { return s2.load + "×" + s2.reps; }).join(" · ");
   }
-  /* B6-10: progression-read filter (excl. swaps, deloads, partials). */
+  // B6-10 filter
   function progressionEntry(e) { return countsForProgression(e) && !e.deload && !Stats.isPartialEntry(e); }
 
-  /* bodyweight-aware metric: total system weight (dip plate always up). */
+  // bodyweight metric
   function metricFor(e, load, reps) {
     return progressMetric(load, reps, { bw: !!(e && e.bw), assist: !!(e && e.assist), bodyweight: payload && payload.bodyweight });
   }
@@ -2306,9 +2306,10 @@
         return fetch(PUSH_API + "/api/subscribe", {
           method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" },
           body: JSON.stringify({ subscription: sub.toJSON() }), credentials: "omit"
-        }).then(function (r) { return r.ok ? r.json() : null; });
+        }).then(function (r) { return r.ok ? r.json() : { ok: false, status: r.status, statusText: r.statusText }; });
       })
       .then(function (out) {
+        if (out && out.ok === false) throw new Error("HTTP " + out.status + ": " + out.statusText);
         if (!out || !out.id) throw new Error("no id");
         /* a reused endpoint keeps the Worker's seq (dead page's posts) */
         pushRec = { id: out.id, seq: out.seq || 0 };
@@ -2335,7 +2336,9 @@
         .catch(function (e) {
           /* iOS rejects subscribe outside an installed app — roll opt-in back */
           try { localStorage.setItem(NOTIFY_KEY, "0"); } catch (err) {} renderNotify();
-          setMsg(/notallowed/i.test(e && e.name + e.message) ? "Away pushes need the app installed on the Home Screen" : "Away pushes unavailable here");
+          setMsg(/notallowed/i.test(e && e.name + e.message) ? "Away pushes need the app installed on the Home Screen" : 
+            e.message && e.message.startsWith("HTTP") ? e.message : 
+            "Away pushes unavailable here");
         });
     }).catch(function () {});
   }
