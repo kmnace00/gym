@@ -961,7 +961,10 @@ test("swap button aria-expanded only for disclosure state (U116)", async ({ page
      Don't just click Friday's tab instead: the v159 guard keys the active
      session to its day, so doneBtn would refuse to log a fresh Saturday
      session's set after switching cur to fri. */
-  await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({ v: 5, cur: "fri", idx: 0, state: {}, liftHistory: {} })));
+  await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
+    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
+    state: {}, liftHistory: {}, sessionLog: []
+  })));
   await page.reload();
   await page.locator(".liftrow").first().click();
   const swap = page.locator("#swapBtn");
