@@ -50,6 +50,7 @@ export class Scheduler {
     const p = L.subscriptionProblem(body && body.subscription);
     if (p) throw bad(400, p);
     const sub = body.subscription, s = sub.keys;
+    const now = Date.now();
     const subs = await this.state.storage.list({ prefix: "sub:" });
     /* one row per device: a re-subscribe of the same endpoint re-arms it
        in place (never a new UUID, so the row cap holds). lastSeq stays
@@ -58,26 +59,55 @@ export class Scheduler {
        GO row after a re-enroll.                                         */
     for (const [key, val] of subs) {
       if (val.endpoint === sub.endpoint) {
-        await this.state.storage.put(key, { endpoint: sub.endpoint, p256dh: s.p256dh, auth: s.auth, createdAt: val.createdAt });
+        await this.state.storage.put(key, { endpoint: sub.endpoint, p256dh: s.p256dh, auth: s.auth, createdAt: val.createdAt, lastUsedAt: now });
         const rid = key.slice(4);
         const lastSeq = (await this.state.storage.get("seq:" + rid)) || 0;
         return Response.json({ id: rid, seq: lastSeq, reused: true });
       }
     }
-    if (subs.size >= MAX_SUBS) throw bad(507, "full");
-    /* Cloudflare sets CF-Connecting-IP; a few new devices per hour is plenty
-       for a real user, and it stops one client filling all MAX_SUBS slots. */
+    /* Check the per-IP mint limit before evicting so a throttled client
+       cannot churn stored slots. Cloudflare sets CF-Connecting-IP.      */
     const ip = (request && request.headers.get("CF-Connecting-IP")) || "unknown";
-    const rlKey = "rl:" + ip, now = Date.now();
+    const rlKey = "rl:" + ip;
     let rl = await this.state.storage.get(rlKey);
     if (!rl || rl.resetAt <= now) rl = { n: 0, resetAt: now + RL_WINDOW_MS };
     if (rl.n >= RL_MAX_MINTS) throw bad(429, "slow down");
+    if (subs.size >= MAX_SUBS) await this.evictSubs(subs, subs.size - MAX_SUBS + 1);
     rl.n++;
     await this.state.storage.put(rlKey, rl);
     const id = crypto.randomUUID();
-    await this.state.storage.put("sub:" + id, { endpoint: sub.endpoint, p256dh: s.p256dh, auth: s.auth, createdAt: Date.now() });
+    await this.state.storage.put("sub:" + id, { endpoint: sub.endpoint, p256dh: s.p256dh, auth: s.auth, createdAt: now, lastUsedAt: now });
     await this.state.storage.put("seq:" + id, 0);
     return Response.json({ id: id, seq: 0 });
+  }
+
+  /* Toggle-off, reinstalls, and expired endpoints orphan slots that never
+     get another send to trigger 404/410 cleanup. Evict the least-recently-
+     used idle slot(s) first so /api/subscribe never locks out at 507;
+     legacy rows without lastUsedAt fall back to createdAt.              */
+  async evictSubs(subs, dropCount) {
+    const rows = await this.state.storage.list({ prefix: "row:" });
+    const activeIds = new Set();
+    for (const row of rows.values()) if (row && row.id) activeIds.add(row.id);
+    const ordered = [...subs.entries()].sort((a, b) => {
+      const idA = a[0].slice(4), idB = b[0].slice(4);
+      const actDiff = (activeIds.has(idA) ? 1 : 0) - (activeIds.has(idB) ? 1 : 0);
+      if (actDiff) return actDiff;
+      const useA = (a[1] && (a[1].lastUsedAt || a[1].createdAt)) || 0;
+      const useB = (b[1] && (b[1].lastUsedAt || b[1].createdAt)) || 0;
+      if (useA !== useB) return useA - useB;
+      return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+    });
+    let droppedRows = false;
+    for (let i = 0; i < dropCount && i < ordered.length; i++) {
+      const evictId = ordered[i][0].slice(4);
+      if (activeIds.has(evictId)) {
+        await this.delRows(evictId);
+        droppedRows = true;
+      }
+      await this.state.storage.delete(["sub:" + evictId, "seq:" + evictId]);
+    }
+    if (droppedRows) await this.armEarliest();
   }
 
   async schedule(body) {
@@ -87,13 +117,15 @@ export class Scheduler {
     if (L.seqStale(lastSeq, body.seq)) return Response.json({ ok: true, stale: true });
     const sub = await this.state.storage.get("sub:" + id);
     if (!sub) throw bad(404, "unknown-id");
-    const p = L.scheduleProblem(Date.now(), body);
+    const now = Date.now();
+    const p = L.scheduleProblem(now, body);
     if (p) throw bad(400, p);
     const lift = L.sanitizeLift(body.lift);
     await this.delRows(id);
     const rows = {};
     rows["row:" + id + ":go"] = { id: id, kind: "go", at: body.goAt, lift: lift, attempts: 0 };
     if (body.prepAt) rows["row:" + id + ":prep"] = { id: id, kind: "prep", at: body.prepAt, lift: lift, attempts: 0 };
+    rows["sub:" + id] = Object.assign({}, sub, { lastUsedAt: now });
     await this.state.storage.put(rows);
     await this.armEarliest();
     await this.state.storage.put("seq:" + id, body.seq);

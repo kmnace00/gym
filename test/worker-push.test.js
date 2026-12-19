@@ -491,3 +491,127 @@ test("Scheduler: unknown cancel writes nothing; due rows keep an alarm (round 12
   await s.armEarliest();
   assert.ok((await store.getAlarm()) <= Date.now(), "a due row wakes now, not at the future row");
 });
+
+test("Scheduler: full store evicts the oldest idle legacy subscription instead of 507", async () => {
+  const store = shimStorage();
+  const s = sched(store);
+  const k = await makeSubscriptionKeys();
+  const ids = [];
+  for (let i = 0; i < 8; i++) {
+    const id = crypto.randomUUID();
+    ids.push(id);
+    /* legacy live-DO shape: createdAt only, no lastUsedAt */
+    store.map.set("sub:" + id, {
+      endpoint: "https://web.push.apple.com/legacy-" + i,
+      p256dh: k.pubB64, auth: k.authB64, createdAt: 1000 + i * 100
+    });
+    store.map.set("seq:" + id, i + 1);
+  }
+  const r = await s.fetch(new Request("https://worker/api/subscribe", {
+    method: "POST",
+    body: JSON.stringify({ subscription: { endpoint: "https://web.push.apple.com/iphone-new", keys: { p256dh: k.pubB64, auth: k.authB64 } } }),
+    headers: { "CF-Connecting-IP": "198.51.100.9" }
+  }));
+  assert.equal(r.status, 200, "a 9th subscribe must succeed instead of returning 507 full");
+  const json = await r.json();
+  assert.match(json.id, /^[0-9a-f]{8}-[0-9a-f]{4}/);
+  assert.equal(json.seq, 0);
+  const subKeys = [...store.map.keys()].filter((key) => key.startsWith("sub:"));
+  assert.equal(subKeys.length, 8, "slot count remains capped at MAX_SUBS");
+  assert.equal(store.map.has("sub:" + ids[0]), false, "oldest idle subscription evicted");
+  assert.equal(store.map.has("seq:" + ids[0]), false, "evicted subscription seq deleted");
+  for (let i = 1; i < 8; i++) assert.equal(store.map.has("sub:" + ids[i]), true, "newer slots kept");
+  assert.equal((await post(s, "/schedule", { id: ids[0], seq: 10, goAt: Date.now() + 90000 })).status, 404);
+  assert.equal((await post(s, "/cancel", { id: ids[0], seq: 11 })).status, 404);
+  assert.equal((await post(s, "/schedule", { id: json.id, seq: 1, goAt: Date.now() + 90000 })).status, 200);
+});
+
+test("Scheduler: eviction protects recently scheduled and active-row subscriptions, and cleans evicted rows/alarm", async () => {
+  const store = shimStorage();
+  const s = sched(store);
+  const k = await makeSubscriptionKeys();
+  const ids = [];
+  for (let i = 0; i < 8; i++) {
+    const id = crypto.randomUUID();
+    ids.push(id);
+    store.map.set("sub:" + id, {
+      endpoint: "https://web.push.apple.com/dev-" + i,
+      p256dh: k.pubB64, auth: k.authB64, createdAt: 1000 + i * 100
+    });
+    store.map.set("seq:" + id, 0);
+  }
+  /* oldest device schedules a rest (updating lastUsedAt) then cancels so it is idle again */
+  const now = Date.now();
+  assert.equal((await post(s, "/schedule", { id: ids[0], seq: 1, goAt: now + 90000 })).status, 200);
+  assert.equal((await post(s, "/cancel", { id: ids[0], seq: 2 })).status, 200);
+  /* next-oldest (ids[1]) holds an active pending rest row despite older timestamp */
+  store.map.set("row:" + ids[1] + ":go", { id: ids[1], kind: "go", at: now + 60000, lift: "Squat", attempts: 0 });
+  await s.armEarliest();
+
+  const mint = (name, ip) => s.fetch(new Request("https://worker/api/subscribe", {
+    method: "POST",
+    body: JSON.stringify({ subscription: { endpoint: "https://web.push.apple.com/" + name, keys: { p256dh: k.pubB64, auth: k.authB64 } } }),
+    headers: { "CF-Connecting-IP": ip }
+  }));
+
+  const r1 = await mint("fresh-1", "198.51.100.20");
+  assert.equal(r1.status, 200);
+  assert.equal(store.map.has("sub:" + ids[0]), true, "recently scheduled device kept despite oldest createdAt");
+  assert.equal(store.map.has("sub:" + ids[1]), true, "subscription with active rest row protected over idle slots");
+  assert.equal(store.map.has("sub:" + ids[2]), false, "oldest idle unused subscription evicted");
+
+  /* when every stored subscription has a pending row, eviction still succeeds and drops the evicted row + alarm */
+  const storeAll = shimStorage();
+  const sAll = sched(storeAll);
+  const activeIds = [];
+  for (let i = 0; i < 8; i++) {
+    const id = crypto.randomUUID();
+    activeIds.push(id);
+    storeAll.map.set("sub:" + id, {
+      endpoint: "https://web.push.apple.com/busy-" + i,
+      p256dh: k.pubB64, auth: k.authB64, createdAt: 1000 + i * 100, lastUsedAt: 1000 + i * 100
+    });
+    storeAll.map.set("seq:" + id, 1);
+    storeAll.map.set("row:" + id + ":go", { id: id, kind: "go", at: now + 30000 + i * 1000, lift: "Press", attempts: 0 });
+  }
+  await sAll.armEarliest();
+  const rAll = await sAll.fetch(new Request("https://worker/api/subscribe", {
+    method: "POST",
+    body: JSON.stringify({ subscription: { endpoint: "https://web.push.apple.com/busy-new", keys: { p256dh: k.pubB64, auth: k.authB64 } } }),
+    headers: { "CF-Connecting-IP": "198.51.100.30" }
+  }));
+  assert.equal(rAll.status, 200);
+  assert.equal(storeAll.map.has("sub:" + activeIds[0]), false, "oldest active sub evicted when all 8 are busy");
+  assert.equal(storeAll.map.has("row:" + activeIds[0] + ":go"), false, "evicted sub pending row cleaned up");
+  assert.equal(storeAll.map.has("seq:" + activeIds[0]), false, "evicted sub seq cleaned up");
+  assert.equal(await storeAll.getAlarm(), now + 30000, "remaining rows still keep an alarm");
+});
+
+test("Scheduler: rate limit blocks before eviction on a full store, and endpoint reuse evicts nothing", async () => {
+  const store = shimStorage();
+  const s = sched(store);
+  const k = await makeSubscriptionKeys();
+  const mint = (name, ip) => s.fetch(new Request("https://worker/api/subscribe", {
+    method: "POST",
+    body: JSON.stringify({ subscription: { endpoint: "https://web.push.apple.com/" + name, keys: { p256dh: k.pubB64, auth: k.authB64 } } }),
+    headers: { "CF-Connecting-IP": ip }
+  }));
+  /* fill 8 slots across 3 IPs; 10.0.0.1 uses all 3 of its hourly mints */
+  const firstIds = [];
+  for (let i = 0; i < 3; i++) firstIds.push((await (await mint("a" + i, "10.0.0.1")).json()).id);
+  for (let i = 0; i < 3; i++) firstIds.push((await (await mint("b" + i, "10.0.0.2")).json()).id);
+  for (let i = 0; i < 2; i++) firstIds.push((await (await mint("c" + i, "10.0.0.3")).json()).id);
+
+  /* reusing an existing endpoint on a full store (even from a rate-limited IP) succeeds without eviction */
+  const reuse = await mint("a0", "10.0.0.1");
+  assert.equal(reuse.status, 200);
+  const reuseJson = await reuse.json();
+  assert.equal(reuseJson.id, firstIds[0]);
+  assert.equal(reuseJson.reused, true);
+  assert.equal([...store.map.keys()].filter((key) => key.startsWith("sub:")).length, 8);
+
+  /* a 4th new endpoint from 10.0.0.1 hits 429 and must not evict any existing subscription */
+  const limited = await mint("a-overflow", "10.0.0.1");
+  assert.equal(limited.status, 429, "rate limit must trigger before eviction on a full store");
+  for (const id of firstIds) assert.equal(store.map.has("sub:" + id), true, "rate-limited call must evict nothing");
+});
