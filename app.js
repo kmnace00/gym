@@ -1665,9 +1665,7 @@
 
   /* -- finish workout + one-screen summary -- */
   function nextTrainingGap() {
-    /* next after the session just finished (cur, rehomed by finishWorkout),
-       not after today: an off-day finish of Friday's session used to name
-       Friday itself as "next". Gap counts from today to that day. */
+    /* next after finished cur, not today; gap counts from today */
     var order = DAY_KEYS, orderDow = { fri: 5, sat: 6, sun: 0, mon: 1 };
     var day = order[(order.indexOf(cur) + 1) % order.length];
     var gap = (orderDow[day] - new Date().getDay() + 7) % 7;
@@ -2299,18 +2297,24 @@
       });
     } else pushPost("/api/cancel", {});
   });
-  /* subscribe → register → store core (toggle tap + launch resync) */
   function pushSubscribe(reg) {
     return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKeyBytes() })
       .then(function (sub) {
         return fetch(PUSH_API + "/api/subscribe", {
           method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" },
           body: JSON.stringify({ subscription: sub.toJSON() }), credentials: "omit"
-        }).then(function (r) { return r.ok ? r.json() : null; });
+        }).then(function (r) {
+          if (r.ok) return r.json().catch(function () { return null; });
+          return r.text().catch(function () { return ""; }).then(function (t) {
+            var d = t.replace(/\s+/g, " ").trim();
+            try { var j = JSON.parse(t); if (j && j.error) d = String(j.error).replace(/\s+/g, " ").trim(); } catch (err) {}
+            throw new Error("HTTP " + r.status + (d ? ": " + d.slice(0, 60) : ""));
+          });
+        });
       })
       .then(function (out) {
         if (!out || !out.id) throw new Error("no id");
-        /* a reused endpoint keeps the Worker's seq (dead page's posts) */
+        /* reused endpoint keeps Worker's seq */
         pushRec = { id: out.id, seq: out.seq || 0 };
         savePushRec();
       });
@@ -2320,10 +2324,9 @@
     if (!PUSH_API || !PUSH_VAPID || !navigator.serviceWorker || !navigator.serviceWorker.ready) return;
     navigator.serviceWorker.ready.then(function (reg) {
       if (!reg || !reg.pushManager) return null;
-      /* subscribe inside the click's user activation — no await before it */
+      /* no await before subscribe (iOS user activation) */
       return pushSubscribe(reg)
         .then(function () {
-          /* enabling mid-rest arms the live rest too */
           var v = restCtl.view();
           if (v.phase === "active" && v.secs > 0) {
             var goAt = Date.now() + v.secs * 1000;
@@ -2333,9 +2336,11 @@
           return undefined;
         })
         .catch(function (e) {
-          /* iOS rejects subscribe outside an installed app — roll opt-in back */
+          /* iOS rejects outside Home Screen — roll opt-in back */
           try { localStorage.setItem(NOTIFY_KEY, "0"); } catch (err) {} renderNotify();
-          setMsg(/notallowed/i.test(e && e.name + e.message) ? "Away pushes need the app installed on the Home Screen" : "Away pushes unavailable here");
+          var n = e && e.name || "", m = e && e.message || "", h = n === "Error" && /^HTTP /.test(m);
+          var d = h ? m : (n && n !== "Error" ? (m ? n + ": " + m : n) : m || n);
+          setMsg(!h && /notallowed/i.test(n + m) ? "Away pushes need the app installed on the Home Screen" : "Away pushes failed" + (d ? " (" + d.slice(0, 80) + ")" : ""));
         });
     }).catch(function () {});
   }
@@ -2568,11 +2573,7 @@
     if (idx >= DAYS[cur].ex.length || idx < 0) idx = 0;
     view = "day";
     lastSavedAt = payload.savedAt || 0; staleSaved = false;
-    /* v422 T1-1: adoption settled (in-memory == storage truth) — drop any
-       stranded save flags so pageIsClean() can pass again, then evaluate a
-       deferred reload. saveFailed is NOT cleared: it describes the local
-       write path (storage may be full), not this payload — the save bar
-       stays honest there and its Export consent remains available. */
+    /* drop stranded save flags; keep saveFailed for local write failures */
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     saveDirty = false;
     clearUndo();

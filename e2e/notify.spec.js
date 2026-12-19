@@ -172,7 +172,7 @@ async function captureWorker(page, failPlan) {
 
 async function pushArmedPage(page, opts) {
   const o = opts || {};
-  await page.addInitScript(({ key, id, seq, hidden, notify, permission, revoked, subFail }) => {
+  await page.addInitScript(({ key, id, seq, hidden, notify, permission, revoked, subFail, subErr }) => {
     if (key) localStorage.setItem("gym-push-vapid", key);
     localStorage.setItem("gym-push-api", "https://push.test");
     localStorage.setItem("gym-notify", notify ? "1" : "0"); // the tap must grant, then subscribe
@@ -187,7 +187,8 @@ async function pushArmedPage(page, opts) {
       pushManager: {
         subscribe: (so) => {
           window.__subs.push(so);
-          /* subFail: iOS-shape rejections (not installed Home Screen app) */
+          /* subFail/subErr: browser subscribe() rejections */
+          if (subErr) return Promise.reject(Object.assign(new Error(subErr.message), { name: subErr.name }));
           if (subFail) return Promise.reject(Object.assign(new Error("Subscribe failed"), { name: "NotAllowedError" }));
           return Promise.resolve({ toJSON: () => ({ endpoint: "https://fcm.googleapis.com/fcm/send/e2e", keys: { p256dh: "k", auth: "a" } }) });
         },
@@ -201,7 +202,7 @@ async function pushArmedPage(page, opts) {
     });
     window.Notification = { permission: permission, requestPermission: () => Promise.resolve(permission) };
     Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-  }, { key: o.key === undefined ? PUSH_KEY : o.key, id: o.id, seq: o.seq, hidden: !!o.hidden, notify: !!o.notify, permission: o.permission || "granted", revoked: !!o.revoked, subFail: !!o.subFail });
+  }, { key: o.key === undefined ? PUSH_KEY : o.key, id: o.id, seq: o.seq, hidden: !!o.hidden, notify: !!o.notify, permission: o.permission || "granted", revoked: !!o.revoked, subFail: !!o.subFail, subErr: o.subErr || null });
   await page.clock.install({ time: new Date(T0) });
   await page.goto(base);
   /* install ticks in real time; freeze at F0 so goAt/prepAt assertions are exact */
@@ -442,6 +443,68 @@ test("a failed subscribe rolls the opt-in back to Off instead of showing On (v39
   expect(await page.evaluate(() => document.getElementById("modalMsg").textContent))
     .toContain("Away pushes need the app installed on the Home Screen");
   expect(posts.filter((p) => p.path === "/api/subscribe").length).toBe(0);
+});
+
+test("a Worker 507 subscribe error rolls back to Off and shows HTTP status and error (GYM-8)", async ({ page }) => {
+  await page.route("https://push.test/api/subscribe", (route) => {
+    route.fulfill({ status: 507, contentType: "application/json", body: JSON.stringify({ error: "full" }) });
+  });
+  await pushArmedPage(page);
+  await page.locator("#menuBtn").click();
+  await page.locator("#notifyToggle").click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("gym-notify"))).toBe("0");
+  await expect(page.locator("#notifyToggle")).toHaveText("Rest notifications: Off");
+  await expect(page.locator("#modalMsg")).toHaveText("Away pushes failed (HTTP 507: full)");
+});
+
+test("a Worker 400 error containing notallowed is not misread as Home Screen install (GYM-8)", async ({ page }) => {
+  await page.route("https://push.test/api/subscribe", (route) => {
+    route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "notallowed" }) });
+  });
+  await pushArmedPage(page);
+  await page.locator("#menuBtn").click();
+  await page.locator("#notifyToggle").click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("gym-notify"))).toBe("0");
+  await expect(page.locator("#modalMsg")).toHaveText("Away pushes failed (HTTP 400: notallowed)");
+});
+
+test("an empty non-2xx subscribe reply still surfaces the HTTP status (GYM-8)", async ({ page }) => {
+  await page.route("https://push.test/api/subscribe", (route) => {
+    route.fulfill({ status: 502, contentType: "text/plain", body: "" });
+  });
+  await pushArmedPage(page);
+  await page.locator("#menuBtn").click();
+  await page.locator("#notifyToggle").click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("gym-notify"))).toBe("0");
+  await expect(page.locator("#modalMsg")).toHaveText("Away pushes failed (HTTP 502)");
+});
+
+test("a 200 subscribe reply without an id surfaces no id (GYM-8)", async ({ page }) => {
+  await page.route("https://push.test/api/subscribe", (route) => {
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({}) });
+  });
+  await pushArmedPage(page);
+  await page.locator("#menuBtn").click();
+  await page.locator("#notifyToggle").click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("gym-notify"))).toBe("0");
+  await expect(page.locator("#modalMsg")).toHaveText("Away pushes failed (no id)");
+});
+
+test("a non-NotAllowedError subscribe exception surfaces its name and message (GYM-8)", async ({ page }) => {
+  await pushArmedPage(page, { subErr: { name: "InvalidStateError", message: "Subscription failed" } });
+  await page.locator("#menuBtn").click();
+  await page.locator("#notifyToggle").click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("gym-notify"))).toBe("0");
+  await expect(page.locator("#modalMsg")).toHaveText("Away pushes failed (InvalidStateError: Subscription failed)");
+});
+
+test("a network failure on subscribe surfaces TypeError (GYM-8)", async ({ page }) => {
+  await page.route("https://push.test/api/subscribe", (route) => route.abort("failed"));
+  await pushArmedPage(page);
+  await page.locator("#menuBtn").click();
+  await page.locator("#notifyToggle").click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("gym-notify"))).toBe("0");
+  await expect(page.locator("#modalMsg")).toContainText(/^Away pushes failed \(TypeError/);
 });
 
 test("a 5xx on the schedule gets exactly one retry at the same seq", async ({ page }) => {
