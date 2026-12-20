@@ -91,9 +91,10 @@ test("subscriptions: real push-service endpoints only — no SSRF relay", () => 
   assert.equal(L.subscriptionProblem({ endpoint: "https://fcm.googleapis.com/x", keys: shortKey }), "keys");
 });
 
-test("schedule windows: too-far-out and prep-too-close rejected; past/near times accepted (GYM-4)", () => {
+test("schedule windows: too-far-out and prep closer than 10 s rejected; past/near times accepted (GYM-4)", () => {
   const now = 1000000;
-  assert.equal(L.scheduleProblem(now, { goAt: now + 90000, prepAt: now + 80000 }), null);
+  assert.equal(L.scheduleProblem(now, { goAt: now + 90000, prepAt: now + 80000 }), null, "a full 10 s lead is accepted");
+  assert.equal(L.scheduleProblem(now, { goAt: now + 90000, prepAt: now + 80001 }), "prepAt-window", "barely under 10 s is rejected");
   assert.equal(L.scheduleProblem(now, { goAt: now + 2000 }), null, "a near GO is accepted");
   assert.equal(L.scheduleProblem(now, { goAt: now - 1000 }), null, "a late GO fires immediately");
   assert.equal(L.scheduleProblem(now, { goAt: now + 7 * 3600000 }), "goAt-window");
@@ -120,6 +121,10 @@ test("banner text: fixed strings, sanitized lift line, silent prep", () => {
   /* a single long token has no boundary to break at: hard cut stands */
   assert.ok(/^Up now — x{24}$/.test(L.buildNotification("go", "x".repeat(40)).notification.body));
   assert.equal(L.buildNotification("go", "").notification.body, "Next set is up");
+  /* the app sends the exercise name first, so both banners name it */
+  assert.equal(L.buildNotification("prep", "Incline DB press · 2/3").notification.body, "Get ready — Incline DB press · 2/3");
+  assert.equal(L.buildNotification("go", "Incline DB press · 2/3").notification.body, "Up now — Incline DB press · 2/3");
+  assert.equal(L.buildNotification("prep", "Overhead cable extension").notification.body, "Get ready — Overhead cable extension");
   /* Safari 18.4+ requires title + ABSOLUTE navigate for a valid declarative
      notification; without it WebKit rejects the message and every delivery
      falls back to a classic SW push (silent-push revocation risk).        */
@@ -272,6 +277,7 @@ test("Scheduler: schedule writes prep+go rows and arms the earliest alarm; repla
   await post(s, "/schedule", { id: json.id, seq: 1, goAt: now + 90000, prepAt: now + 80000, lift: "Squat" });
   assert.equal(store.map.get("row:" + json.id + ":go").kind, "go");
   assert.equal(store.map.get("row:" + json.id + ":prep").at, now + 80000);
+  assert.equal(store.map.get("row:" + json.id + ":go").at - store.map.get("row:" + json.id + ":prep").at, 10000, "prep is a full 10 s before GO");
   assert.equal(await store.getAlarm(), now + 80000);
   /* a new rest replaces both rows — the old prep can never leak through */
   await post(s, "/schedule", { id: json.id, seq: 2, goAt: now + 30000, lift: "Bench" });
@@ -305,6 +311,7 @@ test("a late prep keeps the GO row and fires the heads-up immediately (GYM-4)", 
   assert.equal(sent.length, 1, "the late heads-up fires immediately");
   const body = JSON.parse(await L.decryptPush(new Uint8Array(sent[0].opts.body), sub.keys.pair, sub.keys.authB64));
   assert.equal(body.notification.title, "Rest almost done");
+  assert.equal(body.notification.body, "Get ready — Squat · set 2/3", "the heads-up names the exercise");
   assert.equal(store.map.get("row:" + json.id + ":prep"), undefined, "sent prep row deleted");
   assert.ok(store.map.get("row:" + json.id + ":go"), "GO still pending");
 });
@@ -328,6 +335,7 @@ test("a late GO fires immediately instead of dropping the schedule (GYM-4)", asy
   assert.equal(sent.length, 1);
   const body = JSON.parse(await L.decryptPush(new Uint8Array(sent[0].opts.body), sub.keys.pair, sub.keys.authB64));
   assert.equal(body.notification.title, "Rest done — GO");
+  assert.equal(body.notification.body, "Up now — Squat · set 2/3", "the GO banner names the exercise");
   assert.equal(store.map.get("row:" + json.id + ":go"), undefined, "sent GO row deleted");
 });
 

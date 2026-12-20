@@ -20,8 +20,8 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  /* One silent heads-up per rest this many s before GO (15 s since v384; push latency ate ~5 s of 10). */
-  var PRE_NOTIFY_SEC = 15;
+  /* One silent heads-up per rest this many s before GO (10 s). */
+  var PRE_NOTIFY_SEC = 10;
 
   /**
    * @typedef {{phase: string, secs: number, progress: number, label: string,
@@ -133,7 +133,7 @@
     }
 
     /** Away pushes ride a Worker (P2): the shell POSTs this schedule. The
-        GO time is the machine's own endMs; prepAt mirrors the 15 s heads-up
+        GO time is the machine's own endMs; prepAt mirrors the 10 s heads-up
         and is omitted when the rest is too short to have one.            */
     function pushSchedule() {
       var goAt = rest.endMs;
@@ -246,5 +246,5 @@
     };
   }
 
-  return { createRestController: createRestController };
+  return { createRestController: createRestController, PRE_NOTIFY_SEC: PRE_NOTIFY_SEC };
 });
