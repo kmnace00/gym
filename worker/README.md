@@ -70,7 +70,7 @@ runs — everything except the actual delivery to a push service.
   in-app GO time so a live page cancels its own push at GO (its tick beats
   the alarm by ~3.5 s); when the page is hidden, GO fires at rest end (on
   time) and a suspended page gets the banner — which is the entire point.
-  The 15 s heads-up push is armed when the page goes hidden
+  The 10 s heads-up push is armed when the page goes hidden
   (`visibilitychange`), so an on-app rest never banners; a late schedule
   fires due rows immediately instead of rejecting the whole rest.
 - **Clearing**: the declarative payload sets top-level `mutable: true` so

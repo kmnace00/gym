@@ -42,11 +42,11 @@
   function st(d, i) { return getLift(payload.state, d, i, DAYS[d].ex[i]); }
   function ex() { return DAYS[cur].ex[idx]; }
   function curSt() { return st(cur, idx); }
-  /* B6-09: effective set targets — deload-reduced, else the programme `s`. */
+  /* B6-09: deload-reduced set targets, else programme s. */
   function effSets(e) { return deloadActive(payload) ? deloadSets(e) : e.s; }
   /** First open lift of the day for the effective (deload-aware) target. */
   function firstOpen(from) { return firstOpenLift(cur, payload.state, from, effSets); }
-  /* N6/N10: learned pace from 6 timed sessions (>=3), outside the payload. */
+  /* N6/N10: learned pace from timed sessions (>=3), outside payload. */
   var CALIB_KEY = "gym-calibration";
   function learnedCal() {
     try { var c = JSON.parse(localStorage.getItem(CALIB_KEY) || "null"); return c && typeof c === "object" ? c : null; }
@@ -264,14 +264,14 @@
     return !saveDirty && !saveTimer && !editingValue && restCtl.view().phase === "idle"
       && editSet < 0 && modal.hidden && summary.hidden;
   }
-  /* v415: why Reload can't fire yet — spoken, never silent. */
+  /* why Reload can't fire yet — spoken, never silent. */
   function blockReloadCopy() {
     if (updateBarText) updateBarText.textContent = saveFailed
       ? "Can't reload yet — save failed; use the save bar above."
       : "Can't reload yet — another tab saved newer data; reload from the save bar above.";
     if (updateBar) updateBar.hidden = false;
   }
-  /* N3 v416: discharge scheduled (setTimeout 0), never sync in-handler. */
+  /* N3 v416: scheduled (setTimeout 0), never sync in-handler. */
   var dischargeTimer = null;
   function scheduleDischarge() {
     if (dischargeTimer) return;
@@ -399,7 +399,7 @@
     }
   }
 
-  /* v403: print resurrects #dayView, stale outside day view — refresh it. */
+  /* v403: print resurrects #dayView — refresh it. */
   window.addEventListener("beforeprint", function () { renderDay(); });
 
   function renderDay() {
@@ -511,7 +511,7 @@
     }
     if (newest && (newest.deload || Stats.isPartialEntry(newest))) {
       var de = ex(), dtxt;
-      /* ND-2: esc'd innerHTML, bounded numbers/fixed words (v415 BACKLOG). */
+      /* ND-2: esc'd innerHTML, bounded numbers/fixed words. */
       var prevLoad = function (l) { return esc(loadLabel(l, de)) + (de.assist ? assistSr(l) : ""); };
       if (newest.sets && newest.sets.length) dtxt = newest.sets.map(function (st) { return prevLoad(st.load) + "×" + esc(st.reps); }).join(" · ");
       else dtxt = prevLoad(newest.load) + "×" + esc(newest.reps) + " × " + esc(newest.setsDone || 1) + ((newest.setsDone || 1) === 1 ? " set" : " sets");
@@ -606,7 +606,7 @@
   /* ND-2: sr-only suffix after assist numbers (" lb help" / " bodyweight") */
   function assistSr(load) { return '<span class="sr-only">' + (load > 0 ? " lb help" : " bodyweight") + "</span>"; }
   function loadNumSr(load, e) { return esc(loadNum(load, e)) + (e && e.assist ? assistSr(load) : ""); }
-  /* ND-2: only #loadVal writer; assist mids labelled, others bare (v393). */
+  /* ND-2: only #loadVal writer; assist mids labelled. */
   function loadMid(e, s, wl) {
     var el = document.getElementById("loadVal");
     el.textContent = s.swapAlt ? swLoadLabel(wl)
@@ -802,7 +802,7 @@
         }
       }
     }
-    /* N7 (v415 BACKLOG note): ramp is display-only, before set 1. */
+    /* N7: ramp is display-only, before set 1. */
     paintRamp(e, s, wl, sw);
 
     var complete = s.done >= effSets(e);
@@ -1195,7 +1195,7 @@
   undoBtn.onclick = undoSet;
   undoSetBtn.onclick = undoSet;
 
-  /* -- session timer — derived from the persisted active session clock -- */
+  /* -- session timer — from the persisted active session clock -- */
   var sInt = null;
   function sessionSecs() { return Gym.sessionElapsedSec(payload); }
   function tickSession() {
@@ -1355,7 +1355,7 @@
   var MAX_LOAD = 2000, MAX_REPS = 999;
   function clampLoad(v) { return Math.min(MAX_LOAD, Math.max(0, v)); }
   function clampReps(v) { return Math.min(MAX_REPS, Math.max(1, v)); }
-  /* Steppers target any lift: lift view = current, rest prep = its target (B5-02). */
+  /* Steppers target any lift: lift view = current, rest prep = its target. */
   function stepLoad(d, tIdx) {
     if (tIdx === undefined || tIdx < 0) tIdx = idx;
     var s = st(cur, tIdx), e = DAYS[cur].ex[tIdx];
@@ -1476,9 +1476,9 @@
         else if (n.load === 0) l = " · bodyweight";
         else l = " · Load " + q.load;
       }
-      t = n ? "Up next — " + nm + " · " + effSets(n) + " × " + n.r + (n.top > n.r ? "–" + n.top : "") + l : "Last lift done — workout complete";
+      t = n ? "Up next — " + nm + " · " + effSets(n) + " × " + n.r + (n.top > n.r ? "–" + n.top : "") + l : "Last lift done — " + (s.swapAlt || e.n) + " · workout complete";
     } else {
-      t = "Up next — Set " + (s.done + 1) + " of " + effSets(e) + " · " + s.reps + " " + pl(s.reps, "rep") +
+      t = "Up next — " + (s.swapAlt || e.n) + " · Set " + (s.done + 1) + " of " + effSets(e) + " · " + s.reps + " " + pl(s.reps, "rep") +
         (s.swapAlt ? (wl > 0 ? " · load " + wl : " · start light")
           : e.assist ? " · " + assistWord(s.load)
             : (e.load === null ? (s.load > 0 ? " · load " + s.load : " · start light") : (e.load === 0 ? " · bodyweight" : " · load " + s.load)));
@@ -1600,7 +1600,7 @@
   }
   resetLiftBtn.onclick = function () { twoTap(this, "Tap again to restart", doRestartLift); };
 
-  /* B6-07 + N14: one swap control; locks once sets exist (entry marker). */
+  /* B6-07 + N14: one swap control; locks once sets exist. */
   function lastSwapLoad(name) {
     var hist = (payload.liftHistory || {})[cur + ":" + idx] || [];
     for (var i = hist.length - 1; i >= 0; i--) {
@@ -1689,7 +1689,7 @@
       vol += Stats.entryVolume({ sets: s.sets || [], load: s.load, reps: s.reps, setsDone: s.done || 0, bw: val.bw, assist: val.assist }, payload.bodyweight);
     }
     vol = Math.round(vol);
-    /* session date, not wall clock (B3-11); v405 sid rule — see finishSid. */
+    /* session date, not wall clock; v405 sid rule — see finishSid. */
     var sessionDay = Gym.sessionDate(payload);
     var finishSid = entry ? entry.id : (payload.active && payload.active.id);
     var prs = Stats.personalRecords(payload, DAYS, progressMetric).filter(function (p) { return p.sid ? p.sid === finishSid : p.date === sessionDay; }).length;
@@ -1883,7 +1883,7 @@
     if (modal.contains(document.activeElement) && menuBtn && menuBtn.getClientRects().length) menuBtn.focus();
     if (modal.contains(document.activeElement) && document.activeElement) document.activeElement.blur();
     modal.hidden = true;
-    /* N3 v416: schedule only — the coalesce may still be the busy term. */
+    /* N3 v416: schedule only — coalesce may still be busy. */
     scheduleDischarge();
   }
   function openModal() {
@@ -2255,7 +2255,7 @@
   /* one promise chain + monotonic seq (keepalive = cancels outlive page) */
   function pushPost(path, payload) {
     if (!pushReady()) return;
-    /* two live pages share gym-push — take max(seq) (v415 BACKLOG). */
+    /* two live pages share gym-push — take max(seq). */
     try {
       var stored = JSON.parse(localStorage.getItem("gym-push") || "null");
       if (stored && stored.id === pushRec.id && (stored.seq || 0) > (pushRec.seq || 0)) pushRec.seq = stored.seq;
@@ -2283,10 +2283,11 @@
       }).catch(function () {});
     }).catch(function () {});
   }
-  /* the banner's one variable line (Worker caps it so both ends agree) */
+  /* banner lift line: exercise name first (Worker caps at 24 chars) */
   function pushLiftLine() {
-    return (restCtl.view().nextText || "").replace(/^Up next —\s*/, "")
-      .replace(/[<>\\{}[\]`|]/g, "").replace(/\s+/g, " ").trim();
+    var p = (restCtl.view().nextText || "").replace(/^(Up next|Last lift done) —\s*/, "").split(" · ");
+    var m = /^Set (\d+) of (\d+)$/.exec(p[1] || ""), d = m ? " · " + m[1] + "/" + m[2] : "";
+    return (p[0] + (p[0].length + d.length <= 24 ? d : "")).replace(/[<>\\{}[\]`|]/g, "").replace(/\s+/g, " ").trim();
   }
   function applyPushEffect(e) {
     if (e.type === "pushSchedule") {
@@ -2344,8 +2345,8 @@
         .then(function () {
           var v = restCtl.view();
           if (v.phase === "active" && v.secs > 0) {
-            var goAt = Date.now() + v.secs * 1000;
-            pushIntent = { goAt: goAt, prepAt: v.secs > 15 ? goAt - 15000 : 0, lift: pushLiftLine() };
+            var goAt = Date.now() + v.secs * 1000, lead = Gym.PRE_NOTIFY_SEC * 1000;
+            pushIntent = { goAt: goAt, prepAt: v.secs > Gym.PRE_NOTIFY_SEC ? goAt - lead : 0, lift: pushLiftLine() };
             pushPost("/api/schedule", { goAt: goAt + PUSH_GO_DELAY, prepAt: 0, lift: pushIntent.lift });
           }
           return undefined;
@@ -2389,7 +2390,7 @@
   if (pushRec && pushRec.id) pushPost("/api/cancel", {});
   pushResync();
 
-  /* two-tap confirm (v367; BACKLOG). */
+  /* two-tap confirm (v367). */
   var armedFn = null, armedUntil = 0, armedBtn = null, armedT = null, armedNodes = null, armedAria = null;
   function restoreArmed() {
     if (!armedBtn) return;
@@ -2572,7 +2573,7 @@
     downloadText(Gym.quarantineRaw() || "", "gym-quarantine-" + Gym.dateKey() + ".json", "application/json");
   };
 
-  /* v389: reload payload in place (boot minus wiring); consent or clean. */
+  /* v389: reload payload in place; consent or clean. */
   function reloadFromStorage() {
     resetEdit(); planMsg = ""; timerIdle("", "");
     var loaded = Gym.load();
@@ -2594,7 +2595,7 @@
     clearUndo();
     render(); syncClock();
     scheduleDischarge();
-    /* v392: render rebuilt tabs/list — focus is gone; land on the day tab. */
+    /* v392: render rebuilt tabs/list — land on the day tab. */
     var dt = document.querySelector('.daytab[data-day="' + cur + '"]');
     if (dt) dt.focus();
     if (!dataWarn) { saveBarMsg = "Updated in another tab ✓"; syncSaveBar(); }
@@ -2675,7 +2676,7 @@
     if (updateBar) updateBar.hidden = false;
   };
   document.getElementById("updateBarLater").onclick = function () {
-    /* v416 NIT-2: Later = "not now" — cancel the intent; bar returns unarmed. */
+    /* v416 NIT-2: Later cancels the intent; bar returns unarmed. */
     pendingReload = false;
     if (updateBar) updateBar.hidden = true;
   };

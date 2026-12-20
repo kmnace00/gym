@@ -67,7 +67,7 @@ test("start opens an active rest with the shell's labels and three effects", () 
   assert.equal(out.view.msg, "Stretch — set up the next set.");
   assert.equal(out.view.nextText, "Up next — Set 2 of 3");
   assert.equal(out.view.skipLabel, "End rest");
-  assert.deepEqual(out.effects, [{ type: "closeDetails" }, { type: "blurIfOutside" }, { type: "pushSchedule", goAt: 90000, prepAt: 75000 }]);
+  assert.deepEqual(out.effects, [{ type: "closeDetails" }, { type: "blurIfOutside" }, { type: "pushSchedule", goAt: 90000, prepAt: 80000 }]);
 });
 
 test("start captures the lift for a pending advance, and prep shows while resting", () => {
@@ -109,16 +109,20 @@ test("tick flips to GO with vibrate → beep → notify", () => {
   assert.deepEqual(out.effects, [{ type: "vibrate", ms: 200 }, { type: "beep" }, { type: "notify" }, { type: "pushCancel" }]);
 });
 
-test("tick fires one silent heads-up at 15 s left; GO still notifies", () => {
+test("tick fires one silent heads-up at 10 s left; GO still notifies 10 s later", () => {
   const s = mk();
   s.ctl.start(90, "Fri — set 1 done", false, "", "Up next — Set 2 of 3");
-  s.clock.t = 75000; // ceil(15 s) — heads-up lands here
+  s.clock.t = 79999; // 1 ms short of the full 10 s lead — still quiet
+  assert.deepEqual(s.ctl.tick(s.clock.t).effects, []);
+  s.clock.t = 80000; // exactly 10 s before GO (90 s) — heads-up lands here
   const prep = s.ctl.tick(s.clock.t);
   assert.equal(prep.state.phase, "active");
   assert.deepEqual(prep.effects, [{ type: "notifyPrep" }]);
-  s.clock.t = 75500;
+  s.clock.t = 80500;
   assert.deepEqual(s.ctl.tick(s.clock.t).effects, []); // 200 ms ticks must not repeat it
-  s.clock.t = 90000;
+  s.clock.t = 89999; // 1 ms before GO — still only the heads-up so far
+  assert.deepEqual(s.ctl.tick(s.clock.t).effects, []);
+  s.clock.t = 90000; // exactly 10 s after the heads-up
   const go = s.ctl.tick(s.clock.t);
   assert.equal(go.state.phase, "go");
   assert.deepEqual(go.effects, [{ type: "vibrate", ms: 200 }, { type: "beep" }, { type: "notify" }, { type: "pushCancel" }]);
@@ -127,10 +131,10 @@ test("tick fires one silent heads-up at 15 s left; GO still notifies", () => {
 test("an extended rest keeps its heads-up used; +15 at GO starts a fresh one", () => {
   const s = mk();
   s.ctl.start(90, "Fri — set 1 done", false, "", "");
-  s.clock.t = 75000;
+  s.clock.t = 80000;
   assert.deepEqual(s.ctl.tick(s.clock.t).effects, [{ type: "notifyPrep" }]);
   s.clock.t = 85000;
-  assert.deepEqual(s.ctl.extend15().effects, [{ type: "pushSchedule", goAt: 105000, prepAt: 90000 }]);
+  assert.deepEqual(s.ctl.extend15().effects, [{ type: "pushSchedule", goAt: 105000, prepAt: 95000 }]);
   s.clock.t = 100000; // +15 pushed GO out to 105 s; no second heads-up on the way
   const late = s.ctl.tick(s.clock.t);
   assert.equal(late.state.phase, "active");
@@ -138,7 +142,7 @@ test("an extended rest keeps its heads-up used; +15 at GO starts a fresh one", (
   s.clock.t = 105000;
   assert.equal(s.ctl.tick(s.clock.t).state.phase, "go");
   s.ctl.extend15(); // a 15 s rest from GO resets the flag
-  s.clock.t = 110000; // inside the 15 s window again
+  s.clock.t = 110000; // 10 s left of the fresh 15 s rest
   assert.deepEqual(s.ctl.tick(s.clock.t).effects, [{ type: "notifyPrep" }]);
 });
 
@@ -243,7 +247,7 @@ test("extend15 adds time while resting and restarts a 15 s rest at GO", () => {
   assert.equal(out.view.phase, "active");
   assert.equal(out.view.secs, 15);
   assert.equal(out.view.label, "Fri — set 1 done"); // +15 at GO keeps the lift label
-  assert.deepEqual(out.effects, [{ type: "closeDetails" }, { type: "blurIfOutside" }, { type: "pushSchedule", goAt: 105000, prepAt: 0 }]); /* a 15 s rest is exactly the heads-up: no prep push */
+  assert.deepEqual(out.effects, [{ type: "closeDetails" }, { type: "blurIfOutside" }, { type: "pushSchedule", goAt: 105000, prepAt: 95000 }]); /* a 15 s rest keeps a full 10 s heads-up */
   const idle = mk();
   assert.deepEqual(idle.ctl.extend15().effects, []);
   assert.equal(idle.ctl.view().phase, "idle");
@@ -360,11 +364,12 @@ test("view carries session elapsed seconds when the host provides them (B3-16)",
 
 /* ── P2: away-push effects (the Worker schedule rides these) ───────────── */
 
-test("pushSchedule carries the machine's own endMs and mirrors the 15 s heads-up", () => {
+test("pushSchedule carries the machine's own endMs and mirrors the 10 s heads-up", () => {
   const s = mk();
   const out = s.ctl.start(90, "Fri — set 1 done", false, "", "");
   const e = out.effects[out.effects.length - 1];
-  assert.deepEqual(e, { type: "pushSchedule", goAt: 90000, prepAt: 75000 });
+  assert.deepEqual(e, { type: "pushSchedule", goAt: 90000, prepAt: 80000 });
+  assert.equal(e.goAt - e.prepAt, 10000, "the early push is a full 10 s before GO");
 });
 
 test("a rest too short for a heads-up omits prepAt from the push schedule", () => {
@@ -372,14 +377,14 @@ test("a rest too short for a heads-up omits prepAt from the push schedule", () =
   const out = s.ctl.start(8, "Fri — set 1 done", false, "", "");
   const e = out.effects[out.effects.length - 1];
   assert.deepEqual(e, { type: "pushSchedule", goAt: 8000, prepAt: 0 });
-  /* exactly 15 s is not strictly more than the heads-up: no prep push */
+  /* exactly 10 s is not strictly more than the heads-up: no prep push */
   const s2 = mk();
-  const out2 = s2.ctl.start(15, "Fri — set 1 done", false, "", "");
+  const out2 = s2.ctl.start(10, "Fri — set 1 done", false, "", "");
   assert.equal(out2.effects[out2.effects.length - 1].prepAt, 0);
-  /* 16 s gets one */
+  /* 11 s gets one, a full 10 s in */
   const s3 = mk();
-  const out3 = s3.ctl.start(16, "Fri — set 1 done", false, "", "");
-  assert.deepEqual(out3.effects[out3.effects.length - 1], { type: "pushSchedule", goAt: 16000, prepAt: 1000 });
+  const out3 = s3.ctl.start(11, "Fri — set 1 done", false, "", "");
+  assert.deepEqual(out3.effects[out3.effects.length - 1], { type: "pushSchedule", goAt: 11000, prepAt: 1000 });
 });
 
 test("pause cancels the away push; resume re-arms it from the resume moment", () => {
@@ -390,7 +395,7 @@ test("pause cancels the away push; resume re-arms it from the resume moment", ()
   assert.deepEqual(paused.effects, [{ type: "pushCancel" }]);
   s.clock.t = 150000; // a long pause — the resumed GO must move with it
   const resumed = s.ctl.resume();
-  assert.deepEqual(resumed.effects, [{ type: "pushSchedule", goAt: 210000, prepAt: 195000 }]);
+  assert.deepEqual(resumed.effects, [{ type: "pushSchedule", goAt: 210000, prepAt: 200000 }]);
 });
 
 test("extending a paused rest emits no push schedule — there is no GO moment", () => {
@@ -403,7 +408,7 @@ test("extending a paused rest emits no push schedule — there is no GO moment",
   assert.deepEqual(out.effects, []);
   /* and resuming the extended pause schedules with the extra time */
   s.clock.t = 150000;
-  assert.deepEqual(s.ctl.resume().effects, [{ type: "pushSchedule", goAt: 225000, prepAt: 210000 }]);
+  assert.deepEqual(s.ctl.resume().effects, [{ type: "pushSchedule", goAt: 225000, prepAt: 215000 }]);
 });
 
 test("GO cancels the away push so a live page never sees a push banner", () => {
