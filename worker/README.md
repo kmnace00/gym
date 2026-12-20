@@ -73,6 +73,14 @@ runs — everything except the actual delivery to a push service.
   The 15 s heads-up push is armed when the page goes hidden
   (`visibilitychange`), so an on-app rest never banners; a late schedule
   fires due rows immediately instead of rejecting the whole rest.
+- **Clearing**: the declarative payload sets top-level `mutable: true` so
+  iOS wakes `sw.js` and allows the banner to be closed later (immutable
+  declarative banners never close on iOS). `sw.js` schedules a close of the
+  `gym-rest` tag at 32 s — past WebKit's 30 s minimum before `close()` works
+  — and a newer push resets that timer; the page also clears on app return,
+  boot, and rest state changes. A push that arrives while the app is closed
+  can only be closed by the service worker while it stays alive, or when the
+  app is next opened (iOS allows no silent remote dismissal).
 - **Accepted races**: delivery lags the alarm by ~1–3 s; skipping a rest on
   the app while the alarm is already firing may still deliver a truthful
   banner; being offline when a rest starts means no away push for that rest

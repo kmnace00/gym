@@ -948,7 +948,7 @@
 
   /* ── rest timer (timestamp-based: honest if the phone sleeps) ── */
   /* restctl orchestrates; shell paints. */
-  var rInt = null, rArmT = null, restPrepIdx = -1;
+  var rInt = null, rArmT = null, restPrepIdx = -1, lastRestPhase = "idle";
 
   function resetPauseUi() { timerBar.classList.remove("paused"); pauseBtn.textContent = "Pause"; }
   function stopInterval() { if (rInt) { clearInterval(rInt); rInt = null; } }
@@ -1002,6 +1002,11 @@
       }
       else if (e.type === "closeDetails") setRestDetails(false);
       else if (e.type === "blurIfOutside") { if (document.activeElement && !timerBar.contains(document.activeElement)) document.activeElement.blur(); }
+    }
+    if (out.view.phase !== lastRestPhase) {
+      lastRestPhase = out.view.phase;
+      /* every transition except into GO makes the previous banner stale */
+      if (out.view.phase !== "go") clearRestNotifications();
     }
     renderRestView(out.view);
     scheduleDischarge();
@@ -2175,11 +2180,13 @@
     renderCalib();
     setMsg("Clock learning reset — starter values until 3 new timed sessions.");
   };
-  /* SW/notify (v204): heads-up + GO share the `gym-rest` tag, 30 s TTL. */
-  var restEndEst = 0, notifyCloseT = null;
-  var NOTIFY_TTL_MS = 30000;
-  function closeRestNotification(handle) {
-    if (handle && handle.close) { try { handle.close(); } catch (e) {} return; }
+  /* SW/notify: heads-up + GO share the gym-rest tag. iOS ignores close() on a
+     notification under 30 s (WebKit 309940), so auto-clear and stale clears
+     retry at 32 s; each shown banner resets the timer (GO supersedes prep). */
+  var restEndEst = 0, notifyCloseT = null, notifyHandle = null;
+  var NOTIFY_TTL_MS = 32000;
+  function closeRestNotification() {
+    if (notifyHandle && notifyHandle.close) { try { notifyHandle.close(); } catch (e) {} notifyHandle = null; }
     if (!navigator.serviceWorker || !navigator.serviceWorker.ready) return;
     navigator.serviceWorker.ready.then(function (reg) {
       if (!reg || !reg.getNotifications) return;
@@ -2189,13 +2196,17 @@
       });
     }).catch(function () {});
   }
-  /* GO replaces the heads-up's close timer. */
-  function scheduleNotifyClose(handle) {
+  function scheduleNotifyClose() {
     if (notifyCloseT) clearTimeout(notifyCloseT);
     notifyCloseT = setTimeout(function () {
       notifyCloseT = null;
-      closeRestNotification(handle);
+      closeRestNotification();
     }, NOTIFY_TTL_MS);
+  }
+  function clearRestNotifications() {
+    if (!notifyAllowed()) return;
+    closeRestNotification();
+    scheduleNotifyClose();
   }
   function notifyRestDone(kind) {
     if (!notifyOn() || !window.Notification || window.Notification.permission !== "granted" || !document.hidden) return;
@@ -2205,14 +2216,18 @@
     if (navigator.serviceWorker && navigator.serviceWorker.ready) {
       navigator.serviceWorker.ready.then(function (reg) {
         if (reg && reg.showNotification) {
+          notifyHandle = null;
           reg.showNotification(title, opts);
           scheduleNotifyClose();
         }
       }).catch(function () {});
       return;
     }
-    try { scheduleNotifyClose(new Notification(title, opts)); } catch (e) {}
+    try { notifyHandle = new Notification(title, opts); scheduleNotifyClose(); } catch (e) {}
   }
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) clearRestNotifications();
+  });
 
   /* -- Web Push (P2): away banners via worker (worker/README.md) -- */
   var PUSH_API = "https://gym-push.kmnace00.workers.dev";
@@ -2626,6 +2641,7 @@
   if (idx >= DAYS[cur].ex.length || idx < 0) idx = 0;
   sessBtn.title = "Workout timer — starts automatically on your first set";
   initNotify();
+  clearRestNotifications();
   updateFoot();
   /* resume a clock that was running before the reload */
   if (payload.active && payload.active.runningSince) {

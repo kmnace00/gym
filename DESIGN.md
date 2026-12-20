@@ -590,8 +590,10 @@ Rules (each one is today's app.js behaviour, preserved byte for byte):
   `skip(false)` is the button itself and is never guarded.
 - Once per rest at 15 s left: `notifyPrep` (silent heads-up, no buzz). Both
   banners share the `gym-rest` tag (GO replaces the heads-up) and auto-close
-  after 30 s. Effect order at GO: `vibrate(200)`, `beep`, `notify`.
-  At next-lift: `advanceTo`, `commit`, `render`.
+  at 32 s — past iOS's 30 s floor below which `close()` is ignored (WebKit
+  309940) — and clear at once when the rest state changes or the app returns
+  (a young banner gets a follow-up pass). Effect order at GO:
+  `vibrate(200)`, `beep`, `notify`. At next-lift: `advanceTo`, `commit`, `render`.
 - `cancelPendingAdvance()` never emits effects and its callers do not re-render.
 - `extend15()` at GO restarts a 15 s rest with `ctx.label` (which stays `""`, as today).
 - Interval stays in `app.js`: the shell starts it only while `view.ticking`

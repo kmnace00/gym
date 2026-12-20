@@ -106,6 +106,8 @@ test("banner text: fixed strings, sanitized lift line, silent prep", () => {
   const go = L.buildNotification("go", "Squat · set 2/3");
   const prep = L.buildNotification("prep", "Squat · set 2/3");
   assert.equal(go.web_push, 8030, "declarative marker");
+  assert.equal(go.mutable, true, "mutable lets iOS wake the SW and close the banner later");
+  assert.equal(prep.mutable, true, "the heads-up must be closable too");
   assert.equal(go.notification.title, "Rest done — GO");
   assert.equal(go.notification.body, "Up now — Squat · set 2/3");
   assert.equal(go.notification.silent, false);
@@ -384,6 +386,7 @@ test("Scheduler: alarm fires due rows — the captured body decrypts to the decl
   assert.equal(sent[0].opts.headers["Content-Encoding"], "aes128gcm");
   const body = JSON.parse(await L.decryptPush(new Uint8Array(sent[0].opts.body), sub.keys.pair, sub.keys.authB64));
   assert.equal(body.web_push, 8030);
+  assert.equal(body.mutable, true, "the sent payload carries the top-level mutable flag");
   assert.equal(body.notification.title, "Rest done — GO");
   assert.equal(body.notification.body, "Up now — Squat · set 2/3");
   assert.equal(store.map.get("row:" + json.id + ":go"), undefined, "sent row is deleted");

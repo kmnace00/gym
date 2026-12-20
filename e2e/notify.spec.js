@@ -32,27 +32,33 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => { if (server) await new Promise((r) => server.close(r)); });
 
-async function armedPage(page) {
-  await page.addInitScript(() => {
+async function armedPage(page, opts) {
+  var o = opts || {};
+  await page.addInitScript(({ seed, floor }) => {
     window.__shown = [];
     window.__closed = [];
     window.__live = [];
     const live = window.__live;
+    const mk = (t, opt) => {
+      const n = { title: t, options: opt, shownAt: Date.now() };
+      n.close = () => {
+        /* WebKit 309940: iOS ignores close() on a notification under 30 s. */
+        if (floor && Date.now() - n.shownAt < floor) return;
+        const i = live.indexOf(n);
+        if (i >= 0) live.splice(i, 1);
+        window.__closed.push(t);
+      };
+      return n;
+    };
+    if (seed) live.push(mk(seed, { tag: "gym-rest" }));
     const reg = {
-      showNotification: (t, o) => {
+      showNotification: (t, opt) => {
         /* Same tag replaces the old banner, as a real SW registration does. */
-        const prior = live.findIndex((n) => n.options.tag === o.tag);
+        const prior = live.findIndex((n) => n.options.tag === opt.tag);
         if (prior >= 0) live.splice(prior, 1);
-        const n = {
-          title: t, options: o,
-          close: () => {
-            const i = live.indexOf(n);
-            if (i >= 0) live.splice(i, 1);
-            window.__closed.push(t);
-          }
-        };
+        const n = mk(t, opt);
         live.push(n);
-        window.__shown.push([t, o]);
+        window.__shown.push([t, opt]);
         return Promise.resolve();
       },
       getNotifications: (query) => Promise.resolve(live.filter((n) => !query || !query.tag || n.options.tag === query.tag))
@@ -63,7 +69,7 @@ async function armedPage(page) {
     });
     window.Notification = { permission: "granted", requestPermission: () => Promise.resolve("granted") };
     Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-  });
+  }, { seed: o.seed || null, floor: o.minCloseMs || 0 });
   await page.clock.install({ time: new Date("2026-11-13T10:00:00") });
   await page.goto(base);
   await page.evaluate(() => localStorage.setItem("gym-notify", "1"));
@@ -110,19 +116,58 @@ test("GO notification body says Up now, matching the in-app rest line (U137)", a
   expect(shown[1][1].body).not.toContain("Up next —");
 });
 
-test("each banner auto-closes 30 s after it appears (GO replaces the heads-up timer)", async ({ page }) => {
-  await armedPage(page);
+test("each banner auto-closes 32 s after it appears (GO replaces the heads-up timer)", async ({ page }) => {
+  await armedPage(page, { minCloseMs: 30000 });
   await startRest(page);
   await page.clock.runFor(181000); // heads-up at 165 s, GO at 180 s
   expect(await page.evaluate(() => window.__shown.length)).toBe(2);
   expect(await page.evaluate(() => window.__live.length)).toBe(1);
 
-  await page.clock.runFor(20000); // the heads-up's old 30 s timer was replaced
+  await page.clock.runFor(30000); // 31 s after GO: timer not due yet
   expect(await page.evaluate(() => window.__closed.length)).toBe(0);
 
-  await page.clock.runFor(10000); // 30 s after GO
+  await page.clock.runFor(1000); // 32 s after GO — past iOS's 30 s close floor
   expect(await page.evaluate(() => window.__closed)).toEqual(["Rest done — GO"]);
   expect(await page.evaluate(() => window.__live.length)).toBe(0);
+});
+
+test("returning to the app clears a lingering rest banner at once", async ({ page }) => {
+  await armedPage(page);
+  await startRest(page);
+  await page.clock.runFor(166000); // heads-up shown at 165 s
+  expect(await page.evaluate(() => window.__live.length)).toBe(1);
+  await setHidden(page, false); // back in the app
+  await expect.poll(() => page.evaluate(() => window.__live.length)).toBe(0);
+  expect(await page.evaluate(() => window.__closed)).toEqual(["Rest almost done — get ready"]);
+});
+
+test("a banner too young to close is cleared by the follow-up pass after 32 s", async ({ page }) => {
+  await armedPage(page, { minCloseMs: 30000 });
+  await startRest(page);
+  await page.clock.runFor(181000); // GO shown at 180 s
+  await setHidden(page, false); // return 1 s after GO: close() is ignored
+  await page.clock.runFor(2000);
+  expect(await page.evaluate(() => window.__live.length)).toBe(1);
+  expect(await page.evaluate(() => window.__closed.length)).toBe(0);
+  await page.clock.runFor(32000); // past the 30 s floor: the follow-up clears it
+  expect(await page.evaluate(() => window.__live.length)).toBe(0);
+  expect(await page.evaluate(() => window.__closed)).toEqual(["Rest done — GO"]);
+});
+
+test("pausing a rest clears its stale heads-up banner", async ({ page }) => {
+  await armedPage(page);
+  await startRest(page);
+  await page.clock.runFor(166000); // heads-up shown at 165 s
+  expect(await page.evaluate(() => window.__live.length)).toBe(1);
+  await page.locator("#pauseRest").click();
+  await expect.poll(() => page.evaluate(() => window.__live.length)).toBe(0);
+  expect(await page.evaluate(() => window.__closed)).toEqual(["Rest almost done — get ready"]);
+});
+
+test("boot clears a rest banner left from a previous session", async ({ page }) => {
+  await armedPage(page, { seed: "Rest done — GO" });
+  await expect.poll(() => page.evaluate(() => window.__live.length)).toBe(0);
+  expect(await page.evaluate(() => window.__closed)).toEqual(["Rest done — GO"]);
 });
 
 test("a thawed tick far past the rest's end stays silent (no stale banner)", async ({ page }) => {

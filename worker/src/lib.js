@@ -212,6 +212,9 @@ function buildNotification(kind, lift) {
   lift = sanitizeLift(lift);
   return {
     web_push: 8030,
+    /* mutable wakes the service worker on Safari so the banner can be closed
+       later; an immutable declarative notification never closes on iOS.   */
+    mutable: true,
     notification: {
       title: go ? "Rest done — GO" : "Rest almost done",
       body: lift ? (go ? "Up now — " + lift : "Get ready — " + lift) : (go ? "Next set is up" : "Next set soon"),

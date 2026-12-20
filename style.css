@@ -166,12 +166,9 @@ h1{
 /* one secondary-size meta line: reps · load · RIR · rest */
 .pres{flex:none;font-size:13.5px;line-height:1.35;color:var(--muted);margin:0;font-variant-numeric:tabular-nums}
 .pres b{color:var(--ink);font-weight:800}
-/* guide block: cue + tempo. Clamp 4, not 3: under wider-than-SF fonts the
-   nowrap tempo chunk wrapped whole past a 3-line clamp and clipped (Dec 12
-   Linux CI: tempoBottom 324.03 vs guideBottom 304.03; SF leaves ~293px free
-   for the 225.5px tempo). 4 is a max — byte-identical under SF, where the
-   tempo ends on line 3. The tempo wraps, so a font wide enough that the cue
-   alone needs 4 lines still clips (residual, v421). */
+/* guide clamp: 4 lines, not 3 — wider-than-SF fonts wrap the tempo past 3
+   and clip (Linux CI); 4 is byte-identical under SF. A cue alone needing 4
+   lines still clips (residual, v421). */
 .guide{flex:none;margin:8px 0 0;line-height:1.45;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .guide .cue{font-weight:600}
 .cue{display:inline;font-size:15px;line-height:1.5;color:var(--muted)}
@@ -837,33 +834,24 @@ input{caret-color:var(--accent)}
   .dayband{display:none!important}
 }
 
-/* ── menu as a bottom sheet on phone widths ─────────────────────────────
-   PWA pattern from the Nov 2026 AI-UI-design research round: action menus
-   belong in a thumb-reach sheet, not a centred pop-up. The summary card
-   stays centred — it is a reading surface, not a menu. The global
-   reduced-motion rule above already kills this entrance. */
+/* menu bottom sheet (phone widths): thumb-reach pattern; the summary card
+   stays centred (a reading surface, not a menu). Reduced-motion kills the
+   entrance. */
 @media (max-width:560px){
   .modal{align-items:flex-end;padding-left:0;padding-right:0}
   .modal-card{max-width:none;border-radius:20px}
-  /* the grabber is a real element now (was a ::before): a 44px strip pinned
-     over the card's top edge — zero flow height, so the short-phone card
-     keeps its exact old size (the menu fit 390×667 with 0px to spare). The
-     head row rides above it (✕ stays clickable; the title drags). Bar keeps
-     its old position. touch-action:none keeps the browser's scroll out of
-     the gesture. */
+  /* grabber: 44px strip pinned over the top edge, zero flow height (390×667
+     fit); head row rides above it (✕ clickable, title drags); touch-action:none
+     keeps browser scroll out of the gesture. */
   .modal-card{position:relative}
   .grabber{display:flex;position:absolute;top:0;left:0;right:0;flex:none;height:44px;padding-top:12px;justify-content:center;align-items:flex-start;touch-action:none;cursor:grab;z-index:0}
   .grabber::before{content:"";width:36px;height:4px;border-radius:99px;background:var(--line)}
   .modal-head{position:relative;z-index:1;touch-action:none}
-  /* sheet motion, phone only: the card slides up on open and down on close
-     (dismiss along the entrance axis), and a drag writes transform directly
-     with transitions suppressed (tracking is 1:1 — no easing under the
-     finger). Release uses the Vaul curve (steep start, gentle settle) —
-     CSS transitions, never keyframes, so the gesture can catch the sheet
-     mid-flight. The overlay keeps its global .18s bdIn fade — an .5s overlay
-     animation here would override sheetDim's inline background while a drag
-     runs. The global reduced-motion rule turns these into instant snaps, and
-     the JS side detects duration 0 and finishes immediately. */
+  /* sheet motion (phone only): slide on open/close; drag writes transform 1:1
+     with transitions off; release uses the Vaul curve via CSS transitions
+     (never keyframes) so a drag can catch it mid-flight. Overlay keeps its
+     global .18s bdIn fade (a .5s one would fight sheetDim inline bg).
+     Reduced-motion snaps; JS detects duration 0 and finishes immediately. */
   .modal-card{animation:none}
   .modal-card.sheet-settle{transition:transform .5s cubic-bezier(.32,.72,0,1)}
   .modal-card.sheet-snap{transition:transform .3s cubic-bezier(.32,.72,0,1)}

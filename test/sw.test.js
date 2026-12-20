@@ -55,16 +55,26 @@ function dispatch(handler, url) {
 
 /* P2: the push handler must end in exactly one showNotification — iOS
    revokes the subscription when a push shows nothing (worker/README.md).
-   The declarative {"web_push":8030} body needs no SW on Safari 18.4+;
-   this handler is the fallback for older iOS and the other browsers.  */
+   Safari declarative-mutable pushes arrive with e.notification already built
+   and must not be shown again; older iOS and other browsers use the
+   imperative path. Banners auto-close at 32 s (past iOS's 30 s close floor);
+   fake timers drive the clear without waiting. */
+const tick = () => new Promise((r) => setImmediate(r));
+
 function pushListeners(overrides) {
   const o = overrides || {};
   const listeners = {};
   const shown = [];
+  const closed = [];
+  const live = [];
+  const timers = [];
+  const opened = [];
   const sandbox = {
     URL: URL,
     importScripts: () => {},
     GYM_VERSION: "gym-test",
+    setTimeout: (fn, ms) => { const t = { fn: fn, ms: ms, cleared: false }; timers.push(t); return t; },
+    clearTimeout: (t) => { if (t) t.cleared = true; },
     fetch: () => Promise.resolve({ ok: true, clone: () => ({}) }),
     caches: {
       open: () => Promise.resolve({ match: () => Promise.resolve(null), put: () => Promise.resolve(), addAll: () => Promise.resolve() }),
@@ -76,7 +86,16 @@ function pushListeners(overrides) {
       location: { origin: ORIGIN },
       addEventListener: (type, fn) => { listeners[type] = fn; },
       skipWaiting: () => {},
-      registration: { showNotification: (title, opts) => { shown.push({ title: title, opts: opts }); return Promise.resolve(); } },
+      registration: {
+        showNotification: (title, opts) => {
+          shown.push({ title: title, opts: opts });
+          if (o.rejectBody && opts && opts.body && opts.body.indexOf(o.rejectBody) >= 0) return Promise.reject(new Error("bad options"));
+          const n = { title: title, options: opts, close: () => { const i = live.indexOf(n); if (i >= 0) live.splice(i, 1); closed.push(title); } };
+          live.push(n);
+          return Promise.resolve();
+        },
+        getNotifications: (q) => Promise.resolve(live.filter((n) => !q || !q.tag || n.options.tag === q.tag))
+      },
       clients: {
         claim: () => {},
         matchAll: o.matchAll || (() => Promise.resolve([])),
@@ -84,58 +103,43 @@ function pushListeners(overrides) {
       }
     }
   };
-  const opened = [];
   vm.runInNewContext(swSource, sandbox);
-  return { listeners: listeners, shown: shown, opened: opened };
+  const flush = () => { let ran = 0; for (const t of timers) if (!t.cleared) { t.cleared = true; t.fn(); ran++; } return ran; };
+  return { listeners: listeners, shown: shown, closed: closed, live: live, timers: timers, flush: flush, opened: opened };
 }
 
-test("the push handler shows the payload's notification exactly once", async () => {
+test("the push handler shows the payload's notification exactly once and clears it at 32 s", async () => {
   const p = pushListeners();
   let done;
   p.listeners.push({
     data: { json: () => ({ web_push: 8030, notification: { title: "Rest done — GO", body: "Up now — Squat", tag: "gym-rest" } }) },
     waitUntil: (pr) => { done = pr; }
   });
-  await done;
+  await tick();
   assert.equal(p.shown.length, 1, "exactly one banner — a no-show push kills the subscription");
   assert.equal(p.shown[0].title, "Rest done — GO");
   assert.equal(p.shown[0].opts.tag, "gym-rest");
+  assert.equal(p.timers.length, 1, "one clear timer scheduled");
+  assert.equal(p.timers[0].ms, 32000, "clears past iOS's 30 s close floor");
+  assert.equal(p.closed.length, 0, "not closed before the timer");
+  p.flush();
+  await done;
+  assert.deepEqual(p.closed, ["Rest done — GO"]);
 });
 
 test("a rejected showNotification falls back to a minimal banner (never a no-show)", async () => {
-  const shown = [];
+  const p = pushListeners({ rejectBody: "Up now" });
   let done;
-  const listeners = {};
-  const sandbox = {
-    URL: URL,
-    importScripts: () => {},
-    GYM_VERSION: "gym-test",
-    fetch: () => Promise.resolve({ ok: true, clone: () => ({}) }),
-    caches: {
-      open: () => Promise.resolve({ match: () => Promise.resolve(null), put: () => Promise.resolve(), addAll: () => Promise.resolve() }),
-      keys: () => Promise.resolve([]), delete: () => Promise.resolve(true), match: () => Promise.resolve(null)
-    },
-    self: {
-      location: { origin: ORIGIN },
-      addEventListener: (type, fn) => { listeners[type] = fn; },
-      skipWaiting: () => {},
-      registration: { showNotification: (title, opts) => {
-        shown.push({ title: title, opts: opts });
-        if (opts && opts.body && opts.body.indexOf("Up now") >= 0) return Promise.reject(new Error("bad options"));
-        return Promise.resolve();
-      } },
-      clients: { claim: () => {}, matchAll: () => Promise.resolve([]), openWindow: () => Promise.resolve() }
-    }
-  };
-  vm.runInNewContext(swSource, sandbox);
-  listeners.push({
+  p.listeners.push({
     data: { json: () => ({ web_push: 8030, notification: { title: "Rest done — GO", body: "Up now — Squat", tag: "gym-rest" } }) },
     waitUntil: (pr) => { done = pr; }
   });
+  await tick();
+  assert.equal(p.shown.length, 2, "the rejected payload banner is retried minimal");
+  assert.equal(p.shown[1].title, "Gym");
+  assert.equal(p.shown[1].opts.tag, "gym-rest");
+  p.flush();
   await done;
-  assert.equal(shown.length, 2, "the rejected payload banner is retried minimal");
-  assert.equal(shown[1].title, "Gym");
-  assert.equal(shown[1].opts.tag, "gym-rest");
 });
 
 test("a corrupt push body still shows a fallback banner, never silence", async () => {
@@ -145,14 +149,18 @@ test("a corrupt push body still shows a fallback banner, never silence", async (
     data: { json: () => { throw new Error("bad json"); } },
     waitUntil: (pr) => { done = pr; }
   });
-  await done;
+  await tick();
   assert.equal(p.shown.length, 1);
   assert.ok(p.shown[0].title, "a fallback title is shown");
+  p.flush();
+  await done;
   const p2 = pushListeners();
   let done2;
   p2.listeners.push({ data: null, waitUntil: (pr) => { done2 = pr; } });
-  await done2;
+  await tick();
   assert.equal(p2.shown.length, 1, "a bodyless push shows the fallback too");
+  p2.flush();
+  await done2;
   /* a notification object without a title would throw in showNotification —
      the one crash shape that ends in a no-show (and a revocation)          */
   const p3 = pushListeners();
@@ -161,9 +169,53 @@ test("a corrupt push body still shows a fallback banner, never silence", async (
     data: { json: () => ({ web_push: 8030, notification: { body: "no title here" } }) },
     waitUntil: (pr) => { done3 = pr; }
   });
-  await done3;
+  await tick();
   assert.equal(p3.shown.length, 1);
   assert.equal(p3.shown[0].title, "Gym", "a titleless notification falls back instead of throwing");
+  p3.flush();
+  await done3;
+});
+
+test("a newer push resets the clear timer and closes every gym-rest banner once", async () => {
+  const p = pushListeners();
+  let done1, done2;
+  p.listeners.push({
+    data: { json: () => ({ web_push: 8030, notification: { title: "Rest almost done", body: "Get ready — Squat", tag: "gym-rest" } }) },
+    waitUntil: (pr) => { done1 = pr; }
+  });
+  await tick();
+  assert.equal(p.timers.length, 1);
+  p.listeners.push({
+    data: { json: () => ({ web_push: 8030, notification: { title: "Rest done — GO", body: "Up now — Squat", tag: "gym-rest" } }) },
+    waitUntil: (pr) => { done2 = pr; }
+  });
+  await tick();
+  assert.equal(p.timers[0].cleared, true, "the heads-up's timer is cancelled");
+  assert.equal(p.timers[1].ms, 32000, "the GO banner restarts the 32 s window");
+  assert.equal(p.live.length, 2, "iOS stacks same-tag banners (WebKit 319860)");
+  p.flush();
+  await Promise.all([done1, done2]);
+  assert.deepEqual(p.closed, ["Rest almost done", "Rest done — GO"]);
+});
+
+test("declarative mutable push keeps Safari's own banner and schedules its clear", async () => {
+  const p = pushListeners();
+  const n = { title: "Rest done — GO", options: { tag: "gym-rest" }, close: () => { p.closed.push("Rest done — GO"); } };
+  p.live.push(n);
+  let waited = false;
+  p.listeners.push({
+    notification: { title: "Rest done — GO", tag: "gym-rest" },
+    data: null,
+    waitUntil: () => { waited = true; }
+  });
+  assert.equal(p.shown.length, 0, "no second banner on top of Safari's declarative one");
+  assert.equal(waited, false, "event settles at once so the banner is not delayed");
+  assert.equal(p.timers.length, 1);
+  assert.equal(p.timers[0].ms, 32000);
+  p.flush();
+  await tick();
+  await tick();
+  assert.deepEqual(p.closed, ["Rest done — GO"]);
 });
 
 test("notificationclick focuses a same-origin window, else opens the app", async () => {
