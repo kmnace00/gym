@@ -373,20 +373,22 @@ test("armed menu buttons announce the confirm text; expiry restores the exact la
   page.on("pageerror", (e) => errors.push(String(e)));
 
   await page.goto(url);
+  const resetDay = page.locator("#resetDay");
+  const clearAll = page.locator("#clearAll");
   await page.locator("#menuBtn").click();
-  await page.locator("#resetDay").click();
-  await expect(page.locator("#resetDay")).toHaveAccessibleName("Tap again to reset day"); // pre-fix: armed state was silent
-  await page.waitForTimeout(2700);
-  expect(await page.locator("#resetDay").textContent()).toBe("Reset day"); // exact restore
-  expect(await page.locator("#resetDay").getAttribute("aria-label")).toBe(null); // none invented
+  await resetDay.click();
+  await expect(resetDay).toHaveAccessibleName("Tap again to reset day"); // pre-fix: armed state was silent
+  // The 2.6 s arm timer can fire late on a loaded host, so poll for the restore instead of racing a fixed sleep.
+  await expect(resetDay, "expiry restores the exact label").toHaveText("Reset day", { timeout: 10000 });
+  await expect(resetDay, "no aria-label invented").not.toHaveAttribute("aria-label");
 
-  await page.locator("#clearAll").click();
-  await page.locator("#resetDay").click(); // arming the second restores the first (B5-10)
-  await expect(page.locator("#clearAll")).toHaveText("Clear all data");
-  expect(await page.locator("#clearAll").getAttribute("aria-label")).toBe(null);
-  await page.waitForTimeout(2700);
-  expect(await page.locator("#resetDay").textContent()).toBe("Reset day");
-  expect(await page.locator("#resetDay").getAttribute("aria-label")).toBe(null);
+  await clearAll.click();
+  await resetDay.click(); // arming the second restores the first (B5-10)
+  await expect(clearAll).toHaveText("Clear all data");
+  await expect(clearAll, "no aria-label invented").not.toHaveAttribute("aria-label");
+  await expect(resetDay).toHaveText("Tap again to reset day");
+  await expect(resetDay, "expiry restores the exact label").toHaveText("Reset day", { timeout: 10000 });
+  await expect(resetDay, "no aria-label invented").not.toHaveAttribute("aria-label");
   expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
 });
 
