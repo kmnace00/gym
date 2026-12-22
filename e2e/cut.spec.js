@@ -1,6 +1,7 @@
 /* GYM-29: the trimmed Menu, no backup nag or estimate line, direct-download
    save-failure recovery, hidden undo, and the kept workout controls. */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 const fs = require("fs");
 
@@ -90,9 +91,7 @@ for (const size of sizes) {
     });
 
     test("no backup nag, no estimate line, and the summary has no estimate", async ({ page }) => {
-      const errors = [];
-      page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
       await seed(page, {
         v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
         lastBackup: 0,
@@ -166,9 +165,7 @@ for (const size of sizes) {
     });
 
     test("workout controls still work: log, rest, adjust, finish and progress", async ({ page }) => {
-      const errors = [];
-      page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
       await page.goto(url);
       await page.locator(".liftrow").first().click();
       await page.locator("#loadUp").click();

@@ -221,6 +221,85 @@ test("B6-02: a covered day counts once and needs a complete session with work", 
   assert.equal(S.weekStatus(half, "2026-11-06")[0].state, "partial");
 });
 
+test("coveredDateKey maps plan days into their training week", () => {
+  assert.equal(S.coveredDateKey("2026-11-07", "fri", false), "2026-11-06"); // Sat → Fri
+  assert.equal(S.coveredDateKey("2026-11-08", "fri", false), "2026-11-06"); // Sun → Fri
+  assert.equal(S.coveredDateKey("2026-11-09", "fri", true), "2026-11-06");  // Mon 4-day → Fri
+  assert.equal(S.coveredDateKey("2026-11-09", "fri", false), "2026-11-13"); // Mon 3-day → next Fri
+  assert.equal(S.coveredDateKey("2026-11-11", "fri", false), "2026-11-13"); // Wed → next Fri
+  assert.equal(S.coveredDateKey("2026-11-07", "mon", true), "2026-11-09");  // Sat → Mon
+  assert.equal(S.coveredDateKey("nope", "fri", false), null);
+  assert.equal(S.coveredDateKey("2026-11-07", "old", false), null);
+});
+
+test("cross-day: a Friday plan completed on Saturday lights only Friday", () => {
+  const liftHistory = {};
+  for (let i = 0; i < 8; i++) liftHistory["fri:" + i] = [{ date: "2026-11-07", load: 50, reps: 6, rir: 2, setsDone: 3 }];
+  const payload = { liftHistory, sessionLog: [] };
+  const w = S.weekStatus(payload, "2026-11-07", { fri: 8, sat: 8, sun: 8 });
+  assert.equal(w[0].date, "2026-11-06");
+  assert.equal(w[0].state, "done");
+  assert.equal(w[1].state, "today");
+  assert.equal(w[1].lifts, 0);
+  const weeks = S.trainingDays(payload, 8, "2026-11-07");
+  assert.equal(weeks[weeks.length - 1].fri, true);
+  assert.equal(weeks[weeks.length - 1].sat, false);
+  const snap = S.progressSnapshot(payload, P.DAYS, P.progressMetric, "2026-11-07", { fri: 8, sat: 8, sun: 8 });
+  assert.equal(snap.weekDone, 1);
+  assert.equal(snap.weekTotal, 3);
+  assert.equal(snap.heatCount, 1);
+  assert.equal(snap.heatTotal, 24);
+});
+
+test("cross-day: a completed Friday session logged on Saturday covers only Friday", () => {
+  const lifts = {};
+  for (let i = 0; i < 8; i++) lifts["fri:" + i] = { done: 3, sets: [{ load: 50, reps: 6, rir: 2 }] };
+  const payload = { liftHistory: {}, sessionLog: [{ date: "2026-11-07", day: "fri", status: "complete", lifts }] };
+  const w = S.weekStatus(payload, "2026-11-07", { fri: 8, sat: 8, sun: 8 });
+  assert.equal(w[0].state, "done");
+  assert.equal(w[1].lifts, 0);
+  const weeks = S.trainingDays(payload, 8, "2026-11-07");
+  assert.equal(weeks[weeks.length - 1].fri, true);
+  assert.equal(weeks[weeks.length - 1].sat, false);
+});
+
+test("cross-day: a Friday plan completed on Monday credits that week's Friday in the 4-day split", () => {
+  const dayKeys = ["fri", "sat", "sun", "mon"];
+  const liftHistory = {};
+  for (let i = 0; i < 8; i++) liftHistory["fri:" + i] = [{ date: "2026-12-07", load: 50, reps: 6, rir: 2, setsDone: 3 }];
+  const payload = { liftHistory, sessionLog: [] };
+  const w = S.weekStatus(payload, "2026-12-07", { fri: 8, sat: 8, sun: 8, mon: 8 }, dayKeys);
+  assert.equal(w[0].date, "2026-12-04");
+  assert.equal(w[0].state, "done");
+  assert.equal(w[3].day, "mon");
+  assert.equal(w[3].state, "today");
+  assert.equal(w[3].lifts, 0);
+  const weeks = S.trainingDays(payload, 8, "2026-12-07", dayKeys);
+  assert.equal(weeks[weeks.length - 1].fri, true);
+  assert.equal(weeks[weeks.length - 1].sat, false);
+  assert.equal(weeks[weeks.length - 1].mon, false);
+  const snap = S.progressSnapshot(payload, P.DAYS4, P.progressMetric, "2026-12-07", { fri: 8, sat: 8, sun: 8, mon: 8 }, dayKeys);
+  assert.equal(snap.weekDone, 1);
+  assert.equal(snap.weekTotal, 4);
+  assert.equal(snap.heatCount, 1);
+  assert.equal(snap.heatTotal, 32);
+});
+
+test("cross-day: a Friday plan completed on Monday in the 3-day split credits the next Friday", () => {
+  const liftHistory = {};
+  for (let i = 0; i < 8; i++) liftHistory["fri:" + i] = [{ date: "2026-11-09", load: 50, reps: 6, rir: 2, setsDone: 3 }];
+  const payload = { liftHistory, sessionLog: [] };
+  const mon = S.weekStatus(payload, "2026-11-09", { fri: 8, sat: 8, sun: 8 });
+  assert.equal(mon[0].date, "2026-11-06");
+  assert.equal(mon[0].state, "missed");
+  const next = S.weekStatus(payload, "2026-11-13", { fri: 8, sat: 8, sun: 8 });
+  assert.equal(next[0].date, "2026-11-13");
+  assert.equal(next[0].state, "done");
+  const weeks = S.trainingDays(payload, 8, "2026-11-13");
+  assert.equal(weeks[weeks.length - 1].fri, true);
+  assert.equal(weeks[weeks.length - 2].fri, false);
+});
+
 test("topSet picks the set with the highest metric", () => {
   const sets = [{ load: 60, reps: 5 }, { load: 70, reps: 3 }, { load: 50, reps: 10 }];
   // epley-ish: 60×1.167 = 70, 70×1.1 = 77, 50×1.333 = 66.7 → the 70×3 set wins

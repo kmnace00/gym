@@ -376,11 +376,21 @@
     var summary = complete
       ? "Workout complete — nice work"
       : list.length + " lifts · " + totalSets + " sets · ~" + (totalDone > 0 ? dayMinsLeft(cur, payload.state, calOpts()) : dayMins(cur, calOpts())) + " min" + (totalDone > 0 ? " left" : "");
-    if (!Gym.actualDay(splitMode())) {
+    var sessionDay = payload.active && payload.active.day;
+    var actualDay = Gym.actualDay(splitMode());
+    var dayName = function (d) { return DAYS[d] ? DAYS[d].label.split(" — ")[0] : (DAY_LABEL[d] || d); };
+    var prefix = "";
+    if (!actualDay) {
       /* B6-02: say which training day this session banks under */
-      var td = Gym.todayDay(splitMode());
-      summary = "Off day · logs as " + (DAYS[td] ? DAYS[td].label.split(" — ")[0] : "the next session") + " · " + summary;
+      var td = sessionDay || Gym.todayDay(splitMode());
+      prefix = "Off day · logs as " + (DAYS[td] ? DAYS[td].label.split(" — ")[0] : "the next session");
+    } else if (sessionDay && sessionDay !== actualDay) {
+      prefix = "Training " + dayName(sessionDay) + " today";
     }
+    if (sessionDay && cur !== sessionDay) {
+      prefix += (prefix ? " · " : "") + "Session is " + dayName(sessionDay);
+    }
+    if (prefix) summary = prefix + " · " + summary;
     if (planMsg && totalDone === 0) summary += " · " + planMsg; // planning is over once sets are logged
     /* B6-10: nudge only in an empty week */
     if (deloadNudgeDue()) summary += " · 5+ weeks without a deload — start one in the Menu.";
@@ -1186,7 +1196,7 @@
   function syncClock(){var run=!!(payload.active&&payload.active.runningSince);if(run&&!sInt){sInt=setInterval(tickSession,500);keepAwake();}if(!run&&sInt){clearInterval(sInt);sInt=null;if(!appEl.classList.contains("resting"))releaseAwake();}renderSessionPill();}
   function startSessionTimer() {
     if (sInt) return;
-    if (payload.active && payload.active.status === "complete") payload.active = Gym.emptySession(Gym.todayDay(splitMode()));
+    if (payload.active && payload.active.status === "complete") payload.active = Gym.emptySession(DAYS[cur] ? cur : Gym.todayDay(splitMode()));
     Gym.startSessionClock(payload);
     sInt = setInterval(tickSession, 500);
     renderSessionPill();
@@ -1204,7 +1214,7 @@
   /* Finished-day Start wipes live done/sets: two-tap first (B3-22). */
   function startFresh() {
     resetEdit(); planMsg = ""; timerIdle("", "");
-    Gym.startSession(payload, Gym.todayDay(splitMode())); render();
+    Gym.startSession(payload, DAYS[cur] ? cur : Gym.todayDay(splitMode())); render();
     if (payload.active.day !== cur) switchDay(payload.active.day);
     startSessionTimer();
   }
@@ -1785,6 +1795,7 @@
     cancelPendingAdvance();
     resetEdit(); clearUndo();
     cur = d;
+    if (payload.active && payload.active.status !== "complete" && !Gym.activeHasData(payload)) payload.active.day = d;
     idx = 0; view = "day"; planMsg = "";
     var open = firstOpen(0);
     idx = open >= 0 ? open : 0;

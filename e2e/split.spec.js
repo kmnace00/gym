@@ -4,6 +4,7 @@
    by lift id, so a completed squat history shows on Saturday in 4-day mode
    and returns to Friday in 3-day mode. Nothing is reset by toggling.      */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -32,9 +33,7 @@ for (const size of sizes) {
     test.use({ viewport: size });
 
     test("3-day → 4-day: four tabs, Upper/Lower labels, history follows the lift; back → restored", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       await seed(page);
       /* default is the 3-day program: three day tabs, Friday is Push + Quads */

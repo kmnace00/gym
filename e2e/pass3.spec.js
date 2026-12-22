@@ -1,5 +1,6 @@
 /* Pass 3 checks: Plan today, per-set history, heatmap, snapshot undo. */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -83,8 +84,7 @@ test("progress view renders the 8-week training heatmap without scrolling", asyn
 });
 
 test("undo last reset restores the pre-reset payload", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const errors = watchConsole(page);
 
   await page.goto(url);
   const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
@@ -173,8 +173,7 @@ test("restarting a lift snapshots first, so the restore button brings it back", 
 });
 
 test("a failed snapshot write is reported before a reset", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const errors = watchConsole(page);
 
   await page.goto(url);
   const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
@@ -222,9 +221,7 @@ for (const size of salvageSizes) {
     test.use({ viewport: size });
 
     test("recovered history is shown, kept only on demand, and renders", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       const noOverflow = async () => {
         const ok = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1);
@@ -282,9 +279,7 @@ for (const size of salvageSizes) {
     });
 
     test("a save failure after a salvaged boot surfaces the failure bar (B5-11)", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       await page.goto(url);
       await page.evaluate(() => {

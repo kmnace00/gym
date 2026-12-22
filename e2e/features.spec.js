@@ -1,6 +1,7 @@
 /* Functional checks for the new phases: persistence, auto-progression,
    and undo surviving navigation.                                              */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -31,12 +32,12 @@ test("pausing the rest freezes the clock and shows a consistent paused state", a
   await page.goto(url);
   await page.locator(".liftrow").first().click();
   await page.locator("#doneBtn").click();
-  const before = await page.locator("#restTime").textContent();
   await page.locator("#pauseRest").click();
+  const before = await page.locator("#restTime").textContent(); // paused display is fixed; no read-to-pause race
   await expect(page.locator("#pauseRest")).toHaveText("Resume");
   await expect(page.locator("#timerBar")).toHaveClass(/paused/);
   await expect(page.locator("#restMsg")).toContainText("Paused");
-  await page.waitForTimeout(1200);
+  await page.clock.runFor(1200); // if pause failed, the 200 ms ticks would advance Date.now and read 1 s less
   expect(await page.locator("#restTime").textContent()).toBe(before);
   await page.locator("#pauseRest").click();
   await expect(page.locator("#pauseRest")).toHaveText("Pause");
@@ -532,8 +533,7 @@ test("a lift without the partial flag never shows the partials cue", async ({ pa
 });
 
 test("bodyweight history is frozen at the weight in force", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const errors = watchConsole(page);
 
   await page.goto(url);
   // deterministic day: the bodyweight lift is on Friday (not necessarily today)
@@ -1769,7 +1769,7 @@ test("Reset day confirm label is accurate on a past day (U88)", async ({ page })
   await expect(page.locator('#resetDay')).toHaveText('Tap again to reset day');
 });
 
-test("starting the clock from another day lands on the session day (U89)", async ({ page }) => {
+test("starting the clock on a day selected in a fresh session trains that day (U89)", async ({ page }) => {
   await page.goto(url);
   const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
   await page.evaluate(({ day, date }) => {
@@ -1782,8 +1782,9 @@ test("starting the clock from another day lands on the session day (U89)", async
   await page.locator('#dayNext').click();
   await expect(page.locator('#dayTitle')).toContainText("Sat");
   await page.locator('#sessBtn').click();
-  await expect(page.locator('#dayTitle')).toContainText("Fri");
+  await expect(page.locator('#dayTitle')).toContainText("Sat");
   await expect(page.locator('#sessBtn')).toHaveAttribute('aria-label', 'Pause workout timer');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).active.day)).toBe("sat");
 });
 
 test("finish from another day summarizes the session day (U90)", async ({ page }) => {

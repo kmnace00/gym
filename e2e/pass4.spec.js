@@ -1,5 +1,6 @@
 /* Pass 4: session boundary, set truth, corruption quarantine, finish summary. */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 const fs = require("fs");
 
@@ -148,8 +149,7 @@ test("tapping a logged set edits it in place", async ({ page }) => {
 });
 
 test("navigating away from a set edit restores the working load", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const errors = watchConsole(page);
 
   await page.goto(url);
   const { day } = await today(page);
@@ -197,8 +197,7 @@ test("the week strip and the day tabs are gone; chevrons switch days (N12)", asy
 });
 
 test("undoing the edited set restores the working load", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const errors = watchConsole(page);
 
   await page.goto(url);
   const { day } = await today(page);
@@ -244,14 +243,14 @@ test("undoing the edited set restores the working load", async ({ page }) => {
 });
 
 test("finishing from the rest screen finalizes the session and shows the summary", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const errors = watchConsole(page);
   /* the summary prints a live clock (accSec + now - runningSince, store.js:759), so the
      seeded 30:00 drifts by however long the clicks take under parallel load — freeze
-     time so "30:00" is the arithmetic, not a race against the runner */
+     Date.now after load so "30:00" is the arithmetic, not a race against the runner */
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") });
 
   await page.goto(url);
+  await page.clock.setFixedTime(new Date("2026-11-09T10:00:00"));
   const { day, date } = await today(page);
   await page.evaluate(({ day, date }) => {
     const state = {};
@@ -297,8 +296,7 @@ test("finishing from the rest screen finalizes the session and shows the summary
 });
 
 test("extra sets stop at the store limit", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const errors = watchConsole(page);
 
   await page.goto(url);
   const { day, date } = await today(page);

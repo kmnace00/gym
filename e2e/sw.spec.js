@@ -446,12 +446,15 @@ test("N3 (v416): the 250ms save coalesce settling last discharges a deferred rel
   // Arm the 250ms coalesce while the modal is still up, then close the modal:
   // sheetFinishClose evaluates against saveTimer (busy) and the coalesce
   // callback is the LAST term to clear — pre-fix nothing evaluates after it.
+  await page.clock.install({ time: new Date("2026-11-06T10:00:00") });
+  await page.clock.pauseAt(new Date("2026-11-06T10:00:05")); // hold the 250ms coalesce until asserted
   await page.evaluate(() => document.getElementById("loadUp").click()); // scheduleSave arms
-  await page.locator("#modalClose").click();
+  await page.evaluate(() => document.getElementById("modalClose").click());
   await expect(page.locator("#modal")).toBeHidden();
-  await page.waitForTimeout(100);
+  await page.clock.runFor(1); // lets the 0ms discharge check run while the coalesce is still armed
   expect(await bootCount(page), "the armed coalesce still makes the page busy").toBe(n0);
-  await bootBecomes(page, n0 + 1); // coalesce settles → the scheduled discharge fires, no further action
+  await page.clock.resume(); // coalesce settles → the scheduled discharge fires, no further action
+  await bootBecomes(page, n0 + 1);
   await expect(page.locator(".liftrow")).toHaveCount(8);
 });
 

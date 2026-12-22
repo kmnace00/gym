@@ -3,6 +3,7 @@
    swaps, the stall line says "reset to", and 5+ weeks after a deload with an
    empty Mon–Sun week the day summary nudges toward the menu. */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -35,9 +36,7 @@ const CHAIN = {
 };
 
 test("a deload-week session does not break the 2-for-2 chain (B6-10)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await seed(page, CHAIN, "2026-11-10T10:00:00");
   await page.locator(".liftrow").first().click();
@@ -58,9 +57,7 @@ test("a completed deload lift keeps its real prior session for the deload sugges
      today deload-complete; the deload suggestion must derive from the newest real
      prior (planFor 52.5 → deloadLoad 47.5), NOT the two-back one (planFor keep 50
      → deloadLoad 45). */
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await seed(page, {
     v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false, deloadSince: "2026-11-01",
@@ -134,9 +131,7 @@ for (const size of sizes) {
     test.use({ viewport: size });
 
     test("5+ weeks after a deload with an empty week: the day summary nudges", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       await seed(page, DUE, "2026-12-13T10:00:00");
       await expect(page.locator("#deloadBar")).toBeHidden();

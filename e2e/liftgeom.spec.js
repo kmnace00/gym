@@ -9,6 +9,7 @@
    ramp guide to the first lift's view, so the budget allows for exactly
    those two blocks and everything else must still meet the 20% cut.        */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -61,9 +62,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 390, height: 667 }]) {
     });
 
     test("the top stack is cut and the set log leaves slack below the rows", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       await page.goto(url);
       await page.evaluate(() => localStorage.clear());

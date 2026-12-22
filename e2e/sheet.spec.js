@@ -6,15 +6,9 @@
    short slow drag snaps back. Desktop (centred dialog) never drags.  */
 const { test, expect } = require("@playwright/test");
 const path = require("path");
+const { watchConsole } = require("./helpers");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
-
-function watchConsole(page) {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
-  return errors;
-}
 
 async function openMenu(page) {
   await page.locator("#menuBtn").click();
@@ -40,6 +34,22 @@ async function dragDown(page, locator, dy, steps, stepDelayMs) {
   await page.mouse.up();
 }
 
+/* A flick must land inside the app's velocity window; real CDP input can
+   take longer than that when the suite runs in parallel. Drive the gesture
+   on a paused clock and step time explicitly so the velocity is exact. */
+async function flickDown(page, locator, dy, steps = 2) {
+  const box = await locator.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= steps; i++) {
+    await page.clock.runFor(10);
+    await page.mouse.move(x, y + (dy * i) / steps);
+  }
+  await page.clock.runFor(10);
+  await page.mouse.up();
+}
+
 test("a drag past the threshold dismisses the menu sheet (U151)", async ({ page }) => {
   const errors = watchConsole(page);
   await page.setViewportSize({ width: 390, height: 667 });
@@ -60,10 +70,13 @@ test("a fast flick dismisses even over a short distance (U152)", async ({ page }
   await page.setViewportSize({ width: 390, height: 667 });
   await page.goto(url);
   await openMenu(page);
+  await page.clock.install({ time: new Date("2026-11-06T10:00:00") });
+  await page.clock.pauseAt(new Date("2026-11-06T10:00:05"));
 
-  await dragDown(page, page.locator(".grabber"), 90, 2); // ~14 % of the card, but fast
+  await flickDown(page, page.locator(".grabber"), 90); // ~14 % of the card, but fast
 
-  await expect(page.locator("#modal")).toBeHidden({ timeout: 1500 });
+  await page.clock.resume();
+  await expect(page.locator("#modal")).toBeHidden();
   expect(errors, "no console errors").toEqual([]);
 });
 

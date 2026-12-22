@@ -43,10 +43,11 @@ test("ten years of per-set history stays under localStorage quota", () => {
    and v346 — requested change plus its record, not bloat; still a lean
    one-shot offline download. Recorded in DECISIONS.md.
    Ceiling lowered 334 -> 309 KB in v429 (Dec 22, 2026): after main's GYM-29
-   menu cut landed, the merged precache (main's cut + Concept A icon + GYM-37
-   rest ‹ Back) is 315,433 B. 309 KB (316,416 B) is the minimum whole-KB
-   ceiling that fits, with 983 B headroom; the earlier 330 -> 334 KB raise
-   covered 341,848 B before the cut landed. Recorded in DECISIONS.md. */
+   menu cut and GYM-27 optional workout days landed, the merged precache
+   (both + Concept A icon + GYM-37 rest ‹ Back) is 315,609 B. 309 KB
+   (316,416 B) is the minimum whole-KB ceiling that fits, with 807 B headroom;
+   the earlier raises covered 341,848 B before those merges landed.
+   Recorded in DECISIONS.md. */
 test("precached assets stay under 309 KB and every listed asset exists", () => {
   const sw = fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8");
   const assets = C.parseAssets(sw);

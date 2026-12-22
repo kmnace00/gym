@@ -2,6 +2,7 @@
    absorb them, keyboard order on the rest screen, and hidden controls stay
    unreachable. The no-scroll invariant is asserted in the same pass.       */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -30,9 +31,7 @@ for (const size of sizes) {
     test.use({ viewport: size });
 
     test("lift arrows, set actions, apply, steppers, and set rows meet 44px", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       await seed(page, {
         v: 2,
@@ -104,9 +103,7 @@ for (const size of sizes) {
     });
 
     test("save-bar action buttons meet 44px (B5-13)", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       // the salvaged save bar: "Keep recovered log" + "Download copy"
       await page.goto(url);
@@ -169,9 +166,7 @@ test("keyboard rest order is +15 / Pause / End rest / ‹ Back / Undo / prep ste
    presence: pre-fix each reads the UA default (1px auto rgb(0,95,204) /
    none). */
 test("programmatic landings show the author ring: #restTime, #exName, #progTitle (v394)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   const outlineOf = (sel) => page.evaluate((s) => {
     const el = document.querySelector(s);
@@ -284,9 +279,7 @@ test("Escape closes the menu, and the menu close control is 44px", async ({ page
 });
 
 test("the session pill announces Start, then Resume", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-06T10:00:00") });
   await page.goto(url);
@@ -305,9 +298,7 @@ test("the session pill announces Start, then Resume", async ({ page }) => {
 });
 
 test("the armed pill announces its confirm state, and expiry restores the clock span (v367)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.goto(url);
   const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
@@ -340,9 +331,7 @@ test("the armed pill announces its confirm state, and expiry restores the clock 
 });
 
 test("armed menu buttons announce the confirm text; expiry restores the exact label (v367)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.goto(url);
   const resetDay = page.locator("#resetDay");
@@ -365,9 +354,7 @@ test("armed menu buttons announce the confirm text; expiry restores the exact la
 });
 
 test("the RIR picker exposes which value is selected", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.goto(url);
   await page.locator(".liftrow").first().click();
@@ -383,9 +370,7 @@ test("the RIR picker exposes which value is selected", async ({ page }) => {
 });
 
 test("view changes place keyboard focus where the user is looking", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.goto(url);
 
@@ -533,9 +518,7 @@ test("status messages are announced to screen readers", async ({ page }) => {
 });
 
 test("day pills and rest steppers meet the 44px target and Plan today is distinct", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.setViewportSize({ width: 390, height: 667 });
   await seed(page, {
@@ -570,9 +553,7 @@ test("day pills and rest steppers meet the 44px target and Plan today is distinc
 });
 
 test("the summary traps focus and returns it on close", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.goto(url);
   const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
@@ -703,9 +684,7 @@ test("the menu card keeps its head clear of the system chrome in standalone (N25
    states "N of 24 training days". Per-day state naming in Progress is carried
    as an open a11y item in BACKLOG; this test pins today's contract only. */
 test("the heat card states the count for the last 8 weeks (B3-24)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   /* The heatmap projects the last 8 Fri–Sun blocks (stats.js progressSnapshot),
      so the clock is pinned to the Wednesday the journey tests use — which puts
@@ -932,9 +911,8 @@ test("swap button aria-expanded only for disclosure state (U116)", async ({ page
   await page.goto(url);
   /* fresh load opens on today's tab, and Sat/Sun lift 0 offers no
      "Barbell back squat" alternate — seed cur:"fri" so the squat row leads.
-     Don't just click Friday's tab instead: the v159 guard keys the active
-     session to its day, so doneBtn would refuse to log a fresh Saturday
-     session's set after switching cur to fri. */
+     A fresh session now adopts a selected day, so clicking Friday's tab would
+     also work; the seed keeps this test independent of the day-adoption path. */
   await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
     v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
     state: {}, liftHistory: {}, sessionLog: []
@@ -977,9 +955,7 @@ for (const size of sizes) {
     test.use({ viewport: size });
 
     test("swapped lift: swap button is a 44px target and the view does not scroll", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       await seed(page, {
         v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
@@ -1129,9 +1105,7 @@ test("print rows stay compact on a tall canvas (U140)", async ({ page }) => {
    emulateMedia does NOT fire it, hence the manual dispatch, which exercises
    an addEventListener handler faithfully. */
 test("print sheet shows the current working load, not the boot rows (U162)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await seed(page, {
     v: 2, cur: "fri", idx: 0,
@@ -1173,9 +1147,7 @@ test("print sheet shows the current working load, not the boot rows (U162)", asy
    needs a whole lift done). So: complete the whole lift in the lift view,
    ending each rest between sets, then print. */
 test("print sheet shows a completed lift's ✓ after finishing it in the lift view (U163)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await seed(page, {
     v: 2, cur: "fri", idx: 0,
@@ -1223,9 +1195,7 @@ test("print sheet shows a completed lift's ✓ after finishing it in the lift vi
    refresh). Here #doneBtn is focused mid-flow: after beforeprint it must
    still be focused and still log the set. */
 test("beforeprint in normal flow keeps the lift view and its focus (U164)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await seed(page, {
     v: 2, cur: "fri", idx: 0,
@@ -1308,9 +1278,7 @@ test("forced colors keep day selection and status dots distinct (U135)", async (
    match, so these assertions read the computed name and check containment
    directly — that keeps the descriptive suffixes legal. */
 test("dynamic button names contain their visible text (Label in Name, v393)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   const nameOf = (sel) => page.evaluate((s) => {
     const el = document.querySelector(s);
@@ -1356,9 +1324,7 @@ test("dynamic button names contain their visible text (Label in Name, v393)", as
    to the visible #detailsBtn ("Hide workout"). Non-rest landings on #exName
    are pinned by "view changes place keyboard focus..." above. */
 test("rest peek: chevron and row navigation land focus on #detailsBtn, not <body> (v395)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.setViewportSize({ width: 390, height: 667 });
   await page.goto(url);
@@ -1408,9 +1374,7 @@ test("rest peek: chevron and row navigation land focus on #detailsBtn, not <body
    mid's visible field word ("Load (lb)" / "Reps") was lost on activation.
    Each input's accessible name now contains its field word. */
 test("direct-edit inputs have field-specific names (v396)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.setViewportSize({ width: 390, height: 667 });
   await page.goto(url);
@@ -1449,9 +1413,7 @@ async function seedAssist(page, over) {
 }
 
 test("assisted set-log rows and load mid announce help, not bare negatives (ND-2)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.setViewportSize({ width: 390, height: 667 });
   await seedAssist(page, {
@@ -1517,9 +1479,7 @@ test("assisted set-log rows and load mid announce help, not bare negatives (ND-2
 });
 
 test("assisted suggest line carries sr-only help suffixes (ND-2)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.setViewportSize({ width: 390, height: 667 });
   /* sunday.spec.js:136's proven shape: two hitTop entries at reps 8 (the
@@ -1554,9 +1514,7 @@ test("assisted suggest line carries sr-only help suffixes (ND-2)", async ({ page
 });
 
 test("assisted rest-prep load carries sr-only help suffix; non-assist surfaces stay bare (ND-2)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.setViewportSize({ width: 390, height: 667 });
   await page.clock.install({ time: new Date("2026-11-08T10:00:00") });

@@ -2,14 +2,13 @@
    card is the working surface, the editor waits for GO — and the workout
    clock shows exactly once. Editing a logged set lifts the quiet. */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
 
 test("resting peek is quiet, the clock shows once, GO restores the editor", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") }); // so the rest can be run out
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url);

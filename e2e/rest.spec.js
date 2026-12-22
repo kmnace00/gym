@@ -1,6 +1,7 @@
 /* Rest honesty across a simulated phone sleep: the countdown must be
    re-derived from its end timestamp, never accumulated by the interval.     */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -14,9 +15,7 @@ function fmt(s) {
 }
 
 test("the expired finish window mid-rest thaws the clock on the last lift", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") });
   await page.goto(url);
@@ -60,9 +59,7 @@ test("the expired finish window mid-rest thaws the clock on the last lift", asyn
 });
 
 test("rest is re-derived after a simulated sleep", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") });
   await page.goto(url);
@@ -83,9 +80,7 @@ test("rest is re-derived after a simulated sleep", async ({ page }) => {
 });
 
 test("the rest screen shows the session elapsed time advancing (B3-16)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") });
   await page.goto(url);
@@ -115,9 +110,7 @@ test("the rest screen shows the session elapsed time advancing (B3-16)", async (
 });
 
 test("rest prep targets the next lift between lifts (B5-02)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") });
   await page.goto(url);
@@ -169,9 +162,7 @@ test("rest prep targets the next lift between lifts (B5-02)", async ({ page }) =
 });
 
 test("finishing the workout from the day view idles a live rest (v196)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") });
   await page.goto(url);
@@ -203,9 +194,7 @@ test("finishing the workout from the day view idles a live rest (v196)", async (
 });
 
 test("opening a lift from the rest list cancels the pending GO advance (v196)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") });
   await page.goto(url);
@@ -370,9 +359,7 @@ test("rest Up now tracks an applied suggested load (U139)", async ({ page }) => 
 });
 
 test("the rest bar drains smoothly, not in whole-percent steps (v349)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") });
   await page.goto(url);
