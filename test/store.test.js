@@ -165,6 +165,14 @@ test("load quarantines a corrupt payload and never overwrites it", () => {
 test("impossible calendar dates never roll over into neighbouring days (v371)", () => {
   assert.equal(S.deloadActive({ deloadSince: "2026-02-24" }, "2026-02-30"), false,
     "an impossible 'today' is not day 6 of the deload week via rollover");
+  /* v411: carry a dated entry so the shell is a real backup — the
+     normalize-field behavior pinned here is unchanged. */
+  assert.equal(S.migrate(JSON.stringify({ v: 5, state: {}, lastBackup: "2026-02-30",
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 50 }] } })).lastBackup, null,
+    "normalize drops an impossible lastBackup like every other date field");
+  assert.equal(S.migrate(JSON.stringify({ v: 5, state: {}, lastBackup: "2026-11-01",
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 50 }] } })).lastBackup, "2026-11-01",
+    "a valid lastBackup survives untouched");
 });
 
 
