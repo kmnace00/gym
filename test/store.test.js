@@ -1448,10 +1448,6 @@ test("a clean v4 payload takes the exact old path (no salvage)", () => {
   assert.equal(global.localStorage.getItem(S.STORE + "-corrupt"), null, "nothing quarantined on a clean load");
 });
 
-/* ── B5-06: import/restore salvage ─────────────────────────────────────────── */
-
-
-
 /* ── Cell N: a bare {"v":N} is not a backup ────
    migrate() accepted any object with a matching version and normalize()
    filled every missing field with defaults, so a file with ZERO Gym data
@@ -1549,12 +1545,6 @@ test("salvage counts no datum-less entry as recovered (v411 fold-in)", () => {
   const real = S.salvage('{"liftHistory":{"fri:0":[{"date":"2026-11-01","load":50,"reps":6}]}}');
   assert.equal(real.recovered, 1, "a dated entry still counts");
 });
-
-
-/* ── B5-07: newer-version backups are named as such ────────────────────────── */
-
-
-
 
 /* B5-14 — validDate round-trips: regex alone lets impossible dates through */
 test("validDate rejects impossible calendar dates and keeps real ones", () => {

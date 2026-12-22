@@ -1,11 +1,9 @@
-/* B3-33: the menu footer names the deploy, and the tag it prints is the same
-   single constant the service worker keys its cache on (no second copy).     */
+/* Theme-color metas and the service worker's single cache-name source (B3-33). */
 const { test, expect } = require("@playwright/test");
 const fs = require("fs");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
-const { GYM_VERSION } = require("../version.js");
 
 test("the theme-color metas carry the app's own background in both themes (v199)", async ({ page }) => {
   /* the phone's chrome tint must match the app background (--bg); stale

@@ -572,8 +572,6 @@ test("weights name pounds on the lift and rest screens", async ({ page }) => {
   await page.locator("#skipRest").click();
 });
 
-/* B5-19 — the Export CSV journey: button → download event → filename → contents */
-
 test("a swapped session never feeds the original lift's progression (B6-06)", async ({ page }) => {
   await seed(page, {
     v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
