@@ -191,8 +191,7 @@ test("finishing the workout from the day view idles a live rest (v196)", async (
   await page.locator("#doneBtn").click(); // set 2 logged -> rest is live
   await expect(page.locator("#timerBar")).toHaveClass(/active/);
 
-  await page.locator("#detailsBtn").click(); // peek: the views show under the rest bar
-  await page.locator("#backBtn").click(); // to the day list, rest still live
+  await page.locator("#detailsBtn").click(); // peek: the full workout shows under the rest strip
   await page.locator("#finishBtn").click(); // finish from the day view
   await expect(page.locator("#summary")).toBeVisible();
   await page.locator("#sumDone").click();
@@ -203,7 +202,7 @@ test("finishing the workout from the day view idles a live rest (v196)", async (
   expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
 });
 
-test("navigating to the day view cancels the pending GO advance (v196)", async ({ page }) => {
+test("opening a lift from the rest list cancels the pending GO advance (v196)", async ({ page }) => {
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -226,17 +225,20 @@ test("navigating to the day view cancels the pending GO advance (v196)", async (
   await page.locator("#doneBtn").click(); // final set -> rest with a pending advance
   await expect(page.locator("#timerBar")).toHaveClass(/active/);
 
-  await page.locator("#detailsBtn").click(); // peek: the views show under the rest bar
-  await page.locator("#backBtn").click(); // manual navigation clears pending
+  await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list
+  await expect(page.locator("#dayView")).toBeVisible();
+  await page.locator('.liftrow[data-i="0"]').click(); // manual lift navigation clears pending
+  await expect(page.locator("#liftView")).toBeVisible();
+  await page.locator("#backBtn").click(); // header ‹ Back returns to the list
   await expect(page.locator("#dayView")).toBeVisible();
   await page.clock.runFor(180000); // the rest runs out on the day view -> GO
   await expect(page.locator("#timerBar")).toHaveClass(/go/);
+  await expect(page.locator("#skipRest"), "manual navigation cleared the pending advance").toHaveText("Start next set");
   await page.clock.runFor(1000); // past the 400 ms same-tap guard at GO
-  await page.locator("#restTime").click(); // GO tap (on a non-button child) must not jump lifts now
+  await page.locator("#restTime").click(); // GO tap (on a non-button child)
 
-  const idx = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).idx);
-  expect(idx, "the GO tap idles instead of advancing under the day list").toBe(0);
-  await expect(page.locator("#dayView")).toBeVisible();
+  await expect(page.locator("#liftView")).toBeVisible();
+  await expect(page.locator("#exName")).toHaveText("Smith incline press");
 
   expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
 });
@@ -292,7 +294,9 @@ test("rest Up now tracks a direct-edited next-set reps (U126)", async ({ page })
 
   await page.clock.fastForward(200000); // active -> GO
   await expect(page.locator("#timerBar")).toHaveClass(/go/);
-  await page.locator("#detailsBtn").click(); // peek: adjust mids visible
+  await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list
+  await expect(page.locator("#dayView")).toBeVisible();
+  await page.locator('.liftrow[data-i="0"]').click(); // open the current lift under the rest strip
   await expect(page.locator("#repVal")).toBeVisible();
 
   await page.locator("#repVal").click();
@@ -327,8 +331,8 @@ test("rest Up next tracks loads set by Plan from the day view (U145)", async ({ 
   await page.locator(".liftrow").first().click();
   await page.locator("#doneBtn").click(); // rest targets lift 2
   await expect(page.locator("#restNext")).toContainText("Load 50");
-  await page.locator("#detailsBtn").click(); // peek reveals the header
-  await page.locator("#backBtn").click(); // day view, rest strip still visible
+  await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list
+  await expect(page.locator("#dayView")).toBeVisible();
   await expect(page.locator("#planBtn")).toBeVisible();
   await page.locator("#planBtn").click();
   await expect(page.locator(".liftrow").nth(1)).toContainText("Load 52.5");
@@ -356,7 +360,9 @@ test("rest Up now tracks an applied suggested load (U139)", async ({ page }) => 
   await page.clock.fastForward(200000);
   await expect(page.locator("#timerBar")).toHaveClass(/go/);
   await expect(page.locator("#restNext")).toContainText("load 60");
-  await page.locator("#detailsBtn").click(); // peek reveals Apply at GO
+  await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list
+  await expect(page.locator("#dayView")).toBeVisible();
+  await page.locator('.liftrow[data-i="0"]').click(); // open the current lift under the rest strip
   await page.locator("#applyLoad").click();
   await expect(page.locator("#loadVal")).toHaveText("62.5");
   await page.locator("#detailsBtn").click();

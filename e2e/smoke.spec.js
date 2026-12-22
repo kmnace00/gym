@@ -31,9 +31,13 @@ for (const size of sizes) {
       await expect(page.locator("#timerBar")).toHaveClass(/active/);
       await noOverflow();
 
-      // peek: the workout returns in quiet mode (N11) — the set log is the
+      // peek: the full workout list opens under the rest strip; opening the
+      // current lift returns it in quiet mode (N11) — the set log is the
       // reference; the editor and Set Done wait for GO
       await page.locator("#detailsBtn").click();
+      await expect(page.locator("#dayView")).toBeVisible();
+      await noOverflow();
+      await page.locator(".liftrow").first().click();
       await noOverflow();
       await expect(page.locator("#setLog")).toBeVisible();
       await expect(page.locator("#exName")).toBeHidden();

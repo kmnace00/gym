@@ -990,7 +990,7 @@
       else if (e.type === "notify") notifyRestDone("done");
       else if (e.type === "notifyPrep") notifyRestDone("prep");
       else if (e.type === "pushSchedule" || e.type === "pushCancel") applyPushEffect(e);
-      else if (e.type === "advanceTo") { resetEdit(); idx = e.idx; }
+      else if (e.type === "advanceTo") { resetEdit(); idx = e.idx; if (view === "day") view = "lift"; }
       else if (e.type === "finishWorkout") { clearUndo(); finishWorkout(); }
       else if (e.type === "commit") commit();
       else if (e.type === "render") render();
@@ -1010,6 +1010,12 @@
     }
     renderRestView(out.view);
     scheduleDischarge();
+    /* GYM-37: GO from the day list opens the lift the user is about to do. */
+    if (out.focusLift && out.view.phase === "idle" && view === "day") {
+      var gl = curSt().done >= effSets(ex()) ? firstOpen(idx + 1) : idx;
+      if (gl < 0) gl = firstOpen(0);
+      if (gl >= 0) { idx = gl; view = "lift"; commit(); render(); }
+    }
     if (out.focusLift) {
       var ft;
       if (editSet>=0){ft=document.getElementById("doneBtn");if(!ft||!ft.getClientRects().length)ft=document.querySelector('.setrow[data-set="'+editSet+'"]');}
@@ -1098,7 +1104,11 @@
     detailsBtn.setAttribute("aria-expanded",open?"true":"false");
     applyVisibility(); if(fe) detailsBtn.focus();
   }
-  detailsBtn.onclick = function () { setRestDetails(!appEl.classList.contains("show-details")); };
+  detailsBtn.onclick = function () {
+    if (appEl.classList.contains("show-details")) { setRestDetails(false); return; }
+    setRestDetails(true);
+    if (appEl.classList.contains("resting")) showDay();
+  };
 
   function tickRest() { apply(restCtl.tick(Date.now())); }
   function timerIdle(label, msg) { apply(restCtl.idle(label, msg)); }
@@ -1782,7 +1792,8 @@
   }
   function showDay() {
     var left = idx;
-    cancelPendingAdvance();
+    /* GYM-37: viewing the full workout during rest keeps a pending GO advance. */
+    if (!appEl.classList.contains("resting")) cancelPendingAdvance();
     resetEdit(); view = "day"; commit(); render();
     /* focus the row the user left */
     var row = liftList.querySelector('.liftrow[data-i="' + left + '"]');

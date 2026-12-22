@@ -65,8 +65,8 @@ for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 800 }]) {
     await page.setViewportSize(vp);
     await page.goto(url);
     await seedBulgarianRest(page);
-    await page.locator("#detailsBtn").click(); // peek: show workout under the rest card
-    await page.locator("#backBtn").click();    // day view while still resting
+    await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list under the rest card
+    await expect(page.locator("#dayView")).toBeVisible();
     await page.waitForTimeout(250);
 
     const m = await boxes(page, {

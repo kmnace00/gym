@@ -79,7 +79,10 @@ for (const size of sizes) {
       await expect(page.locator("#timerBar")).toHaveClass(/active/);
       await noOverflow(page);
 
-      await page.locator("#detailsBtn").click();
+      await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list
+      await expect(page.locator("#dayView")).toBeVisible();
+      await noOverflow(page);
+      await page.locator(".liftrow").first().click(); // open the current lift from the list
       await noOverflow(page);
       // N11: a running rest peek is quiet — the rest card is the working
       // surface and the editor waits for GO (or for a set edit). The set log
@@ -136,7 +139,7 @@ for (const size of sizes) {
   });
 }
 
-test("keyboard rest order is +15 / Pause / End rest / Show workout / Undo / prep steppers", async ({ page }) => {
+test("keyboard rest order is +15 / Pause / End rest / ‹ Back / Undo / prep steppers", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 667 });
   await page.goto(url);
   await page.locator(".liftrow").first().click();
@@ -1215,10 +1218,8 @@ test("print sheet shows the current working load, not the boot rows (U162)", asy
 
 /* The load leg above needs the lift view; the done/✓ leg is leg-only — a
    partial set shows in the day summary ("min left") but never a ✓ (that
-   needs a whole lift done). So: complete the whole lift behind the lift
-   view, then print. Each Set Done starts a rest, so the rest-peek dance
-   (details → set row → tap) is needed to log the next set on the same lift;
-   the last set's goNextBtn then navigates away. */
+   needs a whole lift done). So: complete the whole lift in the lift view,
+   ending each rest between sets, then print. */
 test("print sheet shows a completed lift's ✓ after finishing it in the lift view (U163)", async ({ page }) => {
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
@@ -1234,36 +1235,17 @@ test("print sheet shows a completed lift's ✓ after finishing it in the lift vi
 
   await page.locator('.liftrow[data-i="0"]').click();
   await expect(page.locator("#exName")).toBeVisible();
-  /* log the sets in the lift view — never returning to day view. Each Set
-     Done starts a rest; between sets peek open → tap the set row into edit
-     (lifts rest-quiet) → skip the rest. Keyboard Enter on #detailsBtn
-     toggles the peek; a mouse click alone races the rest tick (which
-     blurs timerBar focus on phase changes) and the button's own label
-     swap. Re-focus + re-press until the peek lands — each press is a
-     plain toggle, so a retry is safe. The /active/ wait comes after the
-     peek: the rest only arms on the first tick (~200 ms), so waiting for
-     the class before the peek races its own blur. */
-  for (let s = 0; s < 2; s++) {
+  /* log all three sets in the lift view — never returning to day view */
+  for (let s = 0; s < 3; s++) {
     await page.locator("#doneBtn").click();
-    for (let tries = 0; tries < 5; tries++) {
-      await page.locator("#detailsBtn").focus();
-      await page.keyboard.press("Enter");
-      try { await expect(page.locator("#app")).toHaveClass(/show-details/); break; }
-      catch (e) { if (tries === 4) throw e; }
-    }
     await expect(page.locator("#timerBar")).toHaveClass(/active/);
-    await page.locator('.setrow[data-set="' + s + '"]').click(); // tap into edit (lifts rest-quiet)
-    await expect(page.locator("#doneBtn")).toBeVisible();
-    await page.locator("#skipRest").click(); // end the rest so the next Set Done logs
-    await expect(page.locator("#timerBar")).not.toHaveClass(/active/);
+    if (s < 2) {
+      await page.locator("#skipRest").click(); // end the rest; stay on this lift
+      await expect(page.locator("#timerBar")).not.toHaveClass(/active/);
+      await expect(page.locator("#exName")).toBeVisible();
+    }
   }
-  /* hide the peek — finishes the open edit so the next Set Done logs a fresh
-     set rather than committing the edit */
-  await page.locator("#detailsBtn").focus();
-  await page.keyboard.press("Enter");
-  await expect(page.locator("#doneBtn")).not.toHaveText(/Done editing/);
-  await page.locator("#doneBtn").click(); // third set — the lift completes; #goNextBtn appears below
-  await expect(page.locator("#goNextBtn")).not.toHaveAttribute("hidden"); // lift complete — navigated away
+  await expect(page.locator("#goNextBtn")).not.toHaveAttribute("hidden"); // lift complete
   expect(await page.evaluate(() => getComputedStyle(document.getElementById("dayView")).display),
     "we never returned to the day view").toBe("none");
 
@@ -1440,6 +1422,12 @@ test("rest peek: chevron and row navigation land focus on #detailsBtn, not <body
   await expect(page.locator("#app")).toHaveClass(/show-details/);
   await expect(page.locator("#app")).toHaveClass(/rest-quiet/);
   await expect(page.locator("#exName")).toBeHidden();
+
+  /* the peek opens the full workout list; open the current lift to reach
+     its chevrons */
+  await expect(page.locator("#dayView")).toBeVisible();
+  await page.locator(".liftrow").first().click();
+  await expect(page.locator("#liftView")).toBeVisible();
 
   /* chevron chain: keyboard-activate the next-lift chevron in the peek */
   await page.locator("#nextLift").focus();

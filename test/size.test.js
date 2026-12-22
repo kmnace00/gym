@@ -41,8 +41,12 @@ test("ten years of per-set history stays under localStorage quota", () => {
    fly-deck superset correction (new lift row + its dated program comment)
    pushed the total to ~320.3 KB, a hair over 320. Same reasoning as v131
    and v346 — requested change plus its record, not bloat; still a lean
-   one-shot offline download. Recorded in DECISIONS.md. */
-test("precached assets stay under 330 KB and every listed asset exists", () => {
+   one-shot offline download. Recorded in DECISIONS.md.
+   Ceiling raised 330 -> 331 KB in v429 (Dec 22, 2026): GYM-37 replaced the
+   rest screen's Show workout peek with ‹ Back opening the full workout list
+   and made GO from that list open the lift to do; ~320 bytes over 330 KB.
+   Same reasoning as v131, v346 and v359. Recorded in DECISIONS.md. */
+test("precached assets stay under 331 KB and every listed asset exists", () => {
   const sw = fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8");
   const assets = C.parseAssets(sw);
   assert.ok(assets, "sw.js must still expose a plausible ASSETS array");
@@ -51,7 +55,7 @@ test("precached assets stay under 330 KB and every listed asset exists", () => {
     assert.ok(fs.existsSync(path.join(__dirname, "..", a)), "ASSETS lists a missing file: " + a);
     bytes += fs.statSync(path.join(__dirname, "..", a)).size;
   }
-  assert.ok(bytes < 330 * 1024, "precached assets total " + bytes + " bytes; keep under 330 KB");
+  assert.ok(bytes < 331 * 1024, "precached assets total " + bytes + " bytes; keep under 331 KB");
 });
 
 /* Every gate that reads sw.js must agree on what the ASSETS list is. If the

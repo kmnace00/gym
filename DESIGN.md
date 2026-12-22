@@ -314,8 +314,9 @@ Second T2 pass. Decisions:
    remains the longer-term goal but is deferred to avoid a no-value refactor
    of the most user-critical path in the same pass.
 3. **Rest locks the lift context.** The full-screen timer no longer renders
-   the ‹ › arrows; changing lift mid-rest requires Show workout (peek). This
-   removes an ambiguous escape hatch next to the GO advance surface.
+   the ‹ › arrows; changing lift mid-rest requires **‹ Back** (peek) to open
+   the full workout list and tapping a lift row. This removes an ambiguous
+   escape hatch next to the GO advance surface.
 4. **Deload is part of progression, not a new engine.** `stallLoad` reuses the
    existing suggestion line + Apply button: three consecutive missed-top
    sessions surface a ~10% deload instead of "keep". No new screen or state.
@@ -410,7 +411,9 @@ Decisions:
    every destructive action snapshots the current payload; `save()` failures
    surface; `HISTORY_MAX` rises to 520 (~10 years).
 6. **Rest is the preparation surface.** The rest screen gets compact next-set
-   load/reps steppers for the current lift; the full workout stays hidden.
+   load/reps steppers for the current lift; **‹ Back** opens the full workout
+   list as the peek surface, and viewing that list keeps a pending GO advance
+   while GO opens the lift to do.
 7. **Deferred:** ESM migration, controller/store split, block coaching,
    calendar/Shortcuts, History API. Each needs its own T2; doing them here would
    make the data migration and the no-scroll invariant unverifiable in one pass.

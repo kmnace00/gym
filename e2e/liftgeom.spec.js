@@ -109,11 +109,13 @@ for (const size of [{ width: 390, height: 844 }, { width: 390, height: 667 }]) {
       expect(m.done, "Set Done stays >=44px").toBeGreaterThanOrEqual(44);
       expect(m.scrollH, "one screen, no scroll").toBeLessThanOrEqual(m.innerH + 1);
 
-      // peek mode (Set Done -> rest -> show workout): the lift view goes
-      // quiet (N11) — editor hidden, the set log stays as the reference —
-      // and nothing overflows
+      // peek mode (Set Done -> rest -> ‹ Back -> open current lift): the lift
+      // view goes quiet (N11) — editor hidden, the set log stays as the
+      // reference — and nothing overflows
       await page.locator("#doneBtn").click();
-      await page.locator("#detailsBtn").click();
+      await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list
+      await expect(page.locator("#dayView")).toBeVisible();
+      await page.locator(".liftrow").first().click(); // open the current lift under the rest strip
       await expect(page.locator("#doneBtn")).toBeHidden();
       await expect(page.locator("#setLog")).toBeVisible();
       const peek = await page.evaluate(() => ({

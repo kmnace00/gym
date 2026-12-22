@@ -23,8 +23,11 @@ test("resting peek is quiet, the clock shows once, GO restores the editor", asyn
   await expect(page.locator("#restElapsed")).toBeVisible();
   await expect(page.locator("#restElapsed")).toContainText("Workout");
 
-  // peek open: the lift view returns, quieted, and the card drops its clock
+  // peek open: the full workout list appears under the strip; opening the
+  // current lift returns the lift view quieted, and the card drops its clock
   await page.locator("#detailsBtn").click();
+  await expect(page.locator("#dayView")).toBeVisible();
+  await page.locator(".liftrow").first().click();
   await expect(page.locator("#liftView")).toBeVisible();
   await expect(page.locator("#setLog")).toBeVisible();
   await expect(page.locator("#exName")).toBeHidden();

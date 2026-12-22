@@ -301,7 +301,7 @@ h1{
 .app.resting .timer .clock{order:1}
 .app.resting .timer .tlabel{order:3}
 .app.resting .timer .tbtns{order:5}
-/* rest locks lift context: change lift via Show workout peek. */
+/* rest locks lift context: change lift via ‹ Back list → lift row. */
 .app.resting .timer .detailsbtn,.app.resting .timer .undobtn{
   display:inline-flex;height:44px;padding:0 12px;align-items:center;justify-content:center;
   font-size:13.5px;font-weight:600;color:inherit;

@@ -1,3 +1,7 @@
+## Dec 22 — v429: rest `‹ Back` opens the full workout list; GO from the list opens the lift (GYM-37)
+
+`#detailsBtn` in the rest footer now reads `‹ Back` and opens `#dayView` under the rest strip in one tap (every lift in order, logged lifts ✓, current lift outlined and scrolled into view). `showDay()` keeps a pending GO advance while resting, so merely viewing the list preserves `Next lift`; opening a lift, switching days or Progress still cancels it. GO from the list opens the lift to do: `advanceTo` forces `view = "lift"`, and an idle GO while on the list lands on the current lift mid-lift or the next open lift after a completed lift (wrapping to the first open lift), so Finish keeps its two-tap arm. Hide workout or Escape returns to rest and focuses `#detailsBtn`. Accepted loss: editing a logged set from rest takes one extra tap through the current lift's row. 9 e2e specs updated; new pin `e2e/back-to-workout-list.spec.js` (12 tests at 390×667 and 390×844). Precache ceiling raised 330 → 331 KB in `test/size.test.js` (338,240 B, 704 B headroom), recorded in `DECISIONS.md`. Gate: **417 unit** / typecheck clean / **524 e2e**; `gym-v429`, `CACHE-HASH 5844097865ab883a`. Status: built and verified, awaiting Careful review.
+
 # BACKLOG — ranked improvement ideas
 
 ## Dec 20 — test-only: wait for restored labels in v367 menu two-tap expiry test

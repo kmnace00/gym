@@ -227,7 +227,8 @@ test("restarting a lift mid-rest idles the rest (v399)", async ({ page }) => {
   await page.locator("#doneBtn").click(); // set 1 logged -> rest starts
   await expect(page.locator("#timerBar")).toHaveClass(/active/);
 
-  await page.locator("#detailsBtn").click(); // peek: rest-quiet hides the editor, Restart included
+  await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list
+  await page.locator(".liftrow").first().click(); // open the current lift under the rest strip
   await expect(page.locator("#doneBtn")).toBeHidden();
   await page.locator("#setLog .setrow").first().click(); // editing a set lifts the quiet
   await expect(page.locator("#doneBtn")).toBeVisible();
@@ -437,13 +438,17 @@ test("finishing the workout abandons a set edit (U20)", async ({ page }) => {
   });
   await page.locator(".liftrow").nth(7).click();
   await page.locator("#doneBtn").click(); // final set -> rest / last lift done
-  await page.locator("#detailsBtn").click();
+  await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list
+  await expect(page.locator("#dayView")).toBeVisible();
+  await page.locator(".liftrow").nth(7).click(); // open the last lift under the rest strip
   await page.locator('.setrow[data-set="0"]').click();
   await expect(page.locator("#doneBtn")).toHaveText("Done editing");
-  await page.locator("#skipRest").click();
-  await page.locator("#skipRest").click(); // two-tap finish
+  await page.locator("#backBtn").click(); // header ‹ Back returns to the day list
+  await expect(page.locator("#dayView")).toBeVisible();
+  await page.locator("#finishBtn").click(); // finish with a live rest
   await expect(page.locator("#summary")).toBeVisible();
   await page.locator("#sumDone").click();
+  await page.locator('.liftrow[data-i="7"]').click(); // reopen the lift fresh after finishing
   await expect(page.locator("#setCount")).not.toContainText("Editing set");
   await expect(page.locator("#doneBtn")).not.toHaveText("Done editing");
 });
@@ -586,13 +591,16 @@ test("advancing to the next lift abandons a set edit (U15)", async ({ page }) =>
   });
   await page.locator(".liftrow").first().click();
   await page.locator("#doneBtn").click();
-  await page.locator("#detailsBtn").click();
+  await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list
+  await page.locator(".liftrow").first().click(); // open the current lift under the rest strip
   await page.locator('.setrow[data-set="0"]').click();
   await expect(page.locator("#doneBtn")).toHaveText("Done editing");
-  await page.locator("#skipRest").click();
+  await page.locator("#nextLift").click(); // advance to the next lift manually
 
   await expect(page.locator("#doneBtn"), "a new lift must not inherit the previous lift's edit").not.toHaveText("Done editing");
   await expect(page.locator("#setCount")).not.toContainText("Editing set");
+  await page.locator("#skipRest").click(); // end rest so the next lift's Set Done is reachable
+  await expect(page.locator("#timerBar")).not.toHaveClass(/active/);
   await page.locator("#doneBtn").click();
   const rec = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).state["fri:1"]);
   expect(rec.load, "the next lift keeps its own working load").toBe(50);
@@ -901,6 +909,7 @@ test("failed merge import preserves live rest and edit state (U28)", async ({ pa
   await page.locator("#doneBtn").click();
   await expect(page.locator("#app")).toHaveClass(/resting/);
   await page.locator("#detailsBtn").click();
+  await page.locator('.liftrow[data-i="0"]').click(); // open the current lift under the rest strip
   await page.locator(".setrow.done").first().click();
   await expect(page.locator("#doneBtn")).toHaveText("Done editing");
   await page.locator("#menuBtn").click();
@@ -928,7 +937,6 @@ test("rest prep hidden when browsing another day during active rest (U29)", asyn
   await page.locator("#doneBtn").click();
   await expect(page.locator("#app")).toHaveClass(/resting/);
   await page.locator("#detailsBtn").click();
-  await page.locator("#backBtn").click();
   await page.locator('[data-day="sat"]').click();
   await page.locator("#detailsBtn").click();
   await expect(page.locator("#restPrep")).toBeHidden();
@@ -952,15 +960,14 @@ test("skip rest from day view keeps visible focus (U30)", async ({ page }) => {
   await page.locator("#doneBtn").click();
   await expect(page.locator("#app")).toHaveClass(/resting/);
   await page.locator("#detailsBtn").click();
-  await page.locator("#backBtn").click();
   await page.locator('[data-day="sat"]').click();
   await page.locator("#skipRest").click();
   await expect(page.locator("#app")).not.toHaveClass(/resting/);
   const focus = await page.evaluate(() => {
     const el = document.activeElement;
-    return { tag: el?.tagName, cls: el?.className || "", visible: !!(el && el.getClientRects().length) };
+    return { id: el?.id || "", tag: el?.tagName, cls: el?.className || "", visible: !!(el && el.getClientRects().length) };
   });
-  expect(focus.tag).toBe("LI");
+  expect(focus.id, "GO from the day list opens the lift about to be done").toBe("exName");
   expect(focus.visible).toBe(true);
 });
 
@@ -1030,8 +1037,9 @@ test("finish arm clears on navigation and does not skip-finish (U33)", async ({ 
   await expect(page.locator("#app")).toHaveClass(/resting/);
   await page.locator("#skipRest").click();
   await expect(page.locator("#skipRest")).toHaveText("Tap again to finish");
-  await page.locator("#detailsBtn").click();
-  await page.locator("#backBtn").click();
+  await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list
+  await expect(page.locator("#dayView")).toBeVisible();
+  await page.locator('.liftrow[data-i="7"]').click(); // manual lift navigation clears the finish arm
   await expect(page.locator("#skipRest")).toHaveText("End rest");
   await page.locator("#skipRest").click();
   await expect(page.locator("#summary")).toBeHidden();
@@ -1057,6 +1065,7 @@ test("finishEdit in rest peek restores focus to set row (U35)", async ({ page })
   await page.locator('#doneBtn').click();
   await expect(page.locator('#app')).toHaveClass(/resting/);
   await page.locator('#detailsBtn').click();
+  await page.locator('.liftrow[data-i="0"]').click(); // open the current lift under the rest strip
   await page.locator('.setrow[data-set="0"]').click();
   await expect(page.locator('#doneBtn')).toHaveText('Done editing');
   await page.locator('#doneBtn').click();
@@ -1145,6 +1154,7 @@ test("hiding rest peek while editing finishes edit and keeps focus on details (U
   await page.locator('#doneBtn').click();
   await expect(page.locator('#app')).toHaveClass(/resting/);
   await page.locator('#detailsBtn').click();
+  await page.locator('.liftrow[data-i="0"]').click(); // open the current lift under the rest strip
   await page.locator('.setrow[data-set="0"]').click();
   await expect(page.locator('#doneBtn')).toHaveText('Done editing');
   await page.locator('#detailsBtn').click();
@@ -1194,6 +1204,7 @@ test("ending rest while editing in peek keeps focus on edit (U46)", async ({ pag
   await page.locator('#doneBtn').click();
   await expect(page.locator('#app')).toHaveClass(/resting/);
   await page.locator('#detailsBtn').click();
+  await page.locator('.liftrow[data-i="0"]').click(); // open the current lift under the rest strip
   await page.locator('.setrow[data-set="0"]').click();
   await expect(page.locator('#doneBtn')).toHaveText('Done editing');
   await page.locator('#skipRest').click();
@@ -1744,7 +1755,6 @@ test("rest undo stays available from the day view (U72)", async ({ page }) => {
   await page.locator('#doneBtn').click();
   await expect(page.locator('#app')).toHaveClass(/resting/);
   await page.locator('#detailsBtn').click();
-  await page.locator('#backBtn').click();
   await page.keyboard.press('Escape');
   await expect(page.locator('#app')).not.toHaveClass(/show-details/);
   await expect(page.locator('#undoBtn')).toBeVisible();
@@ -2285,7 +2295,7 @@ test("bodyweight edit reports save failure truthfully (U97)", async ({ page }) =
   await expect(page.locator('#modalMsg')).not.toContainText(' ✓');
 });
 
-test("Escape from peek restores focus to Show workout (U98)", async ({ page }) => {
+test("Escape from peek restores focus to ‹ Back (U98)", async ({ page }) => {
   await page.goto(url);
   const date = await page.evaluate(() => Gym.dateKey());
   await page.evaluate((date) => {

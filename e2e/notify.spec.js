@@ -339,7 +339,8 @@ test("restarting a lift mid-rest cancels the away push (v399)", async ({ page })
   await expect.poll(() => posts.length).toBe(2);
   expect(posts[1].path).toBe("/api/schedule");
 
-  await page.locator("#detailsBtn").click(); // peek
+  await page.locator("#detailsBtn").click(); // ‹ Back opens the full workout list
+  await page.locator(".liftrow").first().click(); // open the current lift under the rest strip
   await page.locator("#setLog .setrow").first().click(); // editing a set lifts the quiet; Restart reachable
   await page.locator("#resetLiftBtn").click();
   await page.locator("#resetLiftBtn").click(); // two taps
