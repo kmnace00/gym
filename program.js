@@ -31,7 +31,7 @@
       /* Dec 11 (Khang): the lateral-raise machine is back at his gym, so
          Friday's lateral slot is machine-primary again. New id because the
          logged number changes meaning (cable lb → stack lb): the cable
-         history re-homes to old:fri-cable-lat (volume/CSV only, never a
+         history re-homes to old:fri-cable-lat (volume only, never a
          ghost PR). 70 lb is his old sun-lat-pec stack pin; cable/DB stay
          as alternates with their own remembered loads. Bilateral, so no
          per:"side". Sets/reps/rest inherited from the cable row. */
@@ -66,7 +66,7 @@
       { id: "sun-pullups", n: "Assisted pull-up", alts: ["Lat pulldown", "Band-assisted pull-up"], s: 3, r: 6, top: 6, load: 0, step: 2.5, rest: 120, rir: 2, bw: true, assist: true, cue: "Assist = help: 0 is bodyweight, less help is harder." },
       { id: "sun-machine-ohp", n: "Machine overhead press", alts: ["Seated DB overhead press", "Standing barbell overhead press", "Smith overhead press"], s: 3, r: 7, top: 9, load: 80, step: 5, rest: 120, rir: 2, cue: "Only overhead press this week." },
       /* Nov 15: cable fly retired for this DB fly (new id; old:sun-cable-fly
-         kept for volume/CSV). Dec 6–13: briefly a fly ↔ DB lateral superset.
+         kept for volume). Dec 6–13: briefly a fly ↔ DB lateral superset.
          Dec 13 (Khang): superset dropped — he doesn't like the DB lateral
          raise; Friday's machine lateral is now the only direct lateral work.
          Id unchanged — the logged number was always the fly's.               */
@@ -74,7 +74,7 @@
       { id: "sun-seated-row", n: "Machine seated row", alts: ["Barbell bent-over row", "One-arm DB row", "Cable seated row"], s: 3, r: 8, top: 8, load: 130, step: 5, rest: 120, rir: 2, cue: "Chest-supported. Pull to ribs." },
       /* Dec 6: the lateral ↔ reverse-pec superset is impossible (one deck,
          two movements). New id (number changes meaning): old:sun-lat-pec
-         kept for volume/CSV. Fly seeds at Friday's pec deck 100.            */
+         kept for volume. Fly seeds at Friday's pec deck 100.                  */
       { id: "sun-pec-reverse", n: "Pec deck fly ↔ Reverse pec deck", alts: ["DB fly + bent-over DB reverse fly", "Cable fly + cable rear-delt fly"], s: 3, r: 10, top: 12, load: 100, step: 5, rest: 120, rir: 1, partial: 1, cue: "Superset. Fly 100, then reverse ×12. Same machine — flip the handles. One rest after pair." },
       { id: "sun-oh-ext", n: "Overhead cable extension", alts: ["Single-arm DB overhead extension", "EZ-bar skullcrusher", "DB overhead extension (two-hand)"], s: 3, r: 12, top: 15, load: null, step: 2.5, rest: 90, rir: 1, partial: 1, cue: "Elbows by head, lower behind head." },
       { id: "sun-calf-raise", n: "Calf press", alts: ["Standing calf raise", "Single-leg DB calf raise on a step", "Seated calf raise", "Smith calf raise"], s: 3, r: 15, top: 20, load: null, step: 5, rest: 90, rir: 0, partial: 1, cue: "Pause 1s in stretch. Alt weeks: hip abduction 2×12 · 205." }
@@ -117,8 +117,7 @@
   var SET_SECS = 50, TRANSITION_SECS = 60;
   /* N6/N7 (Nov 13): the honest-clock additions. STRETCH_SECS is the pre-work
      mobility block and SETUP_SECS the per-set setup (phone down, position,
-     grip, brace) — both are SEEDS: once enough timed sessions exist, the
-     learned calibration (stats.js) replaces them (see app.js calOpts).     */
+     grip, brace). calOf defaults to these; app.js passes only deload.      */
   var STRETCH_SECS = 300, SETUP_SECS = 15;
   /* ramp-up time: full ramp first lift, feeler before heavy (rest >= 150),
      one warm-up (N21) before other loaded lifts (BACKLOG N6/N7/N21). */
@@ -188,7 +187,7 @@
 
   /** Scheduled minutes for a whole day (N6 honest clock): sets × (set +
       setup + rest) + transitions + the stretch block + ramp-up time. `cal`
-      optionally overrides the stretch/setup seeds with learned values.     */
+      may override the stretch/setup seeds; both default to the constants.  */
   function dayMins(d, cal, days) {
     var c = calOf(cal), t = c.stretch, list = (days || DAYS)[d].ex;
     for (var i = 0; i < list.length; i++) {

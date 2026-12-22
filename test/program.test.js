@@ -26,7 +26,7 @@ test("dayMins matches the published per-day totals", () => {
   assert.equal(P.dayMins("sun"), 100);
 });
 
-test("dayMins: zeroing the calibration leaves base + ramps + finisher only", () => {
+test("dayMins: zeroing the stretch and setup leaves base + ramps + finisher only", () => {
   // 93 before N21-follow-up; the assisted dip now earns a warm-up too (+40s).
   assert.equal(P.dayMins("fri", { stretch: 0, setup: 0 }), 94); // base + ramps (incl. assisted dip warm-up) + 10:00 finisher
   assert.ok(P.dayMins("fri", { stretch: 0 }) < P.dayMins("fri"));

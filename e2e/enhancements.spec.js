@@ -1,4 +1,4 @@
-/* New-behaviour checks: backup nudge, tap-to-type, deload, PR, rest lock. */
+/* New-behaviour checks: tap-to-type, deload, PR, rest lock, snapshots. */
 const { test, expect } = require("@playwright/test");
 const { watchConsole } = require("./helpers");
 const path = require("path");
@@ -15,34 +15,6 @@ async function seed(page, obj) {
    Friday clock so the spec is deterministic on any run day. */
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date("2026-11-06T10:00:00") });
-});
-
-test("overdue backup banner backs up on tap and dismisses on ✕ (B5-04)", async ({ page }) => {
-  const seedOverdue = () => seed(page, {
-    v: 2, cur: "fri", idx: 0, state: {},
-    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: true, setsDone: 3 }] }
-  });
-
-  await seedOverdue();
-  await expect(page.locator("#backupBar")).toBeVisible();
-  await expect(page.locator("#backupBarText")).toContainText("Never backed up");
-  const noScroll = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1);
-  expect(noScroll, "banner must not cause scrolling").toBe(true);
-
-  // "Backup" downloads the file now — no two-trip detour through the modal (B5-04)
-  const dlPromise = page.waitForEvent("download");
-  await page.locator("#backupBarSave").click();
-  const dl = await dlPromise;
-  expect(dl.suggestedFilename()).toMatch(/^gym-backup-\d{4}-\d{2}-\d{2}\.json$/);
-  await expect(page.locator("#modal"), "the modal never opens").toBeHidden();
-  await expect(page.locator("#backupBar")).toBeVisible();
-  await expect(page.locator("#backupBarText")).toContainText("Backup downloaded ✓");
-
-  // the ✕ still dismisses without a download
-  await seedOverdue();
-  await expect(page.locator("#backupBar")).toBeVisible();
-  await page.locator("#backupBarDismiss").click();
-  await expect(page.locator("#backupBar")).toBeHidden();
 });
 
 test("switching day tabs mid-edit keeps the edit in its own day (B5-05)", async ({ page }) => {
@@ -79,88 +51,6 @@ test("switching day tabs mid-edit keeps the edit in its own day (B5-05)", async 
   expect(state["sat:0"].load, "Saturday's load must be untouched").toBe(90);
 
   expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
-});
-
-test("restore and merge salvage a damaged backup instead of rejecting it (B5-06)", async ({ page }) => {
-  const errors = watchConsole(page);
-
-  // Batch-4-style truncated JSON: one complete entry, a cut-off tail
-  const truncated = '{"v":4,"cur":"fri","idx":0,"state":{},"liftHistory":{"fri:0":[' +
-    '{"date":"2026-11-01","load":50,"reps":6,"rir":2,"setsDone":3},' +
-    '{"date":"2026-11-08","load":55';
-
-  await seed(page, { v: 2, cur: "fri", idx: 0, state: {}, liftHistory: {} });
-  await page.locator("#menuBtn").click();
-
-  // Restore (replace): the quarantined "dead end" bytes now salvage instead of failing
-  await page.setInputFiles("#replaceFile", { name: "damaged.json", mimeType: "application/json", buffer: Buffer.from(truncated) });
-  await expect(page.locator("#modalMsg"), "a damaged backup must salvage, not fail").toContainText("Recovered 1 entry from a damaged backup");
-  await expect(page.locator("#modalMsg")).not.toContainText("Restore failed");
-
-  // Merge: the recovered entries fold into the current payload
-  await page.setInputFiles("#importFile", { name: "damaged.json", mimeType: "application/json", buffer: Buffer.from(truncated) });
-  await expect(page.locator("#modalMsg")).toContainText("Recovered 1 entry from a damaged backup — Merged:");
-
-  // Bytes with nothing to recover are still rejected
-  await page.setInputFiles("#replaceFile", { name: "junk.json", mimeType: "application/json", buffer: Buffer.from("garbage") });
-  await expect(page.locator("#modalMsg")).toContainText("Restore failed — not a Gym backup");
-
-  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
-});
-
-/* Cell N: a file with zero Gym data must not restore-success over the real log */
-test("a bare {v:5} file is rejected on restore and merge — the log survives (v400)", async ({ page }) => {
-  const errors = watchConsole(page);
-
-  const entry = { date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: true, setsDone: 3 };
-  await seed(page, { v: 5, cur: "fri", idx: 0, state: {}, liftHistory: { "fri:0": [entry] }, sessionLog: [] });
-
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#replaceFile", { name: "bare.json", mimeType: "application/json", buffer: Buffer.from('{"v":5}') });
-  await expect(page.locator("#modalMsg"), "a zero-data file must not read as restored").toContainText("Restore failed — not a Gym backup");
-  await expect(page.locator("#modalMsg")).not.toContainText("restored");
-
-  await page.setInputFiles("#importFile", { name: "bare.json", mimeType: "application/json", buffer: Buffer.from('{"v":5}') });
-  await expect(page.locator("#modalMsg"), "a zero-data file must not read as merged").toContainText("Import failed — not a Gym backup");
-
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
-  expect(stored.liftHistory["fri:0"], "the real log entry survives both rejections").toHaveLength(1);
-  expect(stored.liftHistory["fri:0"][0].load).toBe(50);
-
-  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
-});
-
-/* Cell Z: a foreign-shaped file copying Gym key names must not
-   restore-success or merge-success over the real log either (v411) */
-test("a foreign-shaped file is rejected on restore and merge — the log survives (v411)", async ({ page }) => {
-  const errors = watchConsole(page);
-
-  const entry = { date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: true, setsDone: 3 };
-  await seed(page, { v: 5, cur: "fri", idx: 0, state: {}, liftHistory: { "fri:0": [entry] }, sessionLog: [] });
-
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#replaceFile", { name: "foreign.json", mimeType: "application/json", buffer: Buffer.from('{"v":5,"liftHistory":{"foo":1}}') });
-  await expect(page.locator("#modalMsg"), "a foreign-shaped file must not read as restored").toContainText("Restore failed — not a Gym backup");
-  await expect(page.locator("#modalMsg")).not.toContainText("restored");
-
-  await page.setInputFiles("#importFile", { name: "foreign.json", mimeType: "application/json", buffer: Buffer.from('{"v":5,"liftHistory":{"foo":1}}') });
-  await expect(page.locator("#modalMsg"), "a foreign-shaped file must not read as merged").toContainText("Import failed — not a Gym backup");
-
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
-  expect(stored.liftHistory["fri:0"], "the real log entry survives both rejections").toHaveLength(1);
-  expect(stored.liftHistory["fri:0"][0].load).toBe(50);
-
-  expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
-});
-
-test("restoring a newer-version backup says so (B5-07)", async ({ page }) => {
-  await seed(page, { v: 2, cur: "fri", idx: 0, state: {}, liftHistory: {} });
-  const v99 = JSON.stringify({ v: 99, cur: "fri", idx: 0, state: {}, liftHistory: {}, sessionLog: [] });
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#replaceFile", { name: "future.json", mimeType: "application/json", buffer: Buffer.from(v99) });
-  await expect(page.locator("#modalMsg"), "a future-version backup must name itself, not read as garbage").toContainText("newer version of the app — reload the app, then try again");
-  await page.setInputFiles("#importFile", { name: "future.json", mimeType: "application/json", buffer: Buffer.from(v99) });
-  await expect(page.locator("#modalMsg")).toContainText("newer version of the app");
 });
 
 test("tap the load value to type a precise number (and it persists)", async ({ page }) => {

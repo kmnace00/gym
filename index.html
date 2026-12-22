@@ -72,11 +72,6 @@
   </div>
 
   <section class="view" id="dayView" aria-label="Workout lifts">
-    <div class="backupbar" id="backupBar" role="status" aria-live="polite" hidden>
-      <span class="bbtext" id="backupBarText"></span>
-      <button class="bbact" id="backupBarSave" type="button">Backup</button>
-      <button class="bbdismiss" id="backupBarDismiss" type="button" aria-label="Dismiss backup reminder">✕</button>
-    </div>
     <div class="dayhead">
       <div class="daytop">
         <button class="mini" id="dayPrev" type="button" aria-label="Previous day">‹</button>
@@ -193,14 +188,6 @@
   <div class="modal-card" role="dialog" aria-modal="true" aria-label="Menu">
     <div class="grabber" aria-hidden="true"></div>
     <div class="modal-head"><strong>Menu</strong><button class="modalclose" id="modalClose" type="button" aria-label="Close">✕</button></div>
-    <button class="modalbtn" id="exportCopy" type="button">Copy backup</button>
-    <button class="modalbtn" id="exportDownload" type="button">Download JSON</button>
-    <button class="modalbtn" id="exportCsv" type="button">Export CSV</button>
-    <button class="modalbtn" id="shareSummary" type="button">Share summary</button>
-    <button class="modalbtn" id="importBtn" type="button">Import backup</button>
-    <input type="file" id="importFile" accept="application/json,text/plain" hidden>
-    <button class="modalbtn modalbtn-danger" id="replaceBtn" type="button">Restore (replace)</button>
-    <input type="file" id="replaceFile" accept="application/json,text/plain" hidden>
     <label class="modalrow" for="bwInput">Bodyweight (lb)<input type="number" id="bwInput" inputmode="decimal" min="66" max="700" step="0.5"></label>
     <button class="modalbtn modalbtn-deload" id="deloadStart" type="button">Start deload week</button>
     <button class="modalbtn modalbtn-deload" id="deloadEnd" type="button" hidden>End deload week</button>
@@ -214,14 +201,10 @@
     <div class="modalsep"></div>
     <button class="modalbtn" id="themeToggle" type="button">Theme: Dark</button>
     <button class="modalbtn" id="notifyToggle" type="button">Rest notifications: Off</button>
-    <div class="modalmsg" id="calibInfo" role="status"></div>
-    <button class="modalbtn" id="calibReset" type="button">Reset clock learning</button>
     <button class="modalbtn" id="restoreSnapshot" type="button" hidden>Undo last reset / restore</button>
     <button class="modalbtn" id="resetDay" type="button">Reset day</button>
     <button class="modalbtn modalbtn-danger" id="clearAll" type="button">Clear all data</button>
     <div class="modalmsg" id="modalMsg" role="status" aria-live="polite"></div>
-    <div class="modalfoot" id="modalFoot"></div>
-    <div class="modalfoot" id="screenFoot"></div>
   </div>
 </div>
 
@@ -235,7 +218,6 @@
       <div class="sumstat"><span class="sumv" id="sumPrs">—</span><span class="sumk" id="sumPrsLabel">PRs</span></div>
     </div>
     <div class="sumnext" id="sumNext"></div>
-    <div class="sumnext" id="sumEst" hidden></div>
     <button class="donebtn" id="sumDone" type="button">Done</button>
   </div>
 </main>

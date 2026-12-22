@@ -1,5 +1,5 @@
 /* Functional checks for the new phases: persistence, auto-progression,
-   backup import, and undo surviving navigation.                              */
+   and undo surviving navigation.                                              */
 const { test, expect } = require("@playwright/test");
 const { watchConsole } = require("./helpers");
 const path = require("path");
@@ -155,52 +155,6 @@ test("auto-progression: one qualifying session says one more, with no Apply", as
   await expect(page.locator("#applyLoad")).toBeHidden();
 });
 
-test("import restores a backup", async ({ page }) => {
-  await page.goto(url);
-  const backup = JSON.stringify({
-    v: 2, cur: "fri", idx: 0,
-    state: { "fri:0": { done: 0, load: 77, reps: 6, rir: 2, topHits: 0, lastRir: null } },
-    liftHistory: {}
-  });
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#importFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
-  await expect(page.locator("#modalMsg")).toContainText("Merged:");
-  await page.locator("#modalClose").click();
-  await page.locator(".liftrow").first().click();
-  await expect(page.locator("#loadVal")).toHaveText("77");
-});
-
-test("import and restore do not claim success when the write fails (U11)", async ({ page }) => {
-  const backup = JSON.stringify({
-    v: 2, cur: "fri", idx: 0, bodyweight: 165,
-    state: { "fri:0": { done: 0, load: 77, reps: 6, rir: 2 } },
-    liftHistory: {}, sessionLog: [{ date: "2026-11-01", status: "complete", durationSec: 1800 }]
-  });
-  const failMainWrite = () => page.evaluate(() => {
-    const orig = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (k, v) {
-      if (String(k) === "gym-tool-v2") throw new Error("QuotaExceededError");
-      return orig.call(this, k, v);
-    };
-  });
-
-  await page.goto(url);
-  await failMainWrite();
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#importFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
-  await expect(page.locator("#modalMsg")).toContainText("Merged:");
-  await expect(page.locator("#modalMsg")).not.toContainText("✓");
-  await expect(page.locator("#modalMsg")).toContainText("storage full");
-
-  await page.reload();
-  await failMainWrite();
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#replaceFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
-  await expect(page.locator("#modalMsg")).toContainText("Backup restored");
-  await expect(page.locator("#modalMsg")).not.toContainText("✓");
-  await expect(page.locator("#modalMsg")).toContainText("storage full");
-});
-
 test("back button reads Back and lift context shows the day", async ({ page }) => {
   await page.goto(url);
   await page.locator(".liftrow").first().click();
@@ -297,12 +251,21 @@ test("reset day clears all lifts via the menu (two taps)", async ({ page }) => {
 });
 
 test("clear all data wipes history", async ({ page }) => {
-  await page.goto(url);
+  await seed(page, {
+    v: 5, cur: "fri", idx: 0, bodyweight: 165, state: {}, sessionLog: [],
+    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 50, reps: 6, rir: 2, setsDone: 3 }] }
+  });
   await page.locator("#menuBtn").click();
-  await expect(page.locator("#modalFoot")).toContainText("0 workouts");
   await page.locator("#clearAll").click();
   await page.locator("#clearAll").click();
   await expect(page.locator("#modalMsg")).toContainText("cleared");
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
+  expect(stored.liftHistory).toEqual({});
+  expect(stored.sessionLog).toEqual([]);
+  for (const key of Object.keys(stored.state)) {
+    expect(stored.state[key].done).toBe(0);
+    expect(stored.state[key].sets).toEqual([]);
+  }
 });
 
 test("resetting the day stops a running rest (U13)", async ({ page }) => {
@@ -342,19 +305,6 @@ test("summary close restores focus to a sensible control (U24)", async ({ page }
   await expect(page.locator("#menuBtn")).toBeFocused();
 });
 
-test("backup bar save shows visible confirmation (U26)", async ({ page }) => {
-  await page.clock.install({ time: new Date("2026-11-22T10:00:00Z") });
-  await seed(page, {
-    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
-    state: { "fri:0": { load: 60, reps: 6, rir: 2, done: 1, topHits: 0, lastRir: 2, exId: "fri-smith-squat", sets: [{ load: 60, reps: 6, rir: 2 }] } },
-    liftHistory: {}, sessionLog: [], lastBackup: "2026-11-01"
-  });
-  await expect(page.locator("#backupBar")).toBeVisible();
-  await page.locator("#backupBarSave").click();
-  await expect(page.locator("#backupBar")).toBeVisible();
-  await expect(page.locator("#backupBarText")).toContainText("Backup downloaded ✓");
-});
-
 test("menu close falls back when opener is no longer focusable (U25)", async ({ page }) => {
   await page.goto(url);
   await page.locator("#menuBtn").click();
@@ -383,24 +333,6 @@ test("Plan today reports no changes on a no-op re-tap (U23)", async ({ page }) =
   await page.locator("#planBtn").click();
   await expect(page.locator("#daySummary")).toContainText("Planned · no changes");
   await expect(page.locator("#daySummary")).not.toContainText("kept your loads");
-});
-
-test("merge-import parse failure preserves live edit state (U22)", async ({ page }) => {
-  await seed(page, {
-    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
-    state: { "fri:0": { load: 60, reps: 6, rir: 2, done: 1, topHits: 0, lastRir: 2, exId: "fri-smith-squat",
-      sets: [{ load: 77, reps: 8, rir: 1 }] } },
-    liftHistory: {}, sessionLog: []
-  });
-  await page.locator(".liftrow").first().click();
-  await page.locator('.setrow[data-set="0"]').click();
-  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
-  await page.locator("#menuBtn").click();
-  await page.locator("#importFile").setInputFiles({ name: "bad.json", mimeType: "application/json", buffer: Buffer.from("not json") });
-  await expect(page.locator("#modalMsg")).toContainText("Import failed");
-  await page.locator("#modalClose").click();
-  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
-  await expect(page.locator("#setCount")).toContainText("Editing set");
 });
 
 test("swap chooser closes on Escape (U21)", async ({ page }) => {
@@ -446,132 +378,6 @@ test("finishing the workout abandons a set edit (U20)", async ({ page }) => {
   await expect(page.locator("#summary")).toBeVisible();
   await page.locator("#sumDone").click();
   await expect(page.locator("#setCount")).not.toContainText("Editing set");
-  await expect(page.locator("#doneBtn")).not.toHaveText("Done editing");
-});
-
-test("merging a backup abandons a set edit before applying (U17)", async ({ page }) => {
-  await seed(page, {
-    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
-    state: { "fri:0": { load: 60, reps: 6, rir: 2, done: 1, topHits: 0, lastRir: 2, exId: "fri-smith-squat",
-      sets: [{ load: 77, reps: 8, rir: 1 }] } },
-    liftHistory: {}, sessionLog: []
-  });
-  await page.locator(".liftrow").first().click();
-  await page.locator('.setrow[data-set="0"]').click();
-  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
-  const backup = JSON.stringify({
-    v: 5, cur: "fri", idx: 0, bodyweight: 170, bodyweightSet: false,
-    state: { "fri:0": { load: 30, reps: 4, rir: 3, done: 0, topHits: 0, lastRir: null, exId: "fri-smith-squat" } },
-    liftHistory: {}, sessionLog: []
-  });
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#importFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
-  await expect(page.locator("#modalMsg")).toContainText("Merged:");
-  await page.locator("#modalClose").click();
-  await page.locator(".liftrow").first().click();
-  await expect(page.locator("#doneBtn")).not.toHaveText("Done editing");
-  /* the abandoned edit's working load (77) must not persist through the merge */
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
-  expect(stored.state["fri:0"].load).toBe(60);
-  expect(stored.state["fri:0"].sets[0].load).toBe(77);
-});
-
-test("merging a salvaged backup also abandons a set edit before applying (U17s)", async ({ page }) => {
-  await seed(page, {
-    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
-    state: { "fri:0": { load: 60, reps: 6, rir: 2, done: 1, topHits: 0, lastRir: 2, exId: "fri-smith-squat",
-      sets: [{ load: 77, reps: 8, rir: 1 }] } },
-    liftHistory: {}, sessionLog: []
-  });
-  await page.locator(".liftrow").first().click();
-  await page.locator('.setrow[data-set="0"]').click();
-  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
-  const backup = JSON.stringify({
-    v: 5, cur: "fri", idx: 0, bodyweight: 170, bodyweightSet: false,
-    state: { "fri:0": { load: 30, reps: 4, rir: 3, done: 0, topHits: 0, lastRir: null, exId: "fri-smith-squat" } },
-    liftHistory: { "fri:0": [{ date: "2026-10-26", load: 55, reps: 6, rir: 2, setsDone: 3, sets: [{ load: 55, reps: 6, rir: 2 }] }] },
-    sessionLog: []
-  }) + "}}TRUNCATED";
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#importFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
-  await expect(page.locator("#modalMsg")).toContainText("Recovered");
-  await page.locator("#modalClose").click();
-  await page.locator(".liftrow").first().click();
-  await expect(page.locator("#doneBtn")).not.toHaveText("Done editing");
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")));
-  expect(stored.state["fri:0"].load).toBe(60);
-  expect(stored.state["fri:0"].sets[0].load).toBe(77);
-});
-
-test("menu hides out-of-contract calibration values (U19)", async ({ page }) => {
-  await seed(page, {
-    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
-    state: {}, liftHistory: {}, sessionLog: []
-  });
-  await page.evaluate(() => localStorage.setItem("gym-calibration", JSON.stringify({ warmupSec: 100000, overheadSec: 500, sessions: 3, at: 1 })));
-  await page.reload();
-  await page.locator("#menuBtn").click();
-  await expect(page.locator("#calibInfo")).not.toContainText("1667");
-  await expect(page.locator("#calibInfo")).not.toContainText("500s");
-  await expect(page.locator("#calibInfo")).toContainText("starter values");
-});
-
-test("learned warm-up under a minute is not shown as 0 min (U121)", async ({ page }) => {
-  await seed(page, {
-    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
-    state: {}, liftHistory: {}, sessionLog: []
-  });
-  await page.evaluate(() => localStorage.setItem("gym-calibration", JSON.stringify({ warmupSec: 12, overheadSec: 10, sessions: 3, at: 1 })));
-  await page.reload();
-  await page.locator("#menuBtn").click();
-  const el = page.locator("#calibInfo");
-  await expect(el).toContainText("warm-up ~12s");
-  await expect(el).not.toContainText("0 min");
-});
-
-test("backup export includes the fresh lastBackup it reports (U18)", async ({ page }) => {
-  await page.clock.install({ time: new Date("2026-11-20T10:00:00") });
-  await seed(page, {
-    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
-    lastBackup: "2026-11-01", state: {}, liftHistory: {}, sessionLog: []
-  });
-  await page.evaluate(() => {
-    window.__copied = "";
-    navigator.clipboard.writeText = async (t) => { window.__copied = t; };
-  });
-  await page.locator("#menuBtn").click();
-  await page.locator("#exportCopy").click();
-  await expect(page.locator("#modalMsg")).toContainText("Backup copied");
-  await expect(page.locator("#modalFoot")).toContainText("backed up today");
-  const exported = await page.evaluate(() => JSON.parse(window.__copied));
-  expect(exported.lastBackup, "the exported file must match the backup status it reports").toBe("2026-11-20");
-});
-
-test("replacing the log abandons a set edit before loading the backup (U16)", async ({ page }) => {
-  await seed(page, {
-    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
-    state: { "fri:0": { load: 60, reps: 6, rir: 2, done: 1, topHits: 0, lastRir: 2, exId: "fri-smith-squat",
-      sets: [{ load: 77, reps: 8, rir: 1 }] } },
-    liftHistory: {}, sessionLog: []
-  });
-  await page.locator(".liftrow").first().click();
-  await page.locator('.setrow[data-set="0"]').click();
-  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
-  const backup = JSON.stringify({
-    v: 5, cur: "fri", idx: 0, bodyweight: 170, bodyweightSet: false,
-    state: { "fri:0": { load: 30, reps: 4, rir: 3, done: 0, topHits: 0, lastRir: null, exId: "fri-smith-squat" } },
-    liftHistory: {}, sessionLog: []
-  });
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#replaceFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
-  await expect(page.locator("#modalMsg")).toContainText("Backup restored");
-  await page.locator("#modalClose").click();
-  await page.locator(".liftrow").first().click();
-
-  const rec = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).state["fri:0"]);
-  expect(rec.load, "the imported working load must survive opening the lift").toBe(30);
-  expect(rec.reps).toBe(4);
-  expect(rec.rir).toBe(3);
   await expect(page.locator("#doneBtn")).not.toHaveText("Done editing");
 });
 
@@ -766,31 +572,6 @@ test("weights name pounds on the lift and rest screens", async ({ page }) => {
   await page.locator("#skipRest").click();
 });
 
-/* B5-19 — the Export CSV journey: button → download event → filename → contents */
-test("Export CSV downloads gym-<date>.csv containing the logged sets", async ({ page }) => {
-  const history = {
-    "fri:0": [{
-      date: "2026-11-06", load: 70, reps: 6, rir: 2,
-      sets: [{ load: 70, reps: 6, rir: 2 }, { load: 72.5, reps: 6, rir: 1 }]
-    }]
-  };
-  await seed(page, { v: 4, cur: "fri", idx: 0, state: {}, liftHistory: history });
-
-  await page.locator("#menuBtn").click();
-  const downloadPromise = page.waitForEvent("download");
-  await page.locator("#exportCsv").click();
-  const download = await downloadPromise;
-
-  const key = await page.evaluate(() => Gym.dateKey());
-  expect(download.suggestedFilename(), "the CSV is named after today").toBe("gym-" + key + ".csv");
-
-  const fs = require("fs");
-  const text = fs.readFileSync(await download.path(), "utf8");
-  expect(text.split("\n")[0], "the CSV has a header row").toBe("date,day,lift,set,load,reps,rir");
-  expect(text, "each logged set is a row").toContain("2026-11-06,fri,Smith squat,1,70,6,2");
-  expect(text, "multi-set entries expand per set").toContain("2026-11-06,fri,Smith squat,2,72.5,6,1");
-});
-
 test("a swapped session never feeds the original lift's progression (B6-06)", async ({ page }) => {
   await seed(page, {
     v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
@@ -889,28 +670,6 @@ test("a swap day's Prev line reads the swap entry; the suggestion ignores it (B6
      carries its own, so the nudge and its Apply button are hidden (B6-07). */
   await expect(page.locator("#suggestLine")).toBeHidden();
   await expect(page.locator("#applyLoad")).toBeHidden();
-});
-
-test("failed merge import preserves live rest and edit state (U28)", async ({ page }) => {
-  await seed(page, {
-    v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
-    state: { "fri:0": { load: 60, reps: 6, rir: 2, done: 1, topHits: 0, lastRir: 2, exId: "fri-smith-squat", sets: [{ load: 60, reps: 6, rir: 2 }] } },
-    liftHistory: {}, sessionLog: []
-  });
-  await page.locator('[data-i="0"]').click();
-  await page.locator("#doneBtn").click();
-  await expect(page.locator("#app")).toHaveClass(/resting/);
-  await page.locator("#detailsBtn").click();
-  await page.locator(".setrow.done").first().click();
-  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#importFile", { name: "bad.json", mimeType: "application/json", buffer: Buffer.from("{") });
-  await expect(page.locator("#modalMsg")).toContainText("Import failed");
-  await expect(page.locator("#app")).toHaveClass(/resting/);
-  await page.locator("#modalClose").click();
-  await expect(page.locator("#doneBtn")).toHaveText("Done editing");
-  const done = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).state["fri:0"].done);
-  expect(done).toBe(2);
 });
 
 test("rest prep hidden when browsing another day during active rest (U29)", async ({ page }) => {
@@ -1242,8 +1001,9 @@ test("salvage copy never claims nothing is saved after implicit persist (U50)", 
 test("menu action feedback is visible on screen (U51)", async ({ page }) => {
   await page.goto(url);
   await page.locator("#menuBtn").click();
-  await page.locator("#exportCsv").click();
-  await expect(page.locator("#modalMsg")).toHaveText(/CSV exported/);
+  await page.locator("#resetDay").click();
+  await page.locator("#resetDay").click();
+  await expect(page.locator("#modalMsg")).toHaveText(/Day reset/);
   const visible = await page.evaluate(() => {
     const m = document.getElementById("modalMsg").getBoundingClientRect();
     const c = document.querySelector(".modal-card").getBoundingClientRect();
@@ -1425,17 +1185,6 @@ test("GO moves focus off the rest clock to the action (U60)", async ({ page }) =
   await expect(page.locator('#timerBar')).toHaveClass(/go/);
   const active = await page.evaluate(() => document.activeElement && document.activeElement.id);
   expect(active).toBe("skipRest");
-});
-
-test("backup dismiss moves focus to a visible control (U61)", async ({ page }) => {
-  await seed(page, { v:2, cur:"fri", idx:0, state:{},
-    liftHistory:{ "fri:0":[{ date:"2026-11-01", load:50, reps:6, rir:2, hitTop:true, setsDone:3 }] } });
-  await expect(page.locator('#backupBar')).toBeVisible();
-  await page.locator('#backupBarDismiss').focus();
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#backupBar')).toBeHidden();
-  const active = await page.evaluate(() => document.activeElement && document.activeElement.id);
-  expect(active).toBe('menuBtn');
 });
 
 test("GO moves focus off the hidden Pause button (U62)", async ({ page }) => {
@@ -1650,44 +1399,6 @@ test("trend toggle exposes pressed state (U67)", async ({ page }) => {
   expect(await page.locator("#trendToggle").getAttribute('aria-label')).toBeNull();
 });
 
-test("share cancel clears stale export feedback (U68)", async ({ page }) => {
-  await page.goto(url);
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, "share", { value: function () { return Promise.reject(new Error("cancel")); }, configurable: true });
-  });
-  await page.locator("#menuBtn").click();
-  await page.locator("#exportCsv").click();
-  await expect(page.locator("#modalMsg")).toHaveText(/CSV exported/);
-  await page.locator("#shareSummary").click();
-  await expect(page.locator("#modalMsg")).toHaveText(/cancel/i);
-});
-
-test("failed import keeps the pre-merge undo snapshot (U69)", async ({ page }) => {
-  await page.goto(url);
-  await page.evaluate(() => {
-    localStorage.clear();
-    localStorage.setItem("gym-tool-v2", JSON.stringify({ v:5, cur:"fri", idx:0, bodyweight:165,
-      state:{ "fri:0":{ load:111, reps:6, rir:2, done:0, topHits:0, lastRir:null } }, liftHistory:{}, sessionLog:[] }));
-  });
-  await page.reload();
-  const backup = JSON.stringify({ v:5, cur:"fri", idx:0, bodyweight:165,
-    state:{ "fri:0":{ load:222, reps:6, rir:2, done:0, topHits:0, lastRir:null } },
-    liftHistory:{ "fri:0":[{ date:"2026-11-01", load:222, reps:6, rir:2, hitTop:true, setsDone:3 }] }, sessionLog:[] });
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#importFile", { name:"good.json", mimeType:"application/json", buffer:Buffer.from(backup) });
-  await expect(page.locator("#modalMsg")).toContainText("Merged:");
-  const before = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).undo[0].payload.state["fri:0"].load);
-  expect(before).toBe(111);
-  await page.setInputFiles("#importFile", { name:"bad.json", mimeType:"application/json", buffer:Buffer.from("not json") });
-  await expect(page.locator("#modalMsg")).toContainText("Import failed");
-  const after = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).undo[0].payload.state["fri:0"].load);
-  expect(after).toBe(111);
-  await page.setInputFiles("#replaceFile", { name:"bad.json", mimeType:"application/json", buffer:Buffer.from("not json") });
-  await expect(page.locator("#modalMsg")).toContainText("Restore failed");
-  const afterRestore = await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2-snapshot")).undo[0].payload.state["fri:0"].load);
-  expect(afterRestore).toBe(111);
-});
-
 test("destructive undo snapshot ignores abandoned set edit (U70)", async ({ page }) => {
   const date = await page.evaluate(() => { const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); });
   await page.goto(url);
@@ -1757,19 +1468,6 @@ test("rest undo stays available from the day view (U72)", async ({ page }) => {
   expect(active).not.toBe("BODY");
 });
 
-test("merge message pluralizes a single new session (U73)", async ({ page }) => {
-  await page.goto(url);
-  const backup = JSON.stringify({
-    v: 5, cur: "fri", idx: 0, bodyweight: 165,
-    state: { "fri:0": { done: 0, load: 77, reps: 6, rir: 2 } },
-    liftHistory: { "fri:0": [{ date: "2026-11-01", load: 77, reps: 6, rir: 2, hitTop: true, setsDone: 3 }] }
-  });
-  await page.locator("#menuBtn").click();
-  await page.setInputFiles("#importFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
-  await expect(page.locator("#modalMsg")).toContainText("+1 new session");
-  await expect(page.locator("#modalMsg")).not.toContainText("+1 new sessions");
-});
-
 test("salvage count singularizes one entry (U74)", async ({ page }) => {
   await page.goto(url);
   const day = await page.evaluate(() => Gym.todayDay());
@@ -1782,30 +1480,6 @@ test("salvage count singularizes one entry (U74)", async ({ page }) => {
   await page.reload();
   await expect(page.locator("#saveBarText")).toContainText("1 log entry recovered");
   await expect(page.locator("#saveBarText")).not.toContainText("1 log entries");
-});
-
-test("workout and set counts singularize in footer and share (U75)", async ({ page }) => {
-  await page.goto(url);
-  const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
-  await page.evaluate(({ day, date }) => {
-    localStorage.clear();
-    localStorage.setItem("gym-tool-v2", JSON.stringify({ v:5, cur:day, idx:0, bodyweight:165,
-      state:{ [day+":0"]:{ load:100, reps:6, rir:2, done:1, topHits:0, lastRir:2, sets:[{load:100,reps:6,rir:2,t:Date.now()}] } },
-      liftHistory:{ [day+":0"]:[{ date, load:100, reps:6, rir:2, setsDone:1, sets:[{load:100,reps:6,rir:2}] }] },
-      sessionLog:[{ date, day, status:"complete", durationSec:600, sets:1, volume:600 }],
-      active:{ id:"s", date, day, startedAt:null, endedAt:null, accSec:0, runningSince:null, status:"active" } }));
-  }, { day, date });
-  await page.reload();
-  await page.locator("#menuBtn").click();
-  await expect(page.locator("#modalFoot")).toContainText("1 workout ·");
-  await expect(page.locator("#modalFoot")).not.toContainText("1 workouts");
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
-    window.__shared = "";
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: function (x) { window.__shared = x; return Promise.resolve(); } }, configurable: true });
-  });
-  await page.locator("#shareSummary").click();
-  await expect.poll(() => page.evaluate(() => window.__shared)).toContain("1 workout · 1 set ·");
 });
 
 test("Apply updates the edited set row as well as the working load (U76)", async ({ page }) => {
@@ -2040,29 +1714,6 @@ test("workout clock survives a peek toggle at GO (U85)", async ({ page }) => {
   await expect(page.locator('#restElapsed')).toBeHidden();
   await page.locator('#detailsBtn').click();
   await expect(page.locator('#restElapsed')).toBeVisible();
-});
-
-test("failed Copy backup keeps the overdue reminder (U86)", async ({ page }) => {
-  await page.goto(url);
-  await page.evaluate(() => {
-    localStorage.clear();
-    localStorage.setItem("gym-tool-v2", JSON.stringify({ v:5, cur:"fri", idx:0, bodyweight:165,
-      state:{ "fri:0":{ load:60, reps:6, rir:2, done:1, topHits:0, lastRir:2, sets:[{load:60,reps:6,rir:2,t:Date.now()}] } },
-      liftHistory:{}, sessionLog:[], lastBackup:"2026-10-01",
-      active:{ id:"s", date:"2026-11-06", day:"fri", startedAt:null, endedAt:null, accSec:0, runningSince:null, status:"active" } }));
-  });
-  await page.reload();
-  await expect(page.locator('#backupBar')).toBeVisible();
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: function () { return Promise.reject(new Error("blocked")); } }, configurable: true });
-  });
-  await page.locator('#menuBtn').click();
-  await page.locator('#exportCopy').click();
-  await expect(page.locator('#modalMsg')).toHaveText("Copy blocked — use Download JSON");
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).lastBackup)).toBe("2026-10-01");
-  await expect(page.locator('#menuBtn')).toHaveClass(/needs-backup/);
-  await page.locator('#modalClose').click();
-  await expect(page.locator('#backupBar')).toBeVisible();
 });
 
 test("armed Restart announces the confirm label (U87)", async ({ page }) => {
@@ -2431,20 +2082,6 @@ test("reset day clears a stale one-shot hint (U102)", async ({ page }) => {
   await expect(page.locator('#hint')).toHaveText('');
 });
 
-test("identical re-import does not report zero counts (U103)", async ({ page }) => {
-  await page.goto(url);
-  const date = await page.evaluate(() => Gym.dateKey());
-  const backup = JSON.stringify({ v:5, cur:"fri", idx:0, bodyweight:165, state:{},
-    liftHistory:{ "fri:0":[{ date:"2026-11-01", load:60, reps:6, rir:2, hitTop:true, setsDone:3 }] }, sessionLog:[] });
-  await page.evaluate((b) => { localStorage.clear(); localStorage.setItem("gym-tool-v2", b); }, backup);
-  await page.reload();
-  await page.locator('#menuBtn').click();
-  await page.setInputFiles('#importFile', { name:"same.json", mimeType:"application/json", buffer:Buffer.from(backup) });
-  await expect(page.locator('#modalMsg')).toContainText('Merged:');
-  await expect(page.locator('#modalMsg')).not.toContainText('+0');
-  await expect(page.locator('#modalMsg')).not.toContainText('0 same-date');
-});
-
 test("plan with no eligible history says no changes (U104)", async ({ page }) => {
   await page.goto(url);
   await page.evaluate(() => {
@@ -2721,7 +2358,7 @@ test("summary sets label agrees with a single set (U114)", async ({ page }) => {
   await expect(page.locator('#sumSets + .sumk')).toHaveText('set');
 });
 
-test("restore and clear-all clear live rest and reconcile session clock (U27)", async ({ page }) => {
+test("snapshot restore and clear-all clear live rest and reconcile session clock (U27)", async ({ page }) => {
   const date = await page.evaluate(() => { const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); });
   await seed(page, {
     v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
@@ -2732,10 +2369,14 @@ test("restore and clear-all clear live rest and reconcile session clock (U27)", 
   await page.locator('[data-i="0"]').click();
   await page.locator("#doneBtn").click();
   await expect(page.locator("#app")).toHaveClass(/resting/);
-  const backup = JSON.stringify({ v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false, state: {}, liftHistory: {}, sessionLog: [], active: { date, status: "active", startedAt: Date.now() - 120000, accSec: 90, runningSince: null } });
+  await page.evaluate((date) => {
+    const snapPayload = { v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false, state: {}, liftHistory: {}, sessionLog: [],
+      active: { date, status: "active", startedAt: Date.now() - 120000, accSec: 90, runningSince: null } };
+    localStorage.setItem("gym-tool-v2-snapshot", JSON.stringify({ v: 1, undo: [{ at: Date.now(), label: "pre-test", payload: snapPayload }], redo: [], nextDir: "undo" }));
+  }, date);
   await page.locator("#detailsBtn").click();
   await page.locator("#menuBtn").click();
-  await page.setInputFiles("#replaceFile", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(backup) });
+  await page.locator("#restoreSnapshot").click();
   await expect(page.locator("#app")).not.toHaveClass(/resting/);
   await expect(page.locator("#restLabel")).toHaveText("");
   await expect(page.locator("#sessBtn")).toContainText("Resume");

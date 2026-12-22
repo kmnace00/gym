@@ -11,11 +11,10 @@ Personal one-screen workout tool for Khang — Fri–Sun 3-day hypertrophy plan.
 - **Progress view:** `▤` in the header opens a one-screen dashboard — workouts, sets, this week's sessions, tonnage per day, an 8-week training-days heatmap, a recent-session tonnage trend, your biggest movers, and the top PR, with a week-over-week tonnage delta. Tonnage values bodyweight sets at total system weight (bodyweight + added load, default 165 lb), so pull-ups and dips no longer read as zero and adding a plate always moves the number up.
 - Set Done starts a rest (+30 s after a 0–1 RIR set). Rest takes over the whole screen with a big countdown, +15 / Pause / End rest, Undo, a **compact next-set prep** (load / reps steppers for the coming set, no need to leave rest), and a "Show workout" peek. Pausing freezes the countdown and turns the Pause pill into an accented Resume. At GO it beeps and vibrates; with **Rest notifications** enabled it also posts a notification while the tab is backgrounded, and notifications clear themselves after about 30 seconds or as soon as you return to the app or the rest changes. The full-screen rest hides the ‹ › lift arrows so a mid-rest tap can't silently jump you to another lift — use **Show workout** to navigate.
 - **Week status:** the day header carries a Fri/Sat/Sun strip showing each day as done, partial, missed, or today, so adherence is visible without opening Progress.
-- **Data safety:** a corrupt payload is quarantined as `gym-tool-v2-corrupt` and the original is never overwritten on boot (the day view offers a download of the bytes); a failed save surfaces a bar with a one-tap export. Reset day / Clear all / Restore / Merge write a snapshot first, recoverable from `⋯` → **Undo last reset / restore**. History is capped at 520 sessions per lift (~10 years) and session log at 520.
-- **Backup:** an overdue-backup banner appears on the day view with a one-tap **Backup** button (dismissible for the session), so the log survives Safari data cleanup. The `⋯` menu exports the full state as JSON (copy or download), **Export CSV** (one row per set, formula-escaped) and **Share summary**; its dot turns accent-coloured when a backup is overdue (7 days). **Import merges history by date** so two devices can be reconciled, and **Restore (replace)** swaps the whole payload after a two-tap arm.
+- **Data safety:** a corrupt payload is quarantined as `gym-tool-v2-corrupt` and the original is never overwritten on boot (the day view offers a download of the bytes); a failed save surfaces a bar whose **Export** button downloads a JSON backup of the current log in one tap. Reset day / Clear all write a snapshot first, recoverable from `⋯` → **Undo last reset / restore**. History is capped at 520 sessions per lift (~10 years) and session log at 520. There are no manual backup, import, restore, CSV or share controls.
 - **Undo / Reset:** next to the sets, **`↺ Undo`** removes your last set (the count visibly goes from e.g. "Set 3 of 3" back to "Set 2 of 3"), and **`↺ Restart`** clears the whole lift after a two-tap guard (keeps your working weight). The `⋯` menu has **Reset day** and **Clear all data** (both two-tap confirm).
 - **Navigation:** `‹ Back` returns to the day list and the lift header shows the day + lift number (`Sun · Lift 1 of 8`); the `‹ ›` arrows step between lifts; **Continue** jumps to the first open lift.
-- The `⋯` menu also holds the theme toggle and **Bodyweight (lb)**, so the header stays down to Back/Menu/Session.
+- The `⋯` menu holds **Bodyweight (lb)**, deload week, the 3-day/4-day split, the theme toggle, rest notifications, **Reset day**, **Clear all data** and the hidden snapshot undo.
 - Updates land automatically: **navigations are network-first** (online gets the latest deploy, offline falls back to the app shell) and static assets use stale-while-revalidate; a failed script request never receives `index.html`.
 - Adjusted load / reps / RIR, per-set logs and session progress persist in localStorage (`gym-tool-v2`; v1/v2 data is migrated on first load), so a reload doesn't lose the session. Per-lift history and the session log are kept for progression and stats.
 - Offline-capable: a service worker (`sw.js`) caches the app so it works with no signal; installable via `manifest.webmanifest`.
@@ -26,11 +25,11 @@ Personal one-screen workout tool for Khang — Fri–Sun 3-day hypertrophy plan.
 - `index.html` — markup only.
 - `style.css` — all styling.
 - `program.js` — program data (`DAYS`) + pure math (`fmt`, `dayMins`, `suggestLoad`, `firstOpenLift`, …). No DOM.
-- `store.js` — persistence, schema migration, sessions and the session clock, quarantine/snapshots, export/import + merge, per-lift history, backup age. No DOM.
+- `store.js` — persistence, schema migration, sessions and the session clock, quarantine/snapshots, export payload serializer, per-lift history. No DOM.
 - `timer.js` — pure timer math (rest duration, pause/resume, +15, session elapsed). No DOM.
 - `machine.js` — pure rest state machine (`idle → active ⇄ paused → go`); re-derives the clock from a timestamp so it survives sleep. No DOM.
 - `rest.js` — pure rest-orchestration decisions (advance vs stay, next lift, two-tap finish arming). No DOM.
-- `stats.js` — pure progress analytics (workouts, sets, bodyweight-aware volume, per-set PRs, training-week heatmap + week status, CSV). No DOM.
+- `stats.js` — pure progress analytics (workouts, sets, bodyweight-aware volume, per-set PRs, training-week heatmap + week status). No DOM.
 - `app.js` — DOM wiring, render, and event handlers (the controller).
 - `globals.d.ts`, `jsconfig.json` — JSDoc type-checking layer (`npm run typecheck`); no build step.
 - `manifest.webmanifest`, `sw.js`, `icon-192.png`, `icon-512.png` — PWA install + offline.
@@ -41,8 +40,8 @@ Open it on iPhone from the Pages URL, add to Home Screen.
 
 ## Develop / verify
 
-- `npm test` — 85 unit tests (`node --test test/`), no dependencies needed.
-- `npm run e2e` — 35 Playwright tests at 390×667 and 390×844; uses system Chrome (`channel: "chrome"`). Run `npm install` first.
+- `npm test` — unit tests (`node --test test/`), no dependencies needed.
+- `npm run e2e` — Playwright tests at 390×667 and 390×844; uses system Chrome (`channel: "chrome"`). Run `npm install` first.
 - `npm run check` — syntax check + asset-manifest drift guard + unit tests.
 - `npm run check:assets` — verify `sw.js` `ASSETS` matches the files `index.html` loads and that every cached file exists.
 - `npm run typecheck` — `tsc --checkJs` over the JSDoc-annotated modules (needs `npm install`).
