@@ -960,9 +960,8 @@ test("swap button aria-expanded only for disclosure state (U116)", async ({ page
   await page.goto(url);
   /* fresh load opens on today's tab, and Sat/Sun lift 0 offers no
      "Barbell back squat" alternate — seed cur:"fri" so the squat row leads.
-     Don't just click Friday's tab instead: the v159 guard keys the active
-     session to its day, so doneBtn would refuse to log a fresh Saturday
-     session's set after switching cur to fri. */
+     A fresh session now adopts a selected day, so clicking Friday's tab would
+     also work; the seed keeps this test independent of the day-adoption path. */
   await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
     v: 5, cur: "fri", idx: 0, bodyweight: 165, bodyweightSet: false,
     state: {}, liftHistory: {}, sessionLog: []

@@ -19,13 +19,9 @@
      these so they can't drift. */
   var HEAT_WEEKS = 8, RECENT_SESSIONS = 12;
 
-  /**
-   * Distinct calendar dates with a completed lift or a logged session.
-   * This is the "workouts" metric: one Friday is one workout, not eight.
-   * @param {any} payload
-   * @param {{date:string,volume:number}[]} [volumes] the sessionVolumes result, to avoid recomputing
-   * @returns {string[]}
-   */
+  /** Distinct calendar dates with a completed lift or logged session (the
+   *  "workouts" metric: one Friday is one workout, not eight).
+   *  @param {any} payload @param {{date:string,volume:number}[]} [volumes] */
   function workoutDates(payload, volumes) {
     /* B4-01: null prototype — the date keys come from imported history and the
        session log, so a "__proto__" date must become a key, not a prototype write. */
@@ -59,12 +55,9 @@
     return n;
   }
 
-  /**
-   * The sets actually logged for a history entry. Legacy entries only stored
-   * a representative load/reps and `setsDone`, so synthesize rows for them.
-   * @param {{load?:number,reps?:number,rir?:number,setsDone?:number,sets?:any[]}} e
-   * @returns {{load:number,reps:number,rir:number}[]}
-   */
+  /** The sets actually logged for a history entry; legacy entries only stored
+   *  a representative load/reps and `setsDone`, so synthesize rows for them.
+   *  @param {{load?:number,reps?:number,rir?:number,setsDone?:number,sets?:any[]}} e */
   function entrySets(e) {
     if (!e) return [];
     if (Array.isArray(e.sets) && e.sets.length) return e.sets;
@@ -73,13 +66,10 @@
     return out;
   }
 
-  /**
-   * The highest-value set in a list, by the caller's metric.
-   * @param {Array<{load:number,reps:number}>} sets
-   * @param {(load: number, reps: number, opts?: object) => number} metric
-   * @param {object} [opts] forwarded to metric as its third argument
-   * @returns {object|null} the best set, or null when there are none
-   */
+  /** The highest-value set in a list by the caller's metric, or null.
+   *  @param {Array<{load:number,reps:number}>} sets
+   *  @param {(load: number, reps: number, opts?: object) => number} metric
+   *  @param {object} [opts] forwarded to metric as its third argument */
   function topSet(sets, metric, opts) {
     var best = null, bestM = -Infinity, i, m;
     for (i = 0; i < (sets || []).length; i++) {
@@ -140,11 +130,8 @@
     return total;
   }
 
-  /**
-   * Tonnage per calendar day (a "session"), sorted oldest → newest.
-   * @param {any} payload
-   * @returns {{date:string, volume:number}[]}
-   */
+  /** Tonnage per calendar day (a "session"), sorted oldest → newest.
+   *  @param {any} payload */
   function sessionVolumes(payload) {
     var lh = (payload && payload.liftHistory) || {}, byDate = Object.create(null), k, arr, i, e, d, bw = payload && payload.bodyweight;
     for (k in lh) if (Object.prototype.hasOwnProperty.call(lh, k)) {
@@ -157,24 +144,15 @@
     return Object.keys(byDate).sort().map(function (date) { return { date: date, volume: byDate[date] }; });
   }
 
-  /**
-   * The last `n` session volumes (all when `n` is falsy).
-   * @param {any} payload
-   * @param {number} [n]
-   * @param {{date:string,volume:number}[]} [volumes] the sessionVolumes result, to avoid recomputing
-   * @returns {{date:string, volume:number}[]}
-   */
+  /** The last `n` session volumes (all when `n` is falsy).
+   *  @param {any} payload @param {number} [n] @param {{date:string,volume:number}[]} [volumes] */
   function recentVolume(payload, n, volumes) {
     var s = (volumes || sessionVolumes(payload)).filter(function (v) { return !!v.date; }); // the dateless "" group is no session
     return n ? s.slice(Math.max(0, s.length - n)) : s;
   }
 
-  /**
-   * Tonnage of the most recent session per training day.
-   * @param {any} payload
-   * @param {Record<string, {ex: any[]}>} DAYS
-   * @returns {Record<string, number>}
-   */
+  /** Tonnage of the most recent session per training day.
+   *  @param {any} payload @param {Record<string, {ex: any[]}>} DAYS */
   function volumeByDay(payload, DAYS) {
     var res = {}, lh = (payload && payload.liftHistory) || {}, d, i, arr, total, list, bw = payload && payload.bodyweight;
     for (d in DAYS) if (Object.prototype.hasOwnProperty.call(DAYS, d)) {
@@ -210,22 +188,14 @@
     return keyOf(d);
   }
   /** Sum session volumes whose date falls inside [fromKey, toKey].
-   *  @param {any} payload
-   *  @param {string} fromKey
-   *  @param {string} toKey
-   *  @param {{date:string,volume:number}[]} [volumes] the sessionVolumes result, to avoid recomputing
-   */
+   *  @param {any} payload @param {string} fromKey @param {string} toKey @param {{date:string,volume:number}[]} [volumes] */
   function volumeInRange(payload, fromKey, toKey, volumes) {
     var s = volumes || sessionVolumes(payload), t = 0, i;
     for (i = 0; i < s.length; i++) if (s[i].date >= fromKey && s[i].date <= toKey) t += s[i].volume;
     return t;
   }
-  /**
-   * Rolling 7-day tonnage vs the previous 7 days, anchored on `nowKey`.
-   * @param {any} payload @param {string} nowKey
-   * @param {{date:string,volume:number}[]} [volumes] the sessionVolumes result, to avoid recomputing
-   * @returns {{thisWeek:number,lastWeek:number,deltaPct:number,hasPrev:boolean}}
-   */
+  /** Rolling 7-day tonnage vs the previous 7 days, anchored on `nowKey`.
+   *  @param {any} payload @param {string} nowKey @param {{date:string,volume:number}[]} [volumes] */
   function weekOverWeek(payload, nowKey, volumes) {
     var thisStart = shiftKey(nowKey, -6), lastStart = shiftKey(nowKey, -13), lastEnd = shiftKey(nowKey, -7);
     if (!thisStart) return { thisWeek: 0, lastWeek: 0, deltaPct: 0, hasPrev: false };
@@ -235,6 +205,19 @@
     return { thisWeek: tw, lastWeek: lw, deltaPct: pct, hasPrev: lw > 0 };
   }
   /* ── consistency heatmap: the last `weeks` Fri/Sat/Sun blocks ──────────── */
+  var DAY_OFFS = { fri: 0, sat: 1, sun: 2, mon: 3 };
+  /** YYYY-MM-DD cell of the scheduled plan day for `dateKey`; null if invalid.
+   *  Fri/Sat/Sun and Monday when `hasMon` anchor to that week's Friday, else next Friday (B6-02). */
+  function coveredDateKey(dateKey, dayKey, hasMon) {
+    var dt = parseKey(dateKey);
+    if (!dt || !Object.prototype.hasOwnProperty.call(DAY_OFFS, dayKey)) return null;
+    var dow = dt.getDay();
+    var inWeek = dow === 5 || dow === 6 || dow === 0 || (dow === 1 && hasMon);
+    var anchor = new Date(dt);
+    anchor.setDate(dt.getDate() + (inWeek ? -((dow - 5 + 7) % 7) : (5 - dow + 7) % 7));
+    anchor.setDate(anchor.getDate() + DAY_OFFS[dayKey]);
+    return keyOf(anchor);
+  }
   function mostRecentFriday(today) {
     var dow = today.getDay();                 // 0 Sun … 5 Fri, 6 Sat
     var offset = dow === 5 ? 0 : dow === 6 ? 1 : dow === 0 ? 2 : dow + 2;
@@ -242,21 +225,16 @@
     d.setDate(d.getDate() - offset);
     return d;
   }
-  /**
-   * One row per training week (Fri/Sat/Sun), oldest → newest. `fri/sat/sun`
-   * are true when that calendar day has at least one recorded session.
-   * @param {any} payload
-   * @param {number} weeks
-   * @param {string} nowKey YYYY-MM-DD
-   * @returns {{fri:boolean,sat:boolean,sun:boolean,label:string}[]}
-   */
-  function trainingDays(payload, weeks, nowKey) {
+  /** One row per training week (Fri/Sat/Sun), oldest → newest; flags mark a
+   *  recorded session on that planned day. @param {string[]} [dayKeys] */
+  function trainingDays(payload, weeks, nowKey, dayKeys) {
     var today = parseKey(nowKey);
     if (!today) return [];
-    var have = Object.create(null), s = sessionVolumes(payload), i;
-    for (i = 0; i < s.length; i++) if (s[i].date) have[s[i].date] = 1;
+    var hasMon = !!(dayKeys && dayKeys.indexOf("mon") >= 0);
+    var idx = weekLiftIndex(payload, hasMon), have = Object.create(null), hits = Object.keys(idx), i;
+    for (i = 0; i < hits.length; i++) have[hits[i]] = 1;
     /* B6-02: off-day sessions light their covered training day (once). */
-    var covered = sessionCoverage(payload), ck = Object.keys(covered);
+    var covered = sessionCoverage(payload, false, dayKeys), ck = Object.keys(covered);
     for (i = 0; i < ck.length; i++) have[ck[i]] = 1;
     var fri0 = mostRecentFriday(today), out = [], w;
     for (w = (weeks || HEAT_WEEKS) - 1; w >= 0; w--) {
@@ -270,16 +248,17 @@
   }
 
   /* ── week strip (v388: worked vs completed counts; BACKLOG v388) ─────── */
-  function weekLiftIndex(payload) {
-    var lh = (payload && payload.liftHistory) || {}, idx = Object.create(null), k, arr, i, e;
+  function weekLiftIndex(payload, hasMon) {
+    var lh = (payload && payload.liftHistory) || {}, idx = Object.create(null), k, arr, i, e, key;
     for (k in lh) if (Object.prototype.hasOwnProperty.call(lh, k)) {
       arr = lh[k] || [];
       for (i = 0; i < arr.length; i++) {
         e = arr[i];
         if (!e || !e.date) continue;
-        if (!idx[e.date]) idx[e.date] = { any: {}, done: {} };
-        idx[e.date].any[k] = 1;
-        if (!isPartialEntry(e)) idx[e.date].done[k] = 1;
+        key = coveredDateKey(e.date, k.split(":")[0], hasMon) || e.date;
+        if (!idx[key]) idx[key] = { any: {}, done: {} };
+        idx[key].any[k] = 1;
+        if (!isPartialEntry(e)) idx[key].done[k] = 1;
       }
     }
     return idx;
@@ -296,48 +275,39 @@
     return n;
   }
   /** Session's covered YYYY-MM-DD key, or null. */
-  function sessionCoveredKey(s) {
+  function sessionCoveredKey(s, dayKeys) {
     var day = s && s.day;
     if (day !== "fri" && day !== "sat" && day !== "sun" && day !== "mon") return null;
-    var dt = parseKey(s.date);
-    if (!dt) return null;
-    var monday = new Date(dt), offs = { fri: 4, sat: 5, sun: 6, mon: 0 };
-    monday.setDate(dt.getDate() - ((dt.getDay() + 6) % 7));
-    var key = new Date(monday);
-    key.setDate(monday.getDate() + offs[day]);
-    return keyOf(key);
+    return coveredDateKey(s.date, day, !!(dayKeys && dayKeys.indexOf("mon") >= 0));
   }
   /** Covered day → lift count; `skipSameDay` omits sessions liftHistory already reports. */
-  function sessionCoverage(payload, skipSameDay) {
+  function sessionCoverage(payload, skipSameDay, dayKeys) {
     var log = (payload && payload.sessionLog) || [], out = Object.create(null), i, s, key, n;
     for (i = 0; i < log.length; i++) {
       s = log[i];
       if (!s || s.status !== "complete") continue;
       n = sessionLoggedLifts(s, s.day);
       if (!n) continue;
-      key = sessionCoveredKey(s);
+      key = sessionCoveredKey(s, dayKeys);
       if (!key || (skipSameDay && key === s.date)) continue;
       if (!out[key] || n > out[key]) out[key] = n;
     }
     return out;
   }
 
-  /**
-   * Status of the current training week (Fri/Sat/Sun), oldest → newest.
-   * @param {any} payload @param {string} nowKey YYYY-MM-DD
-   * @param {{fri:number,sat:number,sun:number}} [dayLens] lifts scheduled per day (default 8)
-   * @param {string[]} [dayKeys] the week's day keys in order (default the 3-day week)
-   * @returns {{day:string,date:string,state:string,lifts:number}[]}
-   */
+  /** Status of the current training week (Fri/Sat/Sun), oldest → newest.
+   *  @param {any} payload @param {string} nowKey @param {{fri:number,sat:number,sun:number}} [dayLens] lifts per day (default 8)
+   *  @param {string[]} [dayKeys] the week's day keys in order (default the 3-day week) */
   function weekStatus(payload, nowKey, dayLens, dayKeys) {
     var today = parseKey(nowKey);
     if (!today) return [];
-    var fri0 = mostRecentFriday(today), lifts = weekLiftIndex(payload);
-    var covered = sessionCoverage(payload, true); // B6-02: off-day sessions only
     /* the 4-day split passes its own day list; offsets are days after the
        week's Friday. (check-ids.js parses the literal default list below.) */
     var names = ["fri", "sat", "sun"];
     if (dayKeys) names = dayKeys;
+    var hasMon = names.indexOf("mon") >= 0;
+    var fri0 = mostRecentFriday(today), lifts = weekLiftIndex(payload, hasMon);
+    var covered = sessionCoverage(payload, true, names); // B6-02: off-day sessions only
     var offs = { fri: 0, sat: 1, sun: 2, mon: 3 }, out = [], i;
     for (i = 0; i < names.length; i++) {
       var dt = new Date(fri0); dt.setDate(fri0.getDate() + (offs[names[i]] || 0));
@@ -393,13 +363,9 @@
     return rows.map(function (r) { return r.map(csvCell).join(","); }).join("\n");
   }
 
-  /**
-   * Best estimated 1RM (or reps for bodyweight) per lift, ranked desc.
-   * @param {any} payload
-   * @param {Record<string, {ex: any[]}>} DAYS
-   * @param {(load:number, reps:number, opts?:{bw?:boolean, assist?:boolean, bodyweight?:number}) => number} metric
-   * @returns {{key:string,name:string,load:number,reps:number,date:string,metric:number,bw:boolean,assist:boolean,sid:(string|undefined)}[]}
-   */
+  /** Best estimated 1RM (or reps for bodyweight) per lift, ranked desc.
+   *  @param {any} payload @param {Record<string, {ex: any[]}>} DAYS
+   *  @param {(load:number, reps:number, opts?:{bw?:boolean, assist?:boolean, bodyweight?:number}) => number} metric */
   function personalRecords(payload, DAYS, metric) {
     var lh = (payload && payload.liftHistory) || {}, bwKg = payload && payload.bodyweight;
     var out = [], k, arr, i, j, e, sets, best, bestM, m, p, d, idx, name, ex, isBw, isAssist, opts, set;
@@ -447,14 +413,10 @@
   /** Compact tonnage label for the Progress view: 1234 → "1.2k", 999 → "999". */
   function compactVol(v) { v = Math.round(v || 0); return v >= 1000 ? (v / 1000).toFixed(1) + "k" : String(v); }
 
-  /**
-   * The three lifts with the largest first→last change in top-set metric.
-   * Lifts with fewer than two history entries are skipped.
-   * @param {any} payload
-   * @param {object} DAYS
-   * @param {(load: number, reps: number, opts?: object) => number} metric
-   * @returns {Array<{name: string, delta: number, pct: number}>} sorted by pct descending
-   */
+  /** The three lifts with the largest first→last change in top-set metric;
+   *  lifts with fewer than two history entries are skipped.
+   *  @param {any} payload @param {object} DAYS
+   *  @param {(load: number, reps: number, opts?: object) => number} metric */
   function topMovers(payload, DAYS, metric) {
     var lh = (payload && payload.liftHistory) || {}, bwKg = payload && payload.bodyweight;
     var out = [], k, arr, p, d, i, e, first, last, delta, pct;
@@ -492,22 +454,14 @@
     return out.slice(0, 3);
   }
 
-  /**
-   * Everything the Progress view needs, computed once.
-   * @param {any} payload
-   * @param {Record<string, { ex: any[] }>} DAYS
-   * @param {(load:number, reps:number, opts?:object)=>number} metric
-   * @param {string} nowKey YYYY-MM-DD
-   * @param {{fri:number,sat:number,sun:number}} [dayLens]
-   * @param {string[]} [dayKeys]
-   * @returns {{workouts:number, sets:number, weekDone:number, weekTotal:number,
-   *            volume:number, byDay:object, weeks:any[], heatCount:number,
-   *            heatTotal:number, heatWeeks:number, recent:any[], wow:object, pr:any, movers:any[]}}
-   */
+  /** Everything the Progress view needs, computed once.
+   *  @param {any} payload @param {Record<string, { ex: any[] }>} DAYS
+   *  @param {(load:number, reps:number, opts?:object)=>number} metric @param {string} nowKey
+   *  @param {{fri:number,sat:number,sun:number}} [dayLens] @param {string[]} [dayKeys] */
   function progressSnapshot(payload, DAYS, metric, nowKey, dayLens, dayKeys) {
     var wk = weekStatus(payload, nowKey, dayLens, dayKeys), weekDone = 0, i, d;
     for (i = 0; i < wk.length; i++) if (wk[i].state === "done") weekDone++;
-    var weeks = trainingDays(payload, HEAT_WEEKS, nowKey), days = Object.keys(DAYS || {}), heatCount = 0, j, w;
+    var weeks = trainingDays(payload, HEAT_WEEKS, nowKey, dayKeys), days = Object.keys(DAYS || {}), heatCount = 0, j, w;
     for (i = 0; i < weeks.length; i++) {
       w = weeks[i];
       for (j = 0; j < days.length; j++) if (w[days[j]]) heatCount++;
@@ -605,6 +559,7 @@
     countsForProgression: countsForProgression, isPartialEntry: isPartialEntry,
     recentVolume: recentVolume, volumeByDay: volumeByDay,
     workoutDates: workoutDates, weekStatus: weekStatus,
+    coveredDateKey: coveredDateKey,
     weekOverWeek: weekOverWeek, personalRecords: personalRecords,
     compactVol: compactVol, topMovers: topMovers,
     trainingDays: trainingDays, toCsv: toCsv, calibration: calibration,

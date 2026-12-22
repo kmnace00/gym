@@ -2109,7 +2109,7 @@ test("Reset day confirm label is accurate on a past day (U88)", async ({ page })
   await expect(page.locator('#resetDay')).toHaveText('Tap again to reset day');
 });
 
-test("starting the clock from another day lands on the session day (U89)", async ({ page }) => {
+test("starting the clock on a day selected in a fresh session trains that day (U89)", async ({ page }) => {
   await page.goto(url);
   const { day, date } = await page.evaluate(() => ({ day: Gym.todayDay(), date: Gym.dateKey() }));
   await page.evaluate(({ day, date }) => {
@@ -2122,8 +2122,9 @@ test("starting the clock from another day lands on the session day (U89)", async
   await page.locator('#dayNext').click();
   await expect(page.locator('#dayTitle')).toContainText("Sat");
   await page.locator('#sessBtn').click();
-  await expect(page.locator('#dayTitle')).toContainText("Fri");
+  await expect(page.locator('#dayTitle')).toContainText("Sat");
   await expect(page.locator('#sessBtn')).toHaveAttribute('aria-label', 'Pause workout timer');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).active.day)).toBe("sat");
 });
 
 test("finish from another day summarizes the session day (U90)", async ({ page }) => {
