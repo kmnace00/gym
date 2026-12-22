@@ -129,17 +129,6 @@ test("resetDay clears the day's sets, keeps loads and other days", () => {
   assert.equal(S.lastEntry(p, "fri", 0), null);
 });
 
-test("export → import round-trips", () => {
-  const p = S.emptyPayload();
-  p.state["fri:0"] = { done: 2, load: 62.5, reps: 6, rir: 1, topHits: 1, lastRir: 1 };
-  S.pushHistory(p, "fri", 0, { load: 62.5, reps: 6, rir: 1, hitTop: true, setsDone: 3 });
-  const json = S.exportPayload(p);
-  global.localStorage.clear(); // simulate a wipe between export and import
-  const restored = S.importRaw(json);
-  assert.deepEqual(restored.state, p.state);
-  assert.deepEqual(restored.liftHistory, p.liftHistory);
-  assert.deepEqual(S.load().stats || S.load().state, p.state);
-});
 
 test("load migrates a legacy v1 key into v5", () => {
   global.localStorage.setItem(S.LEGACY, JSON.stringify({ v: 1, cur: "sun", idx: 1, state: { "sun:0": { done: 3 } } }));
@@ -171,29 +160,9 @@ test("load quarantines a corrupt payload and never overwrites it", () => {
   assert.equal(global.localStorage.getItem(S.STORE), raw); // boot copy untouched
 });
 
-test("backupDue: false with no data, true when data exists and never exported", () => {
-  const p = S.emptyPayload();
-  assert.equal(S.backupDue(p), false);
-  S.pushHistory(p, "fri", 0, { date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: true, setsDone: 3 });
-  assert.equal(S.backupDue(p), true);
-  S.markBackup(p);
-  assert.equal(S.backupDue(p), false);
-});
 
-test("backupAgeDays counts whole days and is null when never backed up", () => {
-  const p = S.emptyPayload();
-  assert.equal(S.backupAgeDays(p, "2026-11-08"), null);
-  p.lastBackup = "2026-11-01";
-  assert.equal(S.backupAgeDays(p, "2026-11-08"), 7);
-  assert.equal(S.backupAgeDays(p, "2026-11-03"), 2);
-});
 
 test("impossible calendar dates never roll over into neighbouring days (v371)", () => {
-  const p = S.emptyPayload();
-  p.lastBackup = "2026-02-30"; // Date arithmetic rolls this to Mar 2
-  assert.equal(S.backupAgeDays(p, "2026-03-01"), null, "an impossible backup date reads as never backed up, not Mar 2");
-  p.lastBackup = "2026-02-28";
-  assert.equal(S.backupAgeDays(p, "2026-03-01"), 1, "a real date still counts");
   assert.equal(S.deloadActive({ deloadSince: "2026-02-24" }, "2026-02-30"), false,
     "an impossible 'today' is not day 6 of the deload week via rollover");
   /* v411: carry a dated entry so the shell is a real backup — the
@@ -206,20 +175,6 @@ test("impossible calendar dates never roll over into neighbouring days (v371)", 
     "a valid lastBackup survives untouched");
 });
 
-test("mergePayload unions history by date and keeps the fuller state record", () => {
-  const base = S.emptyPayload();
-  base.state["fri:0"] = { done: 1, load: 50, reps: 6, rir: 2 };
-  S.pushHistory(base, "fri", 0, { date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 3 });
-  const inc = S.emptyPayload();
-  inc.state["fri:0"] = { done: 3, load: 55, reps: 6, rir: 2 };
-  S.pushHistory(inc, "fri", 0, { date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 3 });
-  S.pushHistory(inc, "fri", 0, { date: "2026-11-08", load: 55, reps: 6, rir: 2, hitTop: true, setsDone: 3 });
-  const m = S.mergePayload(base, inc);
-  assert.equal(m.state["fri:0"].done, 3);          // fuller record wins
-  assert.equal(m.state["fri:0"].load, 55);
-  assert.equal(m.liftHistory["fri:0"].length, 2);  // 11-01 deduped, 11-08 added
-  assert.equal(m.liftHistory["fri:0"][1].date, "2026-11-08");
-});
 
 test("reconcile keeps the fuller same-date entry when two keys route together (v194)", () => {
   const DAYS = { fri: { ex: [{ id: "squat" }, { id: "bench" }] } };
@@ -235,7 +190,7 @@ test("reconcile keeps the fuller same-date entry when two keys route together (v
   assert.equal(out.liftHistory["fri:0"][0].setsDone, 3);
 });
 
-test("reconcile scores a state collision like mergePayload — logged sets beat an equal-done tie (v194)", () => {
+test("reconcile scores a state collision like progressScore — logged sets beat an equal-done tie (v194)", () => {
   const DAYS = { fri: { ex: [{ id: "squat" }, { id: "bench" }] } };
   const p = S.emptyPayload();
   /* legacy record (no exId) already at the slot vs the exId-stamped record
@@ -247,52 +202,9 @@ test("reconcile scores a state collision like mergePayload — logged sets beat 
   assert.equal(out.state["fri:0"].load, 55);
 });
 
-test("mergePayload's zero-progress tie no longer clobbers a local swap choice (v195)", () => {
-  const base = S.emptyPayload();
-  base.state["fri:0"] = { done: 0, load: 55, reps: 6, rir: 2, sets: [], swapAlt: "Leg press", swapLoad: 180 };
-  const inc = S.emptyPayload();
-  inc.state["fri:0"] = { done: 0, load: 55, reps: 6, rir: 2, sets: [] };
-  const m = S.mergePayload(base, inc);
-  assert.equal(m.state["fri:0"].swapAlt, "Leg press");
-  assert.equal(m.state["fri:0"].swapLoad, 180);
-});
 
-test("mergePayload's zero-progress tie still adopts the incoming record when the local one is a bare default (v195)", () => {
-  const base = S.emptyPayload();
-  base.state["fri:0"] = { done: 0, load: 55, reps: 6, rir: 2, sets: [] };
-  const inc = S.emptyPayload();
-  inc.state["fri:0"] = { done: 0, load: 70, reps: 6, rir: 2, sets: [] };
-  const m = S.mergePayload(base, inc);
-  assert.equal(m.state["fri:0"].load, 70);
-});
 
-test("mergePayload keeps the device cursor instead of adopting the incoming one", () => {
-  const base = S.emptyPayload();
-  base.cur = "fri";
-  base.idx = 2;
-  const inc = S.emptyPayload();
-  inc.cur = "sun";
-  inc.idx = 5;
-  const m = S.mergePayload(base, inc);
-  assert.equal(m.cur, "fri");
-  assert.equal(m.idx, 2);
-});
 
-test("importMerge never discards current data", () => {
-  global.localStorage.clear();
-  const base = S.emptyPayload();
-  base.state["fri:0"] = { done: 3, load: 60, reps: 6, rir: 2 };
-  S.pushHistory(base, "fri", 0, { date: "2026-11-01", load: 60, reps: 6, rir: 2, hitTop: true, setsDone: 3 });
-  S.save(base);
-  const incoming = JSON.stringify({
-    v: 2, cur: "sat", idx: 0, state: {},
-    liftHistory: { "sat:1": [{ date: "2026-11-02", load: 90, reps: 8, rir: 2, setsDone: 3 }] }
-  });
-  const merged = S.importMerge(S.load(), incoming);
-  assert.equal(merged.state["fri:0"].done, 3);
-  assert.ok(merged.liftHistory["sat:1"]);
-  assert.equal(merged.liftHistory["fri:0"].length, 1);
-});
 
 test("upsertHistory replaces today's entry instead of appending", () => {
   const p = S.emptyPayload();
@@ -334,14 +246,6 @@ test("undo/restart keeps another session's trailing same-day entry", () => {
   assert.equal(p.liftHistory["fri:0"][0].setsDone, 5);
 });
 
-test("mergePayload keeps both same-day sessions' entries", () => {
-  const base = S.emptyPayload();
-  base.liftHistory["fri:0"] = [{ date: "2026-11-01", load: 60, reps: 6, rir: 2, setsDone: 3, sid: "ses_a" }];
-  const m = S.mergePayload(base, { v: 5, liftHistory: { "fri:0": [{ date: "2026-11-01", load: 62.5, reps: 6, rir: 2, setsDone: 3, sid: "ses_b" }] } });
-  assert.equal(m.liftHistory["fri:0"].length, 2);
-  assert.ok(m.liftHistory["fri:0"].some((e) => e.sid === "ses_a"));
-  assert.ok(m.liftHistory["fri:0"].some((e) => e.sid === "ses_b"));
-});
 
 test("reconcile keeps both same-day sessions' entries", () => {
   const p = S.emptyPayload();
@@ -503,12 +407,12 @@ test("a foreign signed entry mirroring the live sets is not banked here", () => 
   assert.equal(p.liftHistory["fri:0"][0].sid, "ses_a");
 });
 
-test("an imported session id is trimmed, so one session banks one entry", () => {
+test("a stored session id is trimmed, so one session banks one entry", () => {
   const raw = JSON.stringify({
     v: 5, cur: "fri", idx: 0, state: {}, sessionLog: [], liftHistory: {},
     active: { id: " ses_a ", date: S.dateKey(), day: "fri", startedAt: null, endedAt: null, accSec: 0, runningSince: null, status: "active" }
   });
-  const p = S.importRaw(raw); // the real import path: migrate → normalize → sanitizeSession
+  const p = S.migrate(raw); // the real load path: migrate → normalize → sanitizeSession
   const bank = (pl) => S.upsertHistory(pl, "fri", 0, { date: S.dateKey(), sid: pl.active.id, setsDone: 3, load: 60 }); // bankLift's stamp
   bank(p);
   S.save(p);
@@ -902,7 +806,7 @@ test("a desynced stored nextDir is re-derived from the stacks (N2 v420)", () => 
 const HOSTILE_RAW = '{"v":3,"state":{"__proto__":{"done":5,"evil":1},"constructor":{"done":4},"fri:0":{"done":3,"sets":"oops"}},"liftHistory":{"__proto__":[{"date":"2026-11-09","load":1,"reps":1,"rir":1}],"constructor":[{"date":"2026-11-10","load":"1e999","reps":2,"rir":2}],"fri:0":[{"date":"2026-11-08","load":"1e999","reps":"six","rir":"high","sets":"oops"}]},"sessionLog":[{"id":"__proto__","date":"2026-11-08","status":"complete","durationSec":1e999,"lifts":{"__proto__":{"bad":1},"fri:0":{"done":3,"sets":"oops"}}},{"id":"constructor","date":"2026-11-09","status":"complete","durationSec":99999999999999999999999999999999999,"lifts":null}]}';
 
 test("hostile prototype keys are dropped without polluting Object.prototype", () => {
-  const p = S.importRaw(HOSTILE_RAW);
+  const p = S.migrate(HOSTILE_RAW);
 
   assert.equal(Object.prototype.evil, undefined);
   assert.equal(Object.prototype.bad, undefined);
@@ -925,47 +829,7 @@ test("hostile prototype keys are dropped without polluting Object.prototype", ()
   assert.ok(!Object.hasOwn(p.sessionLog[0].lifts, "__proto__"));
 });
 
-test("mergePayload survives hostile prototype keys and keeps Object.prototype clean", () => {
-  const base = S.emptyPayload();
-  base.state["fri:0"] = { done: 1, load: 50, reps: 6, rir: 2 };
-  const merged = S.importMerge(base, HOSTILE_RAW);
 
-  assert.equal(Object.prototype.evil, undefined);
-  assert.equal(Object.prototype.bad, undefined);
-  assert.ok(!Object.hasOwn(merged.state, "__proto__"));
-  assert.ok(!Object.hasOwn(merged.state, "constructor"));
-  assert.ok(!Object.hasOwn(merged.liftHistory, "__proto__"));
-  assert.ok(!Object.hasOwn(merged.liftHistory, "constructor"));
-  assert.equal(merged.state["fri:0"].done, 3);
-  assert.deepEqual(merged.state["fri:0"].sets, []);
-  assert.equal(merged.liftHistory["fri:0"].length, 1);
-  assert.equal(merged.sessionLog.length, 2);
-  assert.ok(!merged.sessionLog.some((s) => s.id === "__proto__" || s.id === "constructor"));
-});
-
-test("oversized imported history and session log are capped", () => {
-  const base = S.emptyPayload();
-  const incoming = S.emptyPayload();
-
-  incoming.liftHistory["fri:0"] = Array.from({ length: S.HISTORY_MAX + 10 }, (_, i) => ({
-    date: new Date(2025, 0, i + 1).toISOString().slice(0, 10),
-    load: 50 + i,
-    reps: 6,
-    rir: 2,
-    setsDone: 3
-  }));
-  incoming.sessionLog = Array.from({ length: S.SESSION_MAX + 10 }, (_, i) => ({
-    id: "s" + i,
-    date: "2025-01-01",
-    day: "fri",
-    status: "complete",
-    durationSec: i + 1
-  }));
-
-  const merged = S.mergePayload(base, incoming);
-  assert.ok(merged.liftHistory["fri:0"].length <= S.HISTORY_MAX);
-  assert.ok(merged.sessionLog.length <= S.SESSION_MAX);
-});
 
 /* ── B1: null / non-object records ───────────────────────────────────────────
    A corrupt backup can carry `null` where a record should be. Nothing that
@@ -973,8 +837,8 @@ test("oversized imported history and session log are capped", () => {
    normal getLift() defaults rather than a made-up one.                       */
 const NULL_STATE_RAW = '{"v":3,"cur":"fri","idx":0,"state":{"fri:0":null,"fri:1":[],"fri:2":"nope"},"liftHistory":{"fri:0":[null,{"date":"2026-11-08","load":50,"reps":6,"rir":2,"setsDone":3}]},"sessionLog":[null],"active":null}';
 
-test("importRaw drops null / non-object state records instead of keeping them", () => {
-  const p = S.importRaw(NULL_STATE_RAW);
+test("migrate drops null / non-object state records instead of keeping them", () => {
+  const p = S.migrate(NULL_STATE_RAW);
   assert.ok(!Object.hasOwn(p.state, "fri:0"));
   assert.ok(!Object.hasOwn(p.state, "fri:1"));
   assert.ok(!Object.hasOwn(p.state, "fri:2"));
@@ -986,7 +850,7 @@ test("importRaw drops null / non-object state records instead of keeping them", 
 });
 
 test("a dropped state record reads back through getLift defaults, not a crash", () => {
-  const p = S.importRaw(NULL_STATE_RAW);
+  const p = S.migrate(NULL_STATE_RAW);
   const e = P.DAYS.fri.ex[0];
   const rec = P.getLift(p.state, "fri", 0, e);
   assert.equal(rec.done, 0);
@@ -997,16 +861,6 @@ test("a dropped state record reads back through getLift defaults, not a crash", 
   assert.equal(p.state["fri:0"], rec); // the same default record the fresh app would create
 });
 
-test("importMerge with a null incoming record keeps the base record", () => {
-  const base = S.emptyPayload();
-  base.state["fri:0"] = { done: 1, load: 50, reps: 6, rir: 2 };
-  /* v411: the incoming file must carry a datum to be a backup at all —
-     one dated entry beside the null record under test. */
-  const merged = S.importMerge(base, '{"v":3,"cur":"fri","idx":0,"state":{"fri:0":null},"liftHistory":{"sat:0":[{"date":"2026-11-08","load":50,"reps":6,"rir":2,"setsDone":3}]},"sessionLog":[]}');
-  assert.equal(merged.state["fri:0"].done, 1);
-  assert.equal(merged.state["fri:0"].load, 50);
-  assert.equal(Object.prototype.done, undefined);
-});
 
 test("migrate v2 with a null state record does not crash", () => {
   const p = S.migrate('{"v":2,"cur":"fri","idx":0,"state":{"fri:0":null,"sat:0":{"done":2}},"liftHistory":{}}');
@@ -1028,45 +882,30 @@ test("resetDay with a null state record clears the rest without crashing", () =>
   assert.equal(p.state["fri:1"].load, 40);
 });
 
-test("mergePayload drops null history entries and null session log entries", () => {
-  const base = S.emptyPayload();
-  const incoming = JSON.parse('{"v":3,"cur":"fri","idx":0,"state":{},"liftHistory":{"fri:0":[null,{"date":"2026-11-08","load":50,"reps":6,"rir":2,"setsDone":3}]},"sessionLog":[null,{"id":"s1","date":"2026-11-08","day":"fri","status":"complete","durationSec":600,"lifts":{"fri:0":null}}]}');
-  const merged = S.mergePayload(base, incoming);
-  assert.equal(merged.liftHistory["fri:0"].length, 1);
-  assert.equal(merged.liftHistory["fri:0"][0].load, 50);
-  assert.equal(merged.sessionLog.length, 1);
-  assert.ok(!Object.hasOwn(merged.sessionLog[0].lifts, "fri:0"));
-});
 
-test("null records never make backupDue or hasData crash", () => {
-  /* v411: a bodyweight signal makes this a backup without adding data —
-     the nulls under test survive normalize as before, and hasData stays
-     false (backupDue reads data, not the signal). */
-  const p = S.importRaw('{"v":3,"cur":"fri","idx":0,"bodyweight":75,"state":{"fri:0":null},"liftHistory":{"fri:0":[null]},"sessionLog":[null]}');
-  assert.equal(S.backupDue(p), false);
+test("null records never make hasData crash", () => {
+  const p = S.migrate('{"v":3,"cur":"fri","idx":0,"bodyweight":75,"state":{"fri:0":null},"liftHistory":{"fri:0":[null]},"sessionLog":[null]}');
+  assert.equal(S.hasData(p), false);
   assert.equal(S.activeHasData(p), false);
 });
 
 /* A null WHERE A SET SHOULD BE is just as hostile as a null record. The
-   importer used to leave it inside `sets`, and every stats reader walks sets
-   without a guard — one bad item crashed Progress, CSV, Share and boot-time
-   calibration. The boundary must normalize it to an empty set object. */
+   boundary used to leave it inside `sets`, and every stats reader walks sets
+   without a guard — one bad item crashed Progress and the stats readers.
+   The boundary must normalize it to an empty set object. */
 const NULL_SET_BODY = { date: "2026-11-08", load: 50, reps: 6, rir: 2, setsDone: 2,
   sets: [{ load: 50, reps: 6, rir: 2 }, null] };
 
-test("a null set in an imported history entry cannot crash the stats readers", () => {
-  const p = S.importRaw(JSON.stringify({ v: 5, cur: "fri", idx: 0, state: {},
+test("a null set in a stored history entry cannot crash the stats readers", () => {
+  const p = S.migrate(JSON.stringify({ v: 5, cur: "fri", idx: 0, state: {},
     liftHistory: { "fri:0": [NULL_SET_BODY] }, sessionLog: [], active: null, bodyweight: 165 }));
   assert.deepEqual(p.liftHistory["fri:0"][0].sets,
     [{ load: 50, reps: 6, rir: 2 }, { load: 0, reps: 0, rir: 0 }], "the bad item becomes an empty set, not null");
   assert.equal(St.totalVolume(p), 300, "only the real set counts toward tonnage");
   assert.equal(St.sessionVolumes(p)[0].volume, 300);
-  const csv = St.toCsv(p, P.DAYS);
-  assert.equal(csv.trim().split("\n").length, 3, "one row per set, including the normalized one");
-  assert.ok(csv.includes(",1,50,6,2"), "the real set keeps its numbers in the export");
 });
 
-test("a null set in an imported session cannot crash boot-time calibration", () => {
+test("a null set in a stored session is normalized", () => {
   const log = [];
   for (let d = 1; d <= 3; d++) {
     const day = "2026-11-0" + d;
@@ -1074,12 +913,9 @@ test("a null set in an imported session cannot crash boot-time calibration", () 
       startedAt: Date.parse(day + "T10:00:00Z"), durationSec: 600,
       lifts: { "fri:0": { done: 2, sets: [{ t: Date.parse(day + "T10:01:00Z"), load: 50, reps: 6, rir: 2 }, null] } } });
   }
-  const p = S.importRaw(JSON.stringify({ v: 5, cur: "fri", idx: 0, state: {},
+  const p = S.migrate(JSON.stringify({ v: 5, cur: "fri", idx: 0, state: {},
     liftHistory: {}, sessionLog: log, active: null, bodyweight: 165 }));
   assert.deepEqual(p.sessionLog[0].lifts["fri:0"].sets[1], { load: 0, reps: 0, rir: 0 }, "the bad item is normalized too");
-  const learned = St.calibration(p, P.DAYS,
-    { setSecs: 60, setupSeed: 60, restSecs: () => 120, rampSecs: () => 30 });
-  assert.equal(learned.sessions, 3, "the timed sessions are still learned from");
 });
 
 /* ── B2: nested unsafe keys ──────────────────────────────────────────────────
@@ -1090,7 +926,7 @@ test("a null set in an imported session cannot crash boot-time calibration", () 
 const NESTED_PROTO_RAW = '{"v":3,"cur":"fri","idx":0,"state":{"fri:0":{"done":3,"__proto__":{"evil":1}},"fri:1":{"__proto__":{"evil2":1}}},"liftHistory":{"fri:0":[{"date":"2026-11-08","load":50,"reps":6,"rir":2,"setsDone":3,"prototype":{"evil3":1}}]},"sessionLog":[{"id":"s1","date":"2026-11-08","day":"fri","status":"complete","durationSec":600,"constructor":{"evil4":1},"lifts":{"fri:0":{"done":2,"__proto__":{"evil5":1},"sets":[{"load":50,"reps":6,"rir":2,"__proto__":{"evil6":1}}]}}}]}';
 
 test("nested __proto__ inside a state record is stripped, the record survives", () => {
-  const p = S.importRaw(NESTED_PROTO_RAW);
+  const p = S.migrate(NESTED_PROTO_RAW);
   const rec = p.state["fri:0"];
   assert.ok(rec && typeof rec === "object");
   assert.ok(!Object.hasOwn(rec, "__proto__"));
@@ -1109,7 +945,7 @@ test("nested __proto__ inside a state record is stripped, the record survives", 
 });
 
 test("nested unsafe keys are stripped from history entries, sessions, session lifts and sets", () => {
-  const p = S.importRaw(NESTED_PROTO_RAW);
+  const p = S.migrate(NESTED_PROTO_RAW);
   const entry = p.liftHistory["fri:0"][0];
   assert.ok(!Object.hasOwn(entry, "prototype"));
   assert.equal(Object.prototype.evil3, undefined);
@@ -1124,76 +960,11 @@ test("nested unsafe keys are stripped from history entries, sessions, session li
   assert.equal(Object.prototype.evil6, undefined);
 });
 
-test("importMerge strips nested unsafe keys without changing the merge winner rule", () => {
-  const base = S.emptyPayload();
-  base.state["fri:0"] = { done: 1, load: 50, reps: 6, rir: 2 };
-  const merged = S.importMerge(base, NESTED_PROTO_RAW);
-  assert.equal(merged.state["fri:0"].done, 3);   // fuller incoming record still wins
-  assert.ok(!Object.hasOwn(merged.state["fri:0"], "__proto__"));
-  assert.equal(Object.prototype.evil, undefined);
-  assert.equal(merged.liftHistory["fri:0"].length, 1);
-  assert.ok(!Object.hasOwn(merged.liftHistory["fri:0"][0], "prototype"));
-  assert.equal(merged.sessionLog.length, 1);
-  assert.ok(!Object.hasOwn(merged.sessionLog[0], "constructor"));
-});
 
-test("an imported record with no progress wins over an unmodified default record", () => {
-  const base = { v: 3, cur: "fri", idx: 0, liftHistory: {}, sessionLog: [],
-    state: { "fri:0": { done: 0, load: 60, reps: 6, rir: 2, topHits: 0, sets: [] } } };
-  const raw = '{"v":3,"cur":"fri","idx":0,"liftHistory":{},"sessionLog":[],"state":{"fri:0":{"done":0,"load":77,"reps":6,"rir":2,"topHits":0,"sets":[]}}}';
-  const merged = S.importMerge(base, raw);
-  assert.equal(merged.state["fri:0"].load, 77);
-});
 
-test("a local record with real progress is not clobbered by an equal-done import", () => {
-  const base = { v: 3, cur: "fri", idx: 0, liftHistory: {}, sessionLog: [],
-    state: { "fri:0": { done: 2, load: 70, reps: 6, rir: 2, topHits: 1,
-      sets: [{ load: 70, reps: 6, rir: 2 }, { load: 70, reps: 6, rir: 1 }] } } };
-  const raw = '{"v":3,"cur":"fri","idx":0,"liftHistory":{},"sessionLog":[],"state":{"fri:0":{"done":2,"load":77,"reps":6,"rir":2,"sets":[]}}}';
-  const merged = S.importMerge(base, raw);
-  assert.equal(merged.state["fri:0"].load, 70);
-  assert.equal(merged.state["fri:0"].done, 2);
-});
 
-test("the richer record wins when both have the same done count", () => {
-  const base = { v: 3, cur: "fri", idx: 0, liftHistory: {}, sessionLog: [],
-    state: { "fri:0": { done: 2, load: 70, reps: 6, rir: 2, topHits: 0, sets: [{ load: 70, reps: 6, rir: 2 }] } } };
-  const raw = '{"v":3,"cur":"fri","idx":0,"liftHistory":{},"sessionLog":[],"state":{"fri:0":{"done":2,"load":85,"reps":6,"rir":2,"topHits":0,"sets":[{"load":85,"reps":6,"rir":2},{"load":85,"reps":6,"rir":1}]}}}';
-  const merged = S.importMerge(base, raw);
-  assert.equal(merged.state["fri:0"].load, 85);
-  assert.equal(merged.state["fri:0"].sets.length, 2);
-});
 
-test("merge stats count new sessions and same-date collisions (B3-19)", () => {
-  const base = { v: 4, cur: "fri", idx: 0, state: {}, sessionLog: [],
-    liftHistory: { "fri:0": [{ date: "2026-10-01", load: 50, reps: 6, rir: 2, hitTop: false, setsDone: 3 }] } };
-  const inc = { v: 4, cur: "fri", idx: 0, state: {}, sessionLog: [],
-    liftHistory: {
-      "fri:0": [
-        { date: "2026-11-01", load: 55, reps: 6, rir: 2, hitTop: true, setsDone: 3 },
-        { date: "2026-10-01", load: 52, reps: 6, rir: 1, hitTop: false, setsDone: 4 }
-      ]
-    } };
-  const stats = { added: 0, collisions: 0 };
-  const merged = S.mergePayload(base, inc, stats);
-  assert.equal(stats.added, 1);
-  assert.equal(stats.collisions, 1);
-  // the fuller collision winner is the one kept
-  assert.equal(merged.liftHistory["fri:0"].length, 2);
-  assert.equal(merged.liftHistory["fri:0"][0].setsDone, 4);
-  // no stats passed: the old call shape still works
-  const plain = S.mergePayload(base, inc);
-  assert.equal(plain.liftHistory["fri:0"].length, 2);
-});
 
-test("importRaw and importMerge reject a backup larger than 5 MB before parsing (B3-17)", () => {
-  const huge = "x".repeat(5000001);
-  assert.throws(() => S.importRaw(huge), /too large/i);
-  assert.throws(() => S.importMerge(S.load(), huge), /too large/i);
-  // a non-string is rejected too, and the 5 MB boundary itself is allowed
-  assert.throws(() => S.importRaw(12345), /too large/i);
-  assert.throws(() => S.importRaw("x".repeat(5000000)), /too large|Not a valid/i);
-});
 
 test("validDay and validDate reject junk", () => {
   assert.equal(S.validDay("fri"), true);
@@ -1446,18 +1217,6 @@ test("v3 payloads convert bodyweight to pounds exactly once", () => {
   assert.equal(S.emptyPayload().bodyweight, 165);
 });
 
-test("merge adopts an imported bodyweight only while the local one is unset", () => {
-  const inc = S.emptyPayload();
-  inc.bodyweight = 200;
-  inc.bodyweightSet = true;
-  const adopted = S.mergePayload(S.emptyPayload(), inc);
-  assert.equal(adopted.bodyweight, 200);
-  assert.equal(adopted.bodyweightSet, true);
-  const mine = S.emptyPayload();
-  mine.bodyweight = 150; // the user set it — never overwritten by an import
-  mine.bodyweightSet = true;
-  assert.equal(S.mergePayload(mine, inc).bodyweight, 150);
-});
 
 test("history entries with a corrupt date are dropped at the boundary", () => {
   const p = S.migrate(JSON.stringify({
@@ -1559,35 +1318,13 @@ test("rollSession banks nothing for a complete, empty active session", () => {
   assert.equal(p.active.day, "sun");
 });
 
-test("B6-03: bodyweightSet decides the merge, not the 165 heuristic", () => {
-  // (a) never set locally → adopt the incoming value and its flag
-  const a = S.mergePayload(S.emptyPayload(), { v: 4, bodyweight: 180 });
-  assert.equal(a.bodyweight, 180);
-  assert.equal(a.bodyweightSet, true);
-  assert.equal(a.v, 5);
-
-  // (b) genuinely 165 lb locally → keep it, whatever the import says
-  const b = S.emptyPayload();
-  b.bodyweightSet = true;
-  const bm = S.mergePayload(b, { v: 4, bodyweight: 180 });
-  assert.equal(bm.bodyweight, 165);
-  assert.equal(bm.bodyweightSet, true);
-
-  // (c) both sides set → the local value wins
-  const c = S.emptyPayload();
-  c.bodyweight = 180; c.bodyweightSet = true;
-  const inc = S.emptyPayload();
-  inc.bodyweight = 190; inc.bodyweightSet = true;
-  const cm = S.mergePayload(c, inc);
-  assert.equal(cm.bodyweight, 180);
-  assert.equal(cm.bodyweightSet, true);
-
-  // incoming still has to pass the validity checks
+test("B6-03: bodyweightSet is derived at the migrate boundary", () => {
   for (const bad of [0, -5, 900, NaN, "172", null]) {
-    assert.equal(S.mergePayload(S.emptyPayload(), { v: 4, bodyweight: bad }).bodyweight, 165, `${bad} is rejected`);
+    const raw = JSON.stringify({ v: 4, bodyweight: bad,
+      liftHistory: { "fri:0": [{ date: "2026-11-01", load: 50 }] } });
+    assert.equal(S.migrate(raw).bodyweight, 165, `${bad} is rejected`);
   }
-
-  // (d) a v4 payload derives the flag from its value; 165 stays "unset"
+  // a v4 payload derives the flag from its value; 165 stays "unset"
   assert.equal(S.migrate('{"v":4,"state":{},"bodyweight":182}').bodyweightSet, true);
   assert.equal(S.migrate('{"v":4,"state":{},"bodyweight":165}').bodyweightSet, false);
 });
@@ -1669,7 +1406,7 @@ test("salvage Case B: an unknown-version object keeps its usable history", () =>
   assert.equal(p.sessionLog[0].id, "ses_old");
 });
 
-test("salvage strips hostile keys exactly like an import", () => {
+test("salvage strips hostile keys the same way migrate sanitizes", () => {
   const raw = '{"v":"x","liftHistory":{"fri:0":[' +
     '{"date":"2026-11-01","load":50,"__proto__":{"polluted":true},"constructor":{"polluted":true}}]}}';
   global.localStorage.setItem(S.STORE, raw);
@@ -1711,50 +1448,27 @@ test("a clean v4 payload takes the exact old path (no salvage)", () => {
   assert.equal(global.localStorage.getItem(S.STORE + "-corrupt"), null, "nothing quarantined on a clean load");
 });
 
-/* ── B5-06: import/restore salvage ─────────────────────────────────────────── */
-
-test("importRaw salvages a truncated backup instead of rejecting it", () => {
-  const raw = '{"v":4,"cur":"fri","idx":0,"state":{},"liftHistory":{"fri:0":[' +
-    '{"date":"2026-11-01","load":50,"reps":6,"rir":2,"setsDone":3},' +
-    '{"date":"2026-11-08","load":55';
-  const p = S.importRaw(raw);
-  assert.deepEqual(p.salvaged, { recovered: 1, dropped: 1 });
-  assert.equal(p.liftHistory["fri:0"].length, 1);
-  assert.deepEqual(p.liftHistory["fri:0"][0], { date: "2026-11-01", load: 50, reps: 6, rir: 2, setsDone: 3 });
-  const stored = JSON.parse(global.localStorage.getItem(S.STORE));
-  assert.equal(stored.liftHistory["fri:0"].length, 1, "the clean recovered payload is saved");
-  assert.equal(Object.prototype.polluted, undefined, "Object.prototype stays clean");
-});
-
-test("importRaw still throws on bytes with nothing to recover", () => {
-  assert.throws(() => S.importRaw("garbage"), /Not a valid Gym backup/);
-  assert.throws(() => S.importRaw('{"some":"other","thing":[1,2,3]}'), /Not a valid Gym backup/);
-});
-
 /* ── Cell N: a bare {"v":N} is not a backup ────
    migrate() accepted any object with a matching version and normalize()
    filled every missing field with defaults, so a file with ZERO Gym data
    restore-succeeded over the real log (the pre-restore snapshot made it
    recoverable, not correct). The guard runs on the raw parse, before
    migrateV2 synthesizes the payload keys it would otherwise check. */
-test("a bare {v:5} backup is rejected, never normalized into an empty log", () => {
+test("a bare {v:5} payload is rejected, never normalized into an empty log", () => {
   assert.equal(S.migrate('{"v":5}'), null, "no payload-bearing key, no payload");
-  assert.throws(() => S.importRaw('{"v":5}'), /Not a valid Gym backup/);
-  assert.throws(() => S.importMerge(S.emptyPayload(), '{"v":5}'), /Not a valid Gym backup/);
-  assert.throws(() => S.importRaw('{"v":5,"cur":"fri","idx":0,"lastBackup":"2026-11-01"}'), /Not a valid Gym backup/,
+  assert.equal(S.migrate('{"v":5,"cur":"fri","idx":0,"lastBackup":"2026-11-01"}'), null,
     "metadata keys are not data the log can lose");
 });
 
 test("bare {v:1..4} shapes are rejected at the same boundary", () => {
   for (const v of [1, 2, 3, 4]) {
     assert.equal(S.migrate('{"v":' + v + '}'), null, "v" + v + " carries no data to migrate");
-    assert.throws(() => S.importRaw('{"v":' + v + '}'), /Not a valid Gym backup/);
   }
 });
 
-test("a minimal real backup still imports, and v1 data under migrateV2's keys survives", () => {
-  const p = S.importRaw('{"v":5,"liftHistory":{"fri:0":[{"date":"2026-11-01","load":50,"reps":6,"rir":2,"setsDone":3}]}}');
-  assert.equal(p.liftHistory["fri:0"].length, 1, "one entry is a real backup");
+test("a minimal real payload migrates, and v1 data under migrateV2's keys survives", () => {
+  const p = S.migrate('{"v":5,"liftHistory":{"fri:0":[{"date":"2026-11-01","load":50,"reps":6,"rir":2,"setsDone":3}]}}');
+  assert.equal(p.liftHistory["fri:0"].length, 1, "one entry is real data");
   const v1 = S.migrate(JSON.stringify({ v: 1, cur: "sat", idx: 2, state: { "sat:0": { done: 1 } } }));
   assert.equal(v1.v, 5);
   assert.deepEqual(v1.state, { "sat:0": { done: 1 } }, "v1 state migrates forward intact");
@@ -1806,18 +1520,16 @@ const FOREIGN_SHAPES = [
 test("foreign-shaped files are rejected at the migrate boundary (v411)", () => {
   for (const [raw, label] of FOREIGN_SHAPES) {
     assert.equal(S.migrate(raw), null, label + ": migrate must refuse");
-    assert.throws(() => S.importRaw(raw), /Not a valid Gym backup/, label + ": restore must refuse");
-    assert.throws(() => S.importMerge(S.emptyPayload(), raw), /Not a valid Gym backup/, label + ": merge must refuse");
   }
 });
 
-test("a fresh install's legitimately-empty export still imports (v411)", () => {
-  /* emptyPayload() IS the app's fresh export shape: active object +
+test("a fresh install's legitimately-empty payload still migrates (v411)", () => {
+  /* emptyPayload() IS the app's fresh shape: active object +
      bodyweight 165 with zero entries — signals, not counts, admit it. */
   const p = S.emptyPayload();
-  const restored = S.importRaw(S.exportPayload(p));
+  const restored = S.migrate(S.exportPayload(p));
   assert.equal(restored.v, 5);
-  assert.deepEqual(restored.liftHistory, {}, "zero entries, still a real backup");
+  assert.deepEqual(restored.liftHistory, {}, "zero entries, still a real payload");
   assert.equal(restored.bodyweight, 165);
 });
 
@@ -1825,7 +1537,6 @@ test("salvage counts no datum-less entry as recovered (v411 fold-in)", () => {
   const junk = '{"liftHistory":{"fri:0":[{"foo":"bar"}]}}';
   const s = S.salvage(junk);
   assert.equal(s.recovered, 0, "a junk entry carries no datum — nothing recovered");
-  assert.throws(() => S.importRaw(junk), /Not a valid Gym backup/, "junk never saves via importRaw");
   /* the text path (unparseable bytes) agrees: same junk, same verdict */
   const truncatedJunk = '{"v":4,"liftHistory":{"fri:0":[{"foo":"bar"},{"date":"2026-11-01","load":50';
   const t = S.salvage(truncatedJunk);
@@ -1833,45 +1544,6 @@ test("salvage counts no datum-less entry as recovered (v411 fold-in)", () => {
   /* real entries are unaffected: dated entries still recover */
   const real = S.salvage('{"liftHistory":{"fri:0":[{"date":"2026-11-01","load":50,"reps":6}]}}');
   assert.equal(real.recovered, 1, "a dated entry still counts");
-});
-
-test("importMerge salvages a truncated backup and merges the recovered entries", () => {
-  const base = S.emptyPayload();
-  base.liftHistory = { "sat:1": [{ date: "2026-11-07", load: 40, reps: 8, rir: 1, setsDone: 2 }] };
-  const raw = '{"v":4,"liftHistory":{"fri:0":[' +
-    '{"date":"2026-11-01","load":50,"reps":6,"rir":2},' +
-    '{"date":"2026-11-08","load":55';
-  const merged = S.importMerge(base, raw, { added: 0, collisions: 0 });
-  assert.deepEqual(merged.salvaged, { recovered: 1, dropped: 1 });
-  assert.equal(merged.liftHistory["fri:0"].length, 1, "recovered entries merge in");
-  assert.equal(merged.liftHistory["sat:1"].length, 1, "base data is never discarded");
-});
-
-/* ── B5-07: newer-version backups are named as such ────────────────────────── */
-
-test("importRaw on a newer-version backup throws the newer-version error", () => {
-  const v99 = JSON.stringify({ v: 99, cur: "fri", idx: 0, state: {}, liftHistory: {}, sessionLog: [] });
-  try {
-    S.importRaw(v99);
-    assert.fail("expected a throw");
-  } catch (e) {
-    assert.match(e.message, /newer version/);
-    assert.ok(!/Not a valid Gym backup/.test(e.message), "distinct from the invalid-file error");
-  }
-});
-
-test("importMerge on a newer-version backup throws the newer-version error", () => {
-  const v99 = JSON.stringify({ v: 99, cur: "fri", idx: 0, state: {}, liftHistory: {}, sessionLog: [] });
-  try {
-    S.importMerge(S.emptyPayload(), v99, { added: 0, collisions: 0 });
-    assert.fail("expected a throw");
-  } catch (e) {
-    assert.match(e.message, /newer version/);
-  }
-});
-
-test("a genuinely invalid file still throws the plain invalid error", () => {
-  assert.throws(() => S.importRaw("garbage"), /Not a valid Gym backup/);
 });
 
 /* B5-14 — validDate round-trips: regex alone lets impossible dates through */
@@ -2324,25 +1996,16 @@ test("normalize keeps a valid deloadSince and rejects junk", () => {
   assert.equal(absent.deloadSince, null, "additive field defaults to null");
 });
 
-test("an oversized sessionLog imports in linear time (v380)", () => {
+test("an oversized stored sessionLog migrates in linear time (v380)", () => {
   /* shift-capping the RAW array (before invalid entries are filtered) is
      quadratic: 300k entries measured seconds on desktop, minutes on a phone */
-  /* v411: a bodyweight signal makes the oversized file a backup at all
-     without enlarging it past the 5 MB ceiling — the linear-time
-     capping under test is unchanged. */
   const raw = JSON.stringify({ v: 5, bodyweight: 165, sessionLog: Array.from({ length: 300000 }, () => ({})) });
   const t0 = Date.now();
-  S.importRaw(raw);
+  S.migrate(raw);
   const ms = Date.now() - t0;
-  assert.ok(ms < 2000, "import took " + ms + " ms; capping must be linear");
+  assert.ok(ms < 2000, "migrate took " + ms + " ms; capping must be linear");
 });
 
-test("the salvaged marker is ephemeral: a clean re-import carries none (v377)", () => {
-  const raw = '{"v":4,"cur":"fri","idx":0,"state":{},"liftHistory":{"fri:0":[{"date":"2026-11-01","load":50,"reps":6}]},"x":';
-  const p = S.importRaw(raw);
-  assert.ok(p.salvaged, "the import reports what it recovered");
-  assert.equal(S.importRaw(S.exportPayload(p)).salvaged, undefined, "a clean export carries no marker");
-});
 
 test("corrupt and future bytes stay downloadable when the copy write fails (v376)", () => {
   /* quota-full is exactly when the user most needs the original bytes: the
@@ -2369,15 +2032,9 @@ test("corrupt and future bytes stay downloadable when the copy write fails (v376
   }
 });
 /* Mutation pass (v383): persistence contract edges the existing cases masked. */
-test("contract edges: junk dates, session union, retired re-home, backup age", () => {
+test("contract edges: junk dates, retired re-home", () => {
   /* a date with trailing junk is not a date */
   assert.equal(S.validDate("2026-01-01junk"), false);
-  /* merging two copies of one session keeps the longer duration */
-  const base = S.emptyPayload();
-  base.sessionLog = [{ id: "ses_x", date: "2026-12-01", day: "fri", status: "complete", durationSec: 60 }];
-  const incoming = S.emptyPayload();
-  incoming.sessionLog = [{ id: "ses_x", date: "2026-12-01", day: "fri", status: "complete", durationSec: 120 }];
-  assert.equal(S.mergePayload(base, incoming).sessionLog[0].durationSec, 120);
   /* a record for a retired lift moves to old:<id>, never onto the lift that replaced it */
   const p = S.emptyPayload();
   p.state = { "fri:0": { done: 1, exId: "retired-lift" } };
@@ -2385,8 +2042,6 @@ test("contract edges: junk dates, session union, retired re-home, backup age", (
   const rec = S.reconcile(p, DAYS).state;
   assert.equal(rec["fri:0"], undefined);
   assert.equal(rec["old:retired-lift"].done, 1);
-  /* a lastBackup stamped in the future still reads as age 0, never negative */
-  assert.equal(S.backupAgeDays({ lastBackup: "2999-01-01" }, "2026-12-09"), 0);
 });
 
 /* v386: the shared entry builder + session banker. One builder for finish

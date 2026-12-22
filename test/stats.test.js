@@ -221,36 +221,6 @@ test("B6-02: a covered day counts once and needs a complete session with work", 
   assert.equal(S.weekStatus(half, "2026-11-06")[0].state, "partial");
 });
 
-test("toCsv escapes formula-leading cells", () => {
-  const csv = S.toCsv({ liftHistory: { "fri:0": [{ date: "2026-11-08", sets: [{ load: 0, reps: 1, rir: 0 }] }] } }, { fri: { ex: [{ n: "=cmd" }] } });
-  assert.ok(csv.indexOf("'=cmd") !== -1);
-});
-
-/* a swapped session exports under the lift actually performed (the entry's
-   swap stamp, the same label Prev and the Plan header use), not the slot's
-   original lift — otherwise the spreadsheet credits the wrong exercise. */
-test("toCsv names a swapped session's rows after the alternate performed", () => {
-  const DAYS = { fri: { ex: [{ n: "Assisted dip" }] } };
-  const csv = S.toCsv({ liftHistory: { "fri:0": [
-    { date: "2026-11-01", load: 100, reps: 6, rir: 2, setsDone: 2 },
-    { date: "2026-11-08", load: 135, reps: 6, rir: 2, setsDone: 2, swap: "Close-grip bench press" }
-  ] } }, DAYS);
-  const rows = csv.split("\n");
-  assert.equal(rows[1].split(",")[2], "Assisted dip", "a normal session keeps the slot's name");
-  assert.equal(rows[3].split(",")[2], "Close-grip bench press", "the swapped session is credited to the alternate");
-  assert.ok(!rows.slice(3).join("\n").includes("Assisted dip"), "no swapped row carries the original name");
-});
-
-test("toCsv exports an assisted lift's help as the positive number it stores", () => {
-  /* Nov 15: the UI shows help as "-45"; the CSV must keep the number the
-     model uses (positive help), never the display negation. */
-  const DAYS = { sun: { ex: [{ n: "Assisted pull-up", assist: true, bw: true }] } };
-  const csv = S.toCsv({ liftHistory: { "sun:0": [{ date: "2026-11-08", exId: "sun-pullups", assist: true, sets: [{ load: 45, reps: 6, rir: 2 }] }] } }, DAYS);
-  const row = csv.split("\n")[1];
-  assert.equal(row.split(",")[4], "45");
-  assert.ok(!csv.includes("-45"), "no negative display value leaks into the CSV");
-});
-
 test("topSet picks the set with the highest metric", () => {
   const sets = [{ load: 60, reps: 5 }, { load: 70, reps: 3 }, { load: 50, reps: 10 }];
   // epley-ish: 60×1.167 = 70, 70×1.1 = 77, 50×1.333 = 66.7 → the 70×3 set wins
@@ -684,81 +654,6 @@ test("weekStatus: B6-02 off-day coverage still attributes a completed session (v
   assert.equal(w[0].lifts, 8);
 });
 
-/* ── N10: self-calibrating clock ─────────────────────────────────────────── */
-const CAL_OPTS = {
-  setSecs: P.SET_SECS, setupSeed: P.SETUP_SECS,
-  restSecs: (e, prev) => e.rest + ((prev && prev.rir <= 1) ? 30 : 0),
-  rampSecs: (e, load, isFirst) => { const r = P.rampFor(e, load, isFirst); return r ? r.secs : 0; }
-};
-function timedSession(startedAt, warmSec, residSec, extraLift) {
-  // first set lands after ramp (270) + set (50) + setup seed (15) + warmSec
-  const t1 = startedAt + (270 + 50 + 15 + warmSec) * 1000;
-  const gap = (50 + 180 + residSec) * 1000; // set + squat rest + residual
-  const lifts = {
-    "fri:0": { done: 3, sets: [
-      { load: 60, reps: 6, rir: 2, t: t1 },
-      { load: 60, reps: 6, rir: 2, t: t1 + gap },
-      { load: 60, reps: 6, rir: 2, t: t1 + gap * 2 }
-    ] }
-  };
-  if (extraLift) {
-    // a second lift starting long after — its boundary gap must NOT become
-    // an overhead sample; its own within-lift residual is residSec too
-    const u1 = t1 + gap * 2 + 900 * 1000;
-    lifts["fri:1"] = { done: 2, sets: [
-      { load: 50, reps: 6, rir: 2, t: u1 },
-      { load: 50, reps: 6, rir: 2, t: u1 + (50 + 120 + residSec) * 1000 }
-    ] };
-  }
-  return { id: "s" + startedAt, date: "2026-11-13", day: "fri", startedAt, endedAt: startedAt + 5400000, durationSec: 5400, status: "complete", lifts };
-}
-
-test("calibration: medians from the last timed sessions", () => {
-  const base = 1700000000000;
-  const p = { sessionLog: [
-    timedSession(base, 240, 14, true),
-    timedSession(base + 86400000, 300, 20, true),
-    timedSession(base + 2 * 86400000, 360, 26, true)
-  ] };
-  assert.deepEqual(S.calibration(p, P.DAYS, CAL_OPTS), { sessions: 3, warmupSec: 300, overheadSec: 20 });
-});
-
-test("calibration: fewer than 3 timed sessions stays silent", () => {
-  const base = 1700000000000;
-  const untimed = { id: "old", date: "2026-11-01", day: "fri", startedAt: base - 86400000, status: "complete",
-    lifts: { "fri:0": { done: 3, sets: [{ load: 60, reps: 6, rir: 2 }] } } };
-  const p = { sessionLog: [untimed, timedSession(base, 240, 20), timedSession(base + 86400000, 300, 20)] };
-  assert.equal(S.calibration(p, P.DAYS, CAL_OPTS), null);
-});
-
-test("calibration: a session whose day left the program does not count toward the threshold (v382)", () => {
-  const base = 1700000000000;
-  /* a Monday session after switching back to 3-day: its day is no longer in
-     DAYS, so it can contribute no samples — it must not pad the count either */
-  const monSession = (at, warm, resid) => {
-    const s = timedSession(at, warm, resid);
-    s.day = "mon";
-    s.lifts = { "mon:0": s.lifts["fri:0"] };
-    return s;
-  };
-  const p = { sessionLog: [
-    monSession(base, 240, 14),
-    monSession(base + 86400000, 300, 20),
-    timedSession(base + 2 * 86400000, 360, 26)
-  ] };
-  assert.equal(S.calibration(p, P.DAYS, CAL_OPTS), null);
-});
-
-test("calibration: clamps hold the learned values sane", () => {
-  const base = 1700000000000;
-  const p = { sessionLog: [
-    timedSession(base, 5000, 500), timedSession(base + 86400000, 5000, 500), timedSession(base + 2 * 86400000, 5000, 500)
-  ] };
-  const c = S.calibration(p, P.DAYS, CAL_OPTS);
-  assert.equal(c.warmupSec, 1200);
-  assert.equal(c.overheadSec, 40);
-});
-
 /* ── v375: a legacy entry's own valuation stamps win over the lift's current
    flags. The assisted dip was a bodyweight lift before it gained assistance;
    re-reading its old banked sessions as "help" inverted their value. ─────── */
@@ -787,18 +682,6 @@ test("legacy bodyweight entries on a now-assisted lift keep their bodyweight val
   assert.equal(S.personalRecords(unstamped, DAYS, P.progressMetric)[0].metric, 174);
 });
 
-test("CSV cells with leading whitespace before a formula char are neutralized (v379)", () => {
-  const DAYS = { fri: { ex: [{ id: "x", n: "Squat" }] } };
-  const payload = {
-    liftHistory: {
-      "fri:0": [{ date: "2026-11-01", load: 50, reps: 6, rir: 2, setsDone: 1, swap: " =2+5" }]
-    }
-  };
-  const csv = S.toCsv(payload, DAYS);
-  const cell = csv.split("\n")[1].split(",")[2];
-  assert.ok(cell.startsWith("'"), "a whitespace-led formula is prefixed: got " + cell);
-  assert.equal(cell, "' =2+5", "the original text is preserved behind the apostrophe");
-});
 
 /* ── v135/v136 Apple Health gateway was removed in v137: Health cannot store
    sets/reps/weight or volume, and the Watch already writes the strength-training

@@ -46,47 +46,9 @@
   function effSets(e) { return deloadActive(payload) ? deloadSets(e) : e.s; }
   /** First open lift of the day for the effective (deload-aware) target. */
   function firstOpen(from) { return firstOpenLift(cur, payload.state, from, effSets); }
-  /* N6/N10: learned pace from timed sessions (>=3), outside payload. */
-  var CALIB_KEY = "gym-calibration";
-  function learnedCal() {
-    try { var c = JSON.parse(localStorage.getItem(CALIB_KEY) || "null"); return c && typeof c === "object" ? c : null; }
-    catch (e) { return null; }
-  }
   function calOpts() {
-    var c = learnedCal();
-    /* only calibration()'s own contract (0–1200 / 5–40, finite) is accepted */
-    return {
-      stretch: c && typeof c.warmupSec === "number" && isFinite(c.warmupSec) && c.warmupSec >= 0 && c.warmupSec <= 1200 ? c.warmupSec : Gym.STRETCH_SECS,
-      setup: c && typeof c.overheadSec === "number" && isFinite(c.overheadSec) && c.overheadSec >= 5 && c.overheadSec <= 40 ? c.overheadSec : Gym.SETUP_SECS,
-      /* B6-09: deload week cuts sets — estimate must agree. */
-      deload: deloadActive(payload)
-    };
-  }
-  function refreshCalibration() {
-    var c = Stats.calibration(payload, DAYS, {
-      setSecs: Gym.SET_SECS, setupSeed: Gym.SETUP_SECS,
-      restSecs: function (e, prev) { return restDuration(e.rest, prev ? prev.rir : 2); },
-      rampSecs: function (e, load, isFirst) { var r = Gym.rampFor(e, load, isFirst); return r ? r.secs : 0; }
-    });
-    try {
-      if (c) localStorage.setItem(CALIB_KEY, JSON.stringify({ warmupSec: c.warmupSec, overheadSec: c.overheadSec, sessions: c.sessions, at: Date.now() }));
-      else localStorage.removeItem(CALIB_KEY);
-    } catch (e) {}
-    renderCalib();
-  }
-  function renderCalib() {
-    var info = document.getElementById("calibInfo");
-    if (!info) return;
-    var c = learnedCal();
-    var warm = c && typeof c.warmupSec === "number" && isFinite(c.warmupSec) && c.warmupSec >= 0 && c.warmupSec <= 1200;
-    var over = c && typeof c.overheadSec === "number" && isFinite(c.overheadSec) && c.overheadSec >= 5 && c.overheadSec <= 40;
-    if (c && c.sessions >= 3 && (warm || over)) {
-      var parts = [];
-      if (warm) parts.push("warm-up ~" + Math.round(c.warmupSec) + "s");
-      if (over) parts.push("per-set overhead ~" + c.overheadSec + "s");
-      info.textContent = "Clock learning (from " + c.sessions + " timed sessions): " + parts.join(" · ");
-    } else info.textContent = "Clock learning: starter values until 3 timed sessions.";
-    info.hidden = false;
+    /* B6-09: deload week cuts sets — estimate must agree. */
+    return { deload: deloadActive(payload) };
   }
   /* resolve a lift id to its working load (state first, program fallback) */
   function loadForId(id) {
@@ -248,9 +210,6 @@
   var modal = document.getElementById("modal");
   var undoSetBtn = document.getElementById("undoSetBtn");
   var resetLiftBtn = document.getElementById("resetLiftBtn");
-  var backupBar = document.getElementById("backupBar");
-  var backupBarText = document.getElementById("backupBarText");
-  var backupDismissed = false, backupMsg = "";
   var saveBar = document.getElementById("saveBar");
   var saveBarText = document.getElementById("saveBarText");
   var saveBarAction = document.getElementById("saveBarAction");
@@ -477,11 +436,6 @@
       segs += '<span class="pseg"><i style="width:' + (pct * 100) + '%"></i></span>';
     });
     document.getElementById("progressSegs").innerHTML = segs;
-
-    var due = !backupDismissed && Gym.backupDue(payload);
-    backupBar.hidden = !due && !backupMsg;
-    if (backupMsg) { backupBarText.textContent = backupMsg; backupMsg = ""; }
-    else if (due) { var age = Gym.backupAgeDays(payload); backupBarText.textContent = age === null ? "Never backed up — this log lives only on this phone" : "Backup " + age + " day" + (age===1?"":"s") + " old — keep your log safe"; }
   }
 
   /* history before this session; a complete lift skips its banked entry */
@@ -1693,7 +1647,7 @@
     var list = DAYS[cur].ex, sets = 0, vol = 0, i;
     for (i = 0; i < list.length; i++) {
       var s = st(cur, i);
-      /* value live sets like bankLift/stats (CSV parity; dormant lift = 0). */
+      /* value live sets like bankLift/stats (dormant lift = 0). */
       sets += s.done;
       var val = liftValuation(list[i], s);
       vol += Stats.entryVolume({ sets: s.sets || [], load: s.load, reps: s.reps, setsDone: s.done || 0, bw: val.bw, assist: val.assist }, payload.bodyweight);
@@ -1717,17 +1671,7 @@
     document.getElementById("sumPrs").textContent = prs ? prs + " new" : "—";
     document.getElementById("sumPrsLabel").textContent = prs === 1 ? "PR" : "PRs";
     var nx = nextTrainingGap();
-    var txt = "Next " + (DAY_LABEL[nx.day] || "session") + (nx.gap > 0 ? " in " + nx.gap + "d" : "");
-    if (Gym.backupDue(payload)) txt += " · Back up tonight";
-    document.getElementById("sumNext").textContent = txt;
-    /* N10/R4: estimate-vs-actual, full days only. */
-    var estEl = document.getElementById("sumEst");
-    if (estEl) {
-      if (learnedCal() && doneLifts === list.length && dur) {
-        estEl.hidden = false;
-        estEl.textContent = "Estimated " + dayMins(cur, calOpts()) + " min · Actual " + Math.round(dur / 60) + " min";
-      } else estEl.hidden = true;
-    }
+    document.getElementById("sumNext").textContent = "Next " + (DAY_LABEL[nx.day] || "session") + (nx.gap > 0 ? " in " + nx.gap + "d" : "");
     summary.hidden = false;
     var b = document.getElementById("sumDone");
     if (b) b.focus();
@@ -1743,7 +1687,6 @@
     commit();
     render(); syncClock();
     showSummary(entry);
-    refreshCalibration(); // after summary reads prior values
   }
   document.getElementById("finishBtn").onclick = finishWorkout;
   document.getElementById("continueBtn").onclick = function () {
@@ -1838,7 +1781,7 @@
   document.getElementById("nextLift").onclick = function () { navigateLift(1); };
   /* N12: ‹ › chevrons cycle days via switchDay (N24). */
   function switchDay(d) {
-    /* reset edit before switching (B5-05: backup restores into curSt()). */
+    /* reset edit before switching: resetEdit() restores the edited lift via curSt(). */
     cancelPendingAdvance();
     resetEdit(); clearUndo();
     cur = d;
@@ -1856,7 +1799,7 @@
   document.getElementById("dayPrev").onclick = function () { stepDay(-1); };
   document.getElementById("dayNext").onclick = function () { stepDay(1); };
 
-  /* backup modal */
+  /* menu modal */
   var lastFocus = null;
   var mqSheet = window.matchMedia("(max-width:560px)");
   var mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -1899,7 +1842,7 @@
   }
   function openModal() {
     lastFocus = document.activeElement;
-    modal.hidden = false; hideMsg(); updateFoot(); initNotify(); renderCalib(); renderSplit();
+    modal.hidden = false; hideMsg(); updateFoot(); initNotify(); renderSplit();
     var card = sheetCard();
     if (card && mqSheet.matches && !mqReduce.matches) {
       /* slide up from the bottom edge — dismiss and enter share one axis */
@@ -2000,26 +1943,6 @@
   function hideMsg() { document.getElementById("modalMsg").textContent = ""; }
   function setMsg(t) { document.getElementById("modalMsg").textContent = t; }
   function updateFoot() {
-    var age = Gym.backupAgeDays(payload), sc = Stats.sessionCount(payload);
-    var b = age === null ? "never backed up" : (age === 0 ? "backed up today" : "backed up " + age + "d ago");
-    document.getElementById("modalFoot").textContent = "v" + Gym.CURRENT + " · " + (typeof GYM_VERSION === "string" ? GYM_VERSION : "dev") + " · " + sc + " " + pl(sc, "workout") + " · " + b;
-    /* support line: app box, viewport, safe-area insets, mode */
-    var sf = document.getElementById("screenFoot");
-    if (sf) {
-      var appBox = document.getElementById("app");
-      var cs = getComputedStyle(appBox);
-      var vp = window.innerHeight;
-      var vv = window.visualViewport ? Math.round(window.visualViewport.height) : vp;
-      var safeTop = Math.round(parseFloat(cs.paddingTop) - 12);
-      var safeBot = Math.round(parseFloat(cs.paddingBottom) - 12);
-      var mode = "browser";
-      if ((window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
-        /** @type {any} */ (window.navigator).standalone === true) mode = "standalone";
-      sf.textContent = "Screen " + screen.width + "×" + screen.height +
-        " · app " + Math.round(appBox.getBoundingClientRect().height) +
-        " · vp " + vp + "/" + vv + " · safe " + safeTop + "/" + safeBot + " · " + mode;
-    }
-    menuBtn.classList.toggle("needs-backup", Gym.backupDue(payload));
     var snapBtn = document.getElementById("restoreSnapshot");
     if (snapBtn) {
       var stk = Gym.readSnapshotStack();
@@ -2048,28 +1971,9 @@
     renderDeload();
     renderSplit();
   }
-  function exportWithFreshBackup() {
-    Gym.markBackup(payload);
-    var json = Gym.exportPayload(payload);
-    commit(); updateFoot();
-    if (view === "day") renderDay(); // clear overdue banner
-    return json;
-  }
   menuBtn.onclick = openModal;
-  /* B5-04 */
-  document.getElementById("backupBarSave").onclick = downloadBackup;
-  document.getElementById("backupBarDismiss").onclick = function () { backupDismissed = true; backupMsg = ""; renderDay(); menuBtn.focus(); };
   document.getElementById("modalClose").onclick = closeModal;
   modal.addEventListener("click", function (ev) { if (ev.target === modal && !drag) closeModal(); });
-  document.getElementById("exportCopy").onclick = function () {
-    var prevBak = payload.lastBackup, json = exportWithFreshBackup();
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(json).then(function () { setMsg("Backup copied to clipboard ✓"); }, function () {
-        payload.lastBackup = prevBak; commit(); updateFoot(); render();
-        setMsg("Copy blocked — use Download JSON");
-      });
-    } else { downloadText(json, "gym-backup-" + Gym.dateKey() + ".json", "application/json"); setMsg("Backup downloaded ✓"); }
-  };
   function downloadText(text, name, type) {
     var blob = new Blob([text], { type: type || "text/plain" });
     var a = document.createElement("a");
@@ -2078,95 +1982,9 @@
     document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
   }
-  function downloadBackup() {
-    downloadText(exportWithFreshBackup(),"gym-backup-"+Gym.dateKey()+".json","application/json");
-    setMsg("Backup downloaded ✓"); backupMsg = "Backup downloaded ✓"; renderDay();
-  }
-  document.getElementById("exportDownload").onclick = downloadBackup;
-  document.getElementById("exportCsv").onclick = function () {
-    downloadText(Stats.toCsv(payload, DAYS), "gym-" + Gym.dateKey() + ".csv", "text/csv");
-    setMsg("CSV exported ✓");
-  };
-  function summaryText() {
-    var sessions = Stats.sessionCount(payload), sets = Stats.setsRecorded(payload);
-    var vol = Math.round(Stats.totalVolume(payload));
-    return "Gym — " + sessions + " " + pl(sessions, "workout") + " · " + sets + " " + pl(sets, "set") + " · " + vol + " lb tonnage";
-  }
-  document.getElementById("shareSummary").onclick = function () {
-    var text = summaryText();
-    if (navigator.share) {
-      navigator.share({ title: "Gym", text: text }).then(function () { setMsg("Shared ✓"); }, function () { setMsg("Share cancelled"); });
-    } else if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { setMsg("Summary copied ✓"); }, function () { setMsg("Share not available"); });
-    } else { setMsg("Share not available"); }
-  }; /* shareSummary */
-
-  /* Restore (replace) is destructive (B3-22 two-tap arm, stable reference). */
-  var replaceBtn = document.getElementById("replaceBtn"), replaceFile = document.getElementById("replaceFile");
-  var openReplacePicker = function () { replaceFile.click(); };
-  replaceBtn.onclick = function () { twoTap(this, "Tap again to replace", openReplacePicker); };
-  /* Import button clicks the hidden file input (keyboard path). */
-  document.getElementById("importBtn").onclick = function () { document.getElementById("importFile").click(); };
-  /* Import size guard (B3-17): reject before reading. */
-  var MAX_IMPORT_SIZE = 5000000; // 5 MB
-  function rejectOversized(ev) {
-    setMsg("File too large — backups must be under 5 MB");
-    ev.target.value = "";
-  }
   function saveResult(snapOk) { return saveFailed ? " — NOT saved — storage full; export now" : staleSaved ? " — not saved (another tab is newer; reload)" : " ✓" + (snapOk ? "" : " (no undo copy — storage full)"); }
   function ent(n) { return n === 1 ? "entry" : "entries"; }
   function pl(n, w) { return w + (n === 1 ? "" : "s"); }
-  replaceFile.addEventListener("change", function (ev) {
-    var f = ev.target.files && ev.target.files[0]; if (!f) return;
-    if (f.size > MAX_IMPORT_SIZE) { rejectOversized(ev); return; }
-    var reader = new FileReader();
-    reader.onload = function () {
-      try {
-        var imported = Gym.importRaw(String(reader.result));
-        resetEdit(); planMsg = ""; timerIdle("", ""); // old DAYS first
-        var snapOk = Gym.snapshot(payload, "pre-restore");
-        applySplit(imported); // a backup carries its own split — reconcile against it
-        var restored = Gym.reconcile(imported, DAYS);
-        adoptStoredStamp(); /* v389: user-intended replace wins over storage */
-        payload = restored;
-        Gym.rollSession(payload, Gym.todayDay(splitMode()), null, rollBank());
-        rehomeSessionDay();
-        cur = payload.cur; idx = payload.idx;
-        if (!DAYS[cur]) cur = "fri";
-        if (idx >= DAYS[cur].ex.length) idx = 0;
-        clearUndo(); view = "day";
-        render(); syncClock(); commit(); updateFoot();
-        setMsg((restored.salvaged ? "Recovered " + restored.salvaged.recovered + " " + ent(restored.salvaged.recovered) + " from a damaged backup" : "Backup restored") + " — current data replaced" + saveResult(snapOk));
-      } catch (e) { setMsg(/newer version/.test(e.message) ? "That backup is from a newer version of the app — reload the app, then try again" : "Restore failed — not a Gym backup"); }
-    };
-    reader.readAsText(f);
-    ev.target.value = "";
-  });
-  document.getElementById("importFile").addEventListener("change", function (ev) {
-    var f = ev.target.files && ev.target.files[0]; if (!f) return;
-    if (f.size > MAX_IMPORT_SIZE) { rejectOversized(ev); return; }
-    var reader = new FileReader();
-    reader.onload = function () {
-      try {
-        /* v401: validate before abandoning the live edit (U17/U22/U28). */
-        Gym.prepareMerge(String(reader.result));
-        resetEdit(); planMsg = ""; timerIdle("", "");
-        var stats = { added: 0, collisions: 0 };
-        var merged = Gym.importMerge(payload, String(reader.result), stats);
-        var snapOk = Gym.snapshot(payload, "pre-merge");
-        adoptStoredStamp(); /* v389: user-intended replace wins over storage */
-        payload = Gym.reconcile(merged, DAYS); cur = payload.cur; idx = payload.idx;
-        if (!DAYS[cur]) cur = "fri";
-        if (idx >= DAYS[cur].ex.length) idx = 0;
-        clearUndo(); view = "day";
-        render(); syncClock(); commit(); updateFoot();
-        var mg = stats.added ? "+" + stats.added + " new " + pl(stats.added, "session") : "", sd = stats.collisions ? stats.collisions + " same-date kept the fuller copy" : "";
-        setMsg((merged.salvaged ? "Recovered " + merged.salvaged.recovered + " " + ent(merged.salvaged.recovered) + " from a damaged backup — " : "") + "Merged: " + (mg && sd ? mg + ", " + sd : mg || sd || "no changes") + saveResult(snapOk));
-      } catch (e) { setMsg(/newer version/.test(e.message) ? "That backup is from a newer version of the app — reload the app, then try again" : "Import failed — not a Gym backup"); }
-    };
-    reader.readAsText(f);
-    ev.target.value = "";
-  });
 
   /* -- rest-complete notifications (opt-in, best effort) -- */
   var NOTIFY_KEY = "gym-notify";
@@ -2185,11 +2003,6 @@
         else pushOn();
       });
     } catch (e) { setMsg("Notifications are not available"); }
-  };
-  document.getElementById("calibReset").onclick = function () {
-    try { localStorage.removeItem(CALIB_KEY); } catch (e) {}
-    renderCalib();
-    setMsg("Clock learning reset — starter values until 3 new timed sessions.");
   };
   /* SW/notify: heads-up + GO share the gym-rest tag. iOS ignores close() on a
      notification under 30 s (WebKit 309940), so auto-clear and stale clears
@@ -2563,9 +2376,9 @@
     setMsg("Snapshot restored" + saveResult(snapOk));
   };
 
-  /* save-bar action: corrupt/future→download; failed save→export. */
+  /* save-bar action: corrupt/future→download; failed save→direct download. */
   saveBarAction.onclick = function () {
-    if (saveFailed) { openModal(); return; }   /* "Export" — the write is failing, not the load */
+    if (saveFailed) { downloadText(Gym.exportPayload(payload), "gym-backup-" + Gym.dateKey() + ".json", "application/json"); return; }
     if (staleSaved) { reloadFromStorage(); return; }   /* v389: "Reload" — explicit consent */
     if (dataWarn === "salvaged") {
       /* the recovered payload lives in memory only — save it explicitly */

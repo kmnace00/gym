@@ -2,6 +2,32 @@
 
 Date: 2026-11-08 · Lead: deepseek/deepseek-flash · Scope: UX friction, product evolution, tech debt.
 
+## GYM-29 (Dec 22, 2026) — trim the Menu to workout controls
+
+**Decision:** remove the manual data family from the Menu (`#exportCopy`,
+`#exportDownload`, `#exportCsv`, `#shareSummary`, `#importBtn`/`#importFile`,
+`#replaceBtn`/`#replaceFile`), the backup reminder bar (`#backupBar`,
+`.needs-backup`, " · Back up tonight"), clock learning (`#calibInfo`,
+`#calibReset`, `Stats.calibration`, `#sumEst` and the estimate-vs-actual
+summary line) and the two debug footers (`#modalFoot`, `#screenFoot`). The Menu
+keeps Bodyweight, deload week, the 3-day/4-day split, theme, rest
+notifications, Reset day, Clear all data and the hidden snapshot undo: 8 rows,
+7 visible on a fresh app. `store.js` drops `importRaw`, `prepareMerge`,
+`importMerge`, `mergePayload`, `checkImportSize`, `markBackup`,
+`backupAgeDays`, `backupDue` and `swapIntent`; `stats.js` drops `csvCell`,
+`toCsv`, `medianOf`, `clampN` and `calibration`. `calOpts()` is
+`{ deload: deloadActive(payload) }`; `dayMins` uses the fixed program
+constants. No schema bump (`CURRENT` stays 5); a stored `lastBackup` is ignored.
+This reverses Pass 3's "Portability = CSV + Web Share" and "Restore (replace) is
+exposed" decisions and goes further than demoting export/import.
+
+**Save-failure recovery:** when a write fails, the save bar's **Export** action
+no longer opens the Menu; it downloads the current payload directly with
+`downloadText(Gym.exportPayload(payload), "gym-backup-" + Gym.dateKey() + ".json",
+"application/json")`. The corrupt/future "Download copy" bars and the
+"Keep recovered log" path stay, as do salvage/migrate, the snapshot stack,
+`quarantineRaw`/`futureRaw` and `Gym.exportPayload`.
+
 ## Two-tab staleness guard (Dec 12, 2026) — v389
 
 Status: DESIGN → BUILD (this session; Khang approved the parked
@@ -38,18 +64,15 @@ no `savedAt` schema field, no reload-during-work.
    - **Initialization:** `lastSavedAt = payload.savedAt || 0` at boot
      (after `load()`), refreshed after every successful persist and after
      every wholesale payload replacement (below).
-   - **Intentional replaces bypass by user intent.** Restore (replace),
-     merge import, snapshot undo, and Clear-all swap `payload` wholesale and
-     are user-initiated fresh writes: each sets
+   - **Intentional replaces bypass by user intent.** Snapshot undo and
+     Clear-all swap `payload` wholesale and are user-initiated fresh writes:
+     each sets
      `lastSavedAt = savedAtOf(stored raw) || 0` *before* its `commit()`, so
      the guard adopts storage's current stamp and the write proceeds (then
      `save()` mints a newer one). Set-split mutates in place (stamp intact —
-     no reset needed). The internal `save()` calls inside
-     `importRaw`/`importMerge` (store.js) stay unguarded by design: they run
-     only from those user-initiated handlers, which adopt-then-commit
-     through the guarded path immediately after. Absent own stamps
-     (`emptyPayload`, salvaged payloads, `migrateV2`) read as 0 ⇒ proceed,
-     exactly as today.
+     no reset needed). (The import/restore paths this paragraph originally
+     named were removed in GYM-29.) Absent own stamps (`emptyPayload`,
+     salvaged payloads, `migrateV2`) read as 0 ⇒ proceed, exactly as today.
 2. **Named stale-bar state (`staleSaved`).** A refused write sets
    `staleSaved = true` (distinct from `saveFailed`); a successful persist
    clears it. Precedence in `syncSaveBar`: live write failure
@@ -63,7 +86,7 @@ no `savedAt` schema field, no reload-during-work.
    - **Salvage wedge guarded:** "Keep recovered log" checks `staleSaved`
      alongside `saveFailed` before declaring success or clearing
      `dataWarn`.
-   - `saveBarAction` precedence: `saveFailed` → Export (today);
+   - `saveBarAction` precedence: `saveFailed` → Export (direct JSON download, GYM-29);
      `staleSaved` → Reload; salvaged/corrupt/future unchanged.
 3. **Storage-event reload, enumerated sequence.** Listen for `storage`
    events filtered to `ev.key === Gym.STORE`. Reload only when the incoming
@@ -146,7 +169,7 @@ progression reader then treats a partial as a completed session:
    with it.
 
 These are the three follow-ups the v383 critic flagged (BACKLOG "Critique
-pending"). The volume/CSV side of v383 is correct and untouched: the sets were
+pending"). The volume side of v383 is correct and untouched: the sets were
 performed, so they count everywhere a performed set counts.
 
 ### Decision
@@ -175,7 +198,7 @@ one shared predicate.
      line + Apply), Plan today (`planFor`), and the sparkline window.
    - `stats.js personalRecords` — skip `e.partial` beside swap/deload.
    - `stats.js topMovers` — boundary sequences exclude partials.
-4. **Untouched on purpose:** volume/tonnage, CSV, progress counts, session
+4. **Untouched on purpose:** volume/tonnage, progress counts, session
    coverage — a partial is real work and still counts there (v383's
    contract). The live PR hint (`doneBtn`) reads `priorEntries()`, so it
    follows the same exclusion automatically. **Week-status amendment
@@ -201,7 +224,7 @@ one shared predicate.
 
 `rollSession` finalizes a stale session into `sessionLog` but never banks
 `liftHistory` (banking is app-only), so closing the app without Finish loses
-partial sets from Progress/CSV/PRs — the same under-count v383 fixed for the
+partial sets from Progress/PRs — the same under-count v383 fixed for the
 finish path. Fix: a shared `bankSessionLifts(payload, DAYS)` in `store.js`
 (extract `bankLift`'s entry construction into `store.js` so both the app and
 the roll path call one implementation), invoked from `rollSession` before
@@ -364,12 +387,12 @@ Decisions:
 5. **Heatmap = 8 Fri/Sat/Sun columns, not 84 cells.** The training week is a
    Fri–Sun block, so the consistency card renders 8 weeks × 3 days — compact
    enough to keep the progress view inside `100dvh`.
-6. **Portability = CSV + Web Share, not Apple Health.** Apple Health needs
+6. **Portability = CSV + Web Share, not Apple Health (superseded by GYM-29).** Apple Health needs
    native packaging (non-goal); CSV download and a `navigator.share` summary
    give the same "data leaves the silo" value inside a static PWA. Health also
    has no native home for sets/reps/weight or volume, so it can't hold lifting
    progress anyway — the app's own tracking is the right store.
-7. **Restore (replace) is exposed.** `importRaw` already existed but was
+7. **Restore (replace) is exposed (superseded by GYM-29).** `importRaw` already existed but was
    unreachable; it becomes a two-tap "Restore (replace)" beside the merge import.
 
 Work items (files): `program.js`, `store.js`, `stats.js`, `rest.js` (new),
@@ -396,8 +419,8 @@ Decisions:
    starts for today's training day. Completed data is in `liftHistory`.
    "Sessions" means workouts (distinct dates), not completed lifts.
 2. **The set is the unit of truth for aggregates.** History entries keep the
-   full `sets[]`; `entrySets()` is the fallback for legacy scalars. Volume, PRs,
-   CSV and tonnage read sets, not the last set. Extra sets upsert the same-day
+   full `sets[]`; `entrySets()` is the fallback for legacy scalars. Volume, PRs
+   and tonnage read sets, not the last set. Extra sets upsert the same-day
    history entry instead of living only in `state`.
 3. **Progression uses the top set, not the last set.** The representative
    `load/reps/rir` and `hitTop` come from the set with the best metric, so a

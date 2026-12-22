@@ -29,7 +29,7 @@ for (const size of sizes) {
   test.describe(`accessibility viewport 390x${size.height}`, () => {
     test.use({ viewport: size });
 
-    test("lift arrows, set actions, apply, backup dismiss, steppers, and set rows meet 44px", async ({ page }) => {
+    test("lift arrows, set actions, apply, steppers, and set rows meet 44px", async ({ page }) => {
       const errors = [];
       page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
       page.on("pageerror", (e) => errors.push(String(e)));
@@ -49,9 +49,7 @@ for (const size of sizes) {
         }
       });
 
-      await expect(page.locator("#backupBar")).toBeVisible();
       await noOverflow(page);
-      await boxAtLeast(page.locator(".bbdismiss"), 44, 44);
 
       await page.locator(".liftrow").first().click();
       await expect(page.locator("#exName")).toBeVisible();
@@ -105,19 +103,10 @@ for (const size of sizes) {
       expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
     });
 
-    test("backup and save-bar action buttons meet 44px (B5-13)", async ({ page }) => {
+    test("save-bar action buttons meet 44px (B5-13)", async ({ page }) => {
       const errors = [];
       page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
       page.on("pageerror", (e) => errors.push(String(e)));
-
-      // the backup banner's "Backup" button
-      await seed(page, {
-        v: 2, cur: "fri", idx: 0, state: {},
-        liftHistory: { "fri:0": [{ date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: true, setsDone: 3 }] }
-      });
-      await expect(page.locator("#backupBarSave")).toBeVisible();
-      await boxAtLeast(page.locator("#backupBarSave"), 44, 44);
-      await noOverflow(page);
 
       // the salvaged save bar: "Keep recovered log" + "Download copy"
       await page.goto(url);
@@ -164,26 +153,6 @@ test("keyboard rest order is +15 / Pause / End rest / ‹ Back / Undo / prep ste
     "restRepDown"
   ]);
 
-});
-
-test("Import backup is reachable and activatable by keyboard", async ({ page }) => {
-  await page.goto(url);
-  await page.evaluate(() => {
-    window.__importClicked = false;
-    document.getElementById("importFile").addEventListener("click", () => { window.__importClicked = true; });
-  });
-  await page.locator("#menuBtn").click();
-  await page.locator("#modalClose").focus();
-
-  let found = false;
-  for (let i = 0; i < 8 && !found; i++) {
-    await page.keyboard.press("Tab");
-    found = await page.evaluate(() => document.activeElement && document.activeElement.id === "importBtn");
-  }
-  expect(found, "Tab reaches Import backup").toBe(true);
-
-  await page.keyboard.press("Enter");
-  expect(await page.evaluate(() => window.__importClicked), "Enter opens the file picker").toBe(true);
 });
 
 /* Programmatic focus landings carry the author ring (v394). The v213/v217
@@ -548,14 +517,14 @@ test("status messages are announced to screen readers", async ({ page }) => {
   await page.goto(url);
   const live = await page.evaluate(() => {
     const out = {};
-    for (const id of ["saveBar", "backupBar", "modalMsg"]) {
+    for (const id of ["saveBar", "modalMsg"]) {
       const el = document.getElementById(id);
       out[id] = el ? { role: el.getAttribute("role"), live: el.getAttribute("aria-live") } : null;
     }
     out.hint = document.getElementById("hint") ? document.getElementById("hint").getAttribute("aria-live") : null;
     return out;
   });
-  for (const id of ["saveBar", "backupBar", "modalMsg"]) {
+  for (const id of ["saveBar", "modalMsg"]) {
     expect(live[id], `#${id} must exist`).not.toBeNull();
     expect(live[id].role, `#${id} role must be status`).toBe("status");
     expect(live[id].live, `#${id} aria-live must be polite`).toBe("polite");
@@ -1135,23 +1104,6 @@ test("print sheet hides the deload banner (U148)", async ({ page }) => {
     title: getComputedStyle(document.getElementById("dayTitle")).display
   }));
   expect(r.bar).toBe("none"); // pre-fix: flex — banner printed on paper
-  expect(r.title).not.toBe("none"); // day title must still print
-});
-
-test("print sheet hides the backup reminder (U146)", async ({ page }) => {
-  await page.goto(url);
-  await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
-    v: 5, cur: "fri", idx: 0, bodyweight: 165,
-    state: { "fri:0": { done: 1, load: 60, reps: 6, rir: 2, sets: [{ load: 60, reps: 6, rir: 2 }] } },
-    liftHistory: {}, sessionLog: []
-  })));
-  await page.reload();
-  await page.emulateMedia({ media: "print" });
-  const r = await page.evaluate(() => ({
-    bar: getComputedStyle(document.getElementById("backupBar")).display,
-    title: getComputedStyle(document.getElementById("dayTitle")).display
-  }));
-  expect(r.bar).toBe("none"); // pre-fix: flex — reminder printed on paper
   expect(r.title).not.toBe("none"); // day title must still print
 });
 

@@ -42,16 +42,12 @@ test("ten years of per-set history stays under localStorage quota", () => {
    pushed the total to ~320.3 KB, a hair over 320. Same reasoning as v131
    and v346 — requested change plus its record, not bloat; still a lean
    one-shot offline download. Recorded in DECISIONS.md.
-   Ceiling raised 330 -> 334 KB in v429 (Dec 22, 2026): two requested changes
-   landed together. GYM-37 replaced the rest screen's Show workout peek with
-   ‹ Back opening the full workout list and made GO from that list open the
-   lift to do. The approved Concept A icon replaced the 1-bit horizontal
-   dumbbell (345 B total) with 4-bit antialiased three-plate PNGs (3,953 B
-   total, +3,608 B). The merged precache is 341,848 B; 334 KB (342,016 B) is
-   the minimum that fits, with 168 B headroom. Same reasoning as v131, v346
-   and v359 — requested changes plus their records, not bloat, still a lean
-   one-shot offline download. Recorded in DECISIONS.md. */
-test("precached assets stay under 334 KB and every listed asset exists", () => {
+   Ceiling lowered 334 -> 309 KB in v429 (Dec 22, 2026): after main's GYM-29
+   menu cut landed, the merged precache (main's cut + Concept A icon + GYM-37
+   rest ‹ Back) is 315,433 B. 309 KB (316,416 B) is the minimum whole-KB
+   ceiling that fits, with 983 B headroom; the earlier 330 -> 334 KB raise
+   covered 341,848 B before the cut landed. Recorded in DECISIONS.md. */
+test("precached assets stay under 309 KB and every listed asset exists", () => {
   const sw = fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8");
   const assets = C.parseAssets(sw);
   assert.ok(assets, "sw.js must still expose a plausible ASSETS array");
@@ -60,7 +56,7 @@ test("precached assets stay under 334 KB and every listed asset exists", () => {
     assert.ok(fs.existsSync(path.join(__dirname, "..", a)), "ASSETS lists a missing file: " + a);
     bytes += fs.statSync(path.join(__dirname, "..", a)).size;
   }
-  assert.ok(bytes < 334 * 1024, "precached assets total " + bytes + " bytes; keep under 334 KB");
+  assert.ok(bytes < 309 * 1024, "precached assets total " + bytes + " bytes; keep under 309 KB");
 });
 
 /* Every gate that reads sw.js must agree on what the ASSETS list is. If the

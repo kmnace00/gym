@@ -360,39 +360,6 @@
     return out;
   }
 
-  /* ── CSV export (portability) ──────────────────────────────────────────── */
-  function csvCell(v) {
-    var s = v == null ? "" : String(v);
-    /* formula injection guard: a leading space still parses as a formula */
-    if (/^[=+\-@\t\r]/.test(s.replace(/^\s+/, ""))) s = "'" + s;
-    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  }
-  /**
-   * Every recorded set as CSV rows: date, day, lift, set, load, reps, rir.
-   * @param {any} payload
-   * @param {Record<string, {ex: any[]}>} DAYS
-   * @returns {string}
-   */
-  function toCsv(payload, DAYS) {
-    var rows = [["date", "day", "lift", "set", "load", "reps", "rir"]];
-    var lh = (payload && payload.liftHistory) || {}, k, arr, i, j, e, p, d, idx, name, sets, rowName;
-    for (k in lh) if (Object.prototype.hasOwnProperty.call(lh, k)) {
-      arr = lh[k] || [];
-      p = k.split(":"); d = p[0]; idx = parseInt(p[1], 10);
-      name = DAYS && DAYS[d] && DAYS[d].ex[idx] ? DAYS[d].ex[idx].n
-        : (arr.length && arr[0] && typeof arr[0].exId === "string" ? arr[0].exId : k);
-      for (i = 0; i < arr.length; i++) {
-        e = arr[i]; if (!e) continue;
-        /* per-set rows via entrySets, like every other reader (v155). */
-        sets = entrySets(e);
-        if (!sets.length && (e.load !== undefined || e.reps !== undefined || e.rir !== undefined)) sets = [{ load: e.load, reps: e.reps, rir: e.rir }];
-        rowName = typeof e.swap === "string" && e.swap ? e.swap : name; // a swapped session exports under the lift actually performed
-        for (j = 0; j < sets.length; j++) rows.push([e.date || "", d, rowName, j + 1, sets[j].load, sets[j].reps, sets[j].rir]);
-      }
-    }
-    return rows.map(function (r) { return r.map(csvCell).join(","); }).join("\n");
-  }
-
   /**
    * Best estimated 1RM (or reps for bodyweight) per lift, ranked desc.
    * @param {any} payload
@@ -416,7 +383,7 @@
       for (i = 0; i < arr.length; i++) {
         e = arr[i]; if (!e || !countsForProgression(e) || e.deload || isPartialEntry(e)) continue; // B6-06/B6-09/v386: neither a swap, a deload week, nor a partial session can be a PR
         sets = entrySets(e);
-        if (!sets.length && (e.load !== undefined || e.reps !== undefined)) sets = [{ load: e.load, reps: e.reps }]; // flat fallback (toCsv's)
+        if (!sets.length && (e.load !== undefined || e.reps !== undefined)) sets = [{ load: e.load, reps: e.reps }]; // flat fallback
         for (j = 0; j < sets.length; j++) {
           set = sets[j] || {};
           var fl = metricFlags(e, ex);
@@ -438,7 +405,7 @@
   function countsForProgression(e) { return !!e && !e.swap; }
 
   /* v386: a partial entry (fewer sets than the effective target when banked)
-     is real work — volume/CSV/counts include it — but it must not drive
+     is real work — volume/counts include it — but it must not drive
      progression: three partials are not three stalled sessions, and a
      one-set "hit top twice" is not a completed session. Only the literal
      `true` stamp counts (sanitizeEntry coerces the same way). */
@@ -531,72 +498,6 @@
     };
   }
 
-  function medianOf(nums) {
-    if (!nums.length) return null;
-    var a = nums.slice().sort(function (x, y) { return x - y; });
-    var mid = Math.floor(a.length / 2);
-    return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
-  }
-  function clampN(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
-
-  /** N10: self-calibrating clock (medians; engages at >=3 timed sessions).
-   *  @returns {null | {sessions:number, warmupSec:number|null, overheadSec:number|null}} */
-  function calibration(payload, DAYS, opts) {
-    var log = (payload && payload.sessionLog) || [];
-    var done = log.filter(function (s) { return s && s.status === "complete" && s.lifts && typeof s.startedAt === "number"; });
-    done.sort(function (a, b) { return a.startedAt - b.startedAt; });
-    var timed = done.filter(function (s) {
-      /* a session whose day left the program (Monday in 3-day mode) can't
-         calibrate it, so it must not count toward the threshold      */
-      if (!DAYS[s.day]) return false;
-      for (var k in s.lifts) {
-        var sets = (s.lifts[k] || {}).sets || [];
-        for (var i = 0; i < sets.length; i++) if (typeof sets[i].t === "number") return true;
-      }
-      return false;
-    }).slice(-6);
-    if (timed.length < 3) return null;
-    var warm = [], over = [];
-    timed.forEach(function (s) {
-      var day = DAYS[s.day];
-      var firstT = null, firstKey = null;
-      Object.keys(s.lifts).forEach(function (k) {
-        var sets = (s.lifts[k] || {}).sets || [];
-        for (var i = 0; i < sets.length; i++) {
-          if (typeof sets[i].t === "number" && (firstT === null || sets[i].t < firstT)) { firstT = sets[i].t; firstKey = k; }
-        }
-      });
-      if (firstT !== null && firstKey) {
-        var fi = parseInt(firstKey.split(":")[1], 10);
-        var fe = day.ex[fi];
-        var fSets = (s.lifts[firstKey] || {}).sets || [];
-        var fSet = null;
-        for (var j = 0; j < fSets.length; j++) if (fSets[j].t === firstT) { fSet = fSets[j]; break; }
-        if (fe && fSet) {
-          var leadIn = opts.rampSecs(fe, fSet.load || 0, fi === 0) + opts.setSecs + opts.setupSeed;
-          warm.push((firstT - s.startedAt) / 1000 - leadIn);
-        }
-      }
-      Object.keys(s.lifts).forEach(function (k) {
-        var idx = parseInt(k.split(":")[1], 10);
-        var e = day.ex[idx];
-        if (!e) return;
-        var sets = (s.lifts[k] || {}).sets || [];
-        for (var i = 1; i < sets.length; i++) {
-          var a = sets[i - 1], b = sets[i];
-          if (typeof a.t !== "number" || typeof b.t !== "number") continue;
-          over.push((b.t - a.t) / 1000 - opts.setSecs - opts.restSecs(e, a));
-        }
-      });
-    });
-    var w = medianOf(warm), o = medianOf(over);
-    return {
-      sessions: timed.length,
-      warmupSec: w === null ? null : Math.round(clampN(w, 0, 1200)),
-      overheadSec: o === null ? null : Math.round(clampN(o, 5, 40))
-    };
-  }
-
   return {
     sessionCount: sessionCount,
     setsRecorded: setsRecorded, entrySets: entrySets, topSet: topSet,
@@ -607,7 +508,7 @@
     workoutDates: workoutDates, weekStatus: weekStatus,
     weekOverWeek: weekOverWeek, personalRecords: personalRecords,
     compactVol: compactVol, topMovers: topMovers,
-    trainingDays: trainingDays, toCsv: toCsv, calibration: calibration,
+    trainingDays: trainingDays,
     progressSnapshot: progressSnapshot
   };
 });
