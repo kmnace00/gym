@@ -1,6 +1,7 @@
 /* Functional checks for the new phases: persistence, auto-progression,
    backup import, and undo surviving navigation.                              */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -29,6 +30,7 @@ test("Set Done persists across reload", async ({ page }) => {
 
 test("pausing the rest freezes the clock and shows a consistent paused state", async ({ page }) => {
   await page.goto(url);
+  await page.clock.setFixedTime(new Date("2026-11-06T10:00:00")); // no second-boundary drift between read and pause
   await page.locator(".liftrow").first().click();
   await page.locator("#doneBtn").click();
   const before = await page.locator("#restTime").textContent();
@@ -718,8 +720,7 @@ test("a lift without the partial flag never shows the partials cue", async ({ pa
 });
 
 test("bodyweight history is frozen at the weight in force", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const errors = watchConsole(page);
 
   await page.goto(url);
   // deterministic day: the bodyweight lift is on Friday (not necessarily today)

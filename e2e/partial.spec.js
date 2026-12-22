@@ -4,6 +4,7 @@
    finish under-counted every downstream number permanently. The sets were
    performed; finish now banks every lift with logged sets. */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -51,9 +52,7 @@ test("finishing a partial lift writes its sets to history and Progress", async (
    partial between two qualifying sessions must not break the 2-for-2 chain,
    and a partial newest entry must not become the suggestion's "last". */
 test("a partial session does not break the 2-for-2 chain (v386)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
   await page.clock.install({ time: new Date("2026-11-10T10:00:00") });
   await page.goto(url);
   await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
@@ -78,9 +77,7 @@ test("the roll path banks a stale session's sets into history (v386)", async ({ 
      snapshot — Progress/CSV/PRs (liftHistory readers) under-counted them,
      the same gap v383 fixed for the finish path. Reopening a day later must
      bank them. */
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
   await page.clock.install({ time: new Date("2026-12-05T10:00:00") }); // Saturday
   await page.goto(url);
   await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
@@ -105,9 +102,7 @@ test("the roll path banks a stale session's sets into history (v386)", async ({ 
    the line he loads the bar from showed sets he didn't do last — the same
    lie v185 fixed for deload. The suggestion still falls back (v386). */
 test("Prev names the partial session actually done last (v387)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
   await page.clock.install({ time: new Date("2026-11-13T10:00:00") }); // Friday
   await page.goto(url);
   await page.evaluate(() => localStorage.setItem("gym-tool-v2", JSON.stringify({
@@ -360,9 +355,7 @@ test("a tab typing a direct edit does not auto-reload (v397)", async ({ browser 
 });
 
 test("an all-partial Friday reads partly logged, not done (v388)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
   await page.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
   await page.goto(url);
   await page.evaluate(() => {

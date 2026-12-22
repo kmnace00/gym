@@ -2,14 +2,13 @@
    lift — it goes to the earliest still-open lift, and only a fully done day
    reaches the two-tap Finish.                                              */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
 
 test("GO after the last lift wraps back to the earliest open lift, then Finish when the day is done", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") });
   await page.goto(url);
@@ -54,9 +53,7 @@ test("GO after the last lift wraps back to the earliest open lift, then Finish w
 });
 
 test("GO copy is truthful when the last lift is finished but earlier lifts remain open", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") });
   await page.goto(url);
@@ -92,9 +89,7 @@ test("GO copy is truthful when the last lift is finished but earlier lifts remai
 });
 
 test("GO copy is Finish when the completed lift is the last open lift out of order", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-09T10:00:00") });
   await page.goto(url);

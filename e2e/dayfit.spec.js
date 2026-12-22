@@ -2,6 +2,7 @@
    >=44px, the last row on-screen, the document never scrolls. The rows
    flex to fill .liftlist, so this guards the fit the design relies on. */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -11,9 +12,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 390, height: 667 }]) {
     test.use({ viewport: size });
 
     test("all 8 lifts on one screen, no scroll", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       await page.goto(url);
       await page.evaluate(() => localStorage.clear());

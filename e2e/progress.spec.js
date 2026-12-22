@@ -1,5 +1,6 @@
 /* Progress dashboard, merge-on-import, and the no-scroll invariant. */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -186,9 +187,7 @@ test("import-merge keeps the device's day/lift cursor", async ({ page }) => {
 });
 
 test("a payload with absurd counts renders bounded sets, not a hang", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await seed(page, {
     v: 3, cur: "fri", idx: 0,
@@ -220,9 +219,7 @@ test("a payload with absurd counts renders bounded sets, not a hang", async ({ p
 });
 
 test("the This-week counter uses the Fri–Sun block, not a rolling 7 days", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.clock.install({ time: new Date("2026-11-06T10:00:00") }); // a Friday
   // Fri is a *complete* block (all 8 lifts logged on 2026-11-06) so weekStatus

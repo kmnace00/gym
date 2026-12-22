@@ -4,6 +4,7 @@
    chevrons (incl. the mid-edit reset), are ≥44px, and the screen-reader week
    sentence still exists. The old read-only under-title row is gone. */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -237,9 +238,7 @@ for (const size of [{ width: 390, height: 667 }, { width: 390, height: 844 }]) {
     test.use({ viewport: size });
 
     test("the cluster keeps every lift row on one screen", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       await page.goto(url);
       await page.evaluate(() => localStorage.clear());
@@ -265,9 +264,7 @@ test.describe("header day cluster with a session in progress", () => {
   test.use({ viewport: { width: 390, height: 667 } });
 
   test("the taller in-progress header still fits one screen", async ({ page }) => {
-    const errors = [];
-    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-    page.on("pageerror", (e) => errors.push(String(e)));
+    const errors = watchConsole(page);
 
     await page.goto(url);
     await page.evaluate(() => localStorage.clear());

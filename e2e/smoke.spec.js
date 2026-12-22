@@ -1,6 +1,7 @@
 /* Viewport smoke test: the "one screen, no scroll" invariant is the one that
    has regressed repeatedly, so assert it at the two real device sizes.       */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -11,9 +12,7 @@ for (const size of sizes) {
     test.use({ viewport: size });
 
     test("no vertical overflow through day → lift → rest → peek", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       const noOverflow = async () => {
         const ok = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1);

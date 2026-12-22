@@ -2,6 +2,7 @@
    its sets, takes ~10% off the suggested load, banners the day view, stamps
    banked entries, and ends from the same menu. */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -30,9 +31,7 @@ for (const size of sizes) {
     test.use({ viewport: size });
 
     test("start → banner, 2-set targets, reduced suggestion, deload bank; end → normal", async ({ page }) => {
-      const errors = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-      page.on("pageerror", (e) => errors.push(String(e)));
+      const errors = watchConsole(page);
 
       await seed(page);
       await expect(page.locator("#deloadBar")).toBeHidden();

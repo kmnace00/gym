@@ -1,5 +1,6 @@
 /* New-behaviour checks: backup nudge, tap-to-type, deload, PR, rest lock. */
 const { test, expect } = require("@playwright/test");
+const { watchConsole } = require("./helpers");
 const path = require("path");
 
 const url = "file://" + path.resolve(__dirname, "..", "index.html");
@@ -45,9 +46,7 @@ test("overdue backup banner backs up on tap and dismisses on ✕ (B5-04)", async
 });
 
 test("switching day tabs mid-edit keeps the edit in its own day (B5-05)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await seed(page, {
     v: 2, cur: "fri", idx: 0, bodyweight: 75,
@@ -83,9 +82,7 @@ test("switching day tabs mid-edit keeps the edit in its own day (B5-05)", async 
 });
 
 test("restore and merge salvage a damaged backup instead of rejecting it (B5-06)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   // Batch-4-style truncated JSON: one complete entry, a cut-off tail
   const truncated = '{"v":4,"cur":"fri","idx":0,"state":{},"liftHistory":{"fri:0":[' +
@@ -113,9 +110,7 @@ test("restore and merge salvage a damaged backup instead of rejecting it (B5-06)
 
 /* Cell N: a file with zero Gym data must not restore-success over the real log */
 test("a bare {v:5} file is rejected on restore and merge — the log survives (v400)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   const entry = { date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: true, setsDone: 3 };
   await seed(page, { v: 5, cur: "fri", idx: 0, state: {}, liftHistory: { "fri:0": [entry] }, sessionLog: [] });
@@ -138,9 +133,7 @@ test("a bare {v:5} file is rejected on restore and merge — the log survives (v
 /* Cell Z: a foreign-shaped file copying Gym key names must not
    restore-success or merge-success over the real log either (v411) */
 test("a foreign-shaped file is rejected on restore and merge — the log survives (v411)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   const entry = { date: "2026-11-01", load: 50, reps: 6, rir: 2, hitTop: true, setsDone: 3 };
   await seed(page, { v: 5, cur: "fri", idx: 0, state: {}, liftHistory: { "fri:0": [entry] }, sessionLog: [] });
@@ -246,9 +239,7 @@ test("a set that beats history shows a New PR hint", async ({ page }) => {
 });
 
 test("an extra set lighter than today's PR does not announce a new PR (B5-08)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await seed(page, {
     v: 2, cur: "fri", idx: 0,
@@ -273,9 +264,7 @@ test("an extra set lighter than today's PR does not announce a new PR (B5-08)", 
 });
 
 test("the undo/restore button is hidden until a snapshot exists (B5-12)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await seed(page, { v: 2, cur: "fri", idx: 0, state: {}, liftHistory: {} });
 
@@ -344,9 +333,7 @@ test("the undo button dates an evening snapshot by the local day, not UTC (v197)
 });
 
 test("undo walks down the stack and redoes at the bottom (N2 v417)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   const day = "fri";
   const bw = () => page.evaluate(() => JSON.parse(localStorage.getItem("gym-tool-v2")).bodyweight);
@@ -457,9 +444,7 @@ test("a hand-desynced nextDir boots clean and offers the live direction (N2 v420
   /* v418 critic SHOULD-FIX: a wrapper naming the empty stack ("undo" with
      undo empty, redo live) made updateFoot throw at boot — the button never
      rendered. The store reader re-derives the direction instead. */
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   const entry = (bw) => ({ at: 1762000000000, label: "pre-snapshot-restore", payload: { v: 5, cur: "fri", idx: 0, bodyweight: bw, state: {}, liftHistory: {}, sessionLog: [], active: null } });
   await seed(page, { v: 5, cur: "fri", idx: 0, state: {}, liftHistory: {} });
@@ -476,9 +461,7 @@ test("a hand-desynced nextDir boots clean and offers the live direction (N2 v420
 });
 
 test("arming a second destructive button restores the first one's label (B5-10)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await seed(page, {
     v: 2, cur: "fri", idx: 0, state: {},
@@ -542,9 +525,7 @@ test("every lift shows the tempo cue and lift 5 still fits 390x667 (B3-26)", asy
 });
 
 test("the RIR line stays and says the number in plain words (N13)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.goto(url);
   await page.locator(".liftrow").first().click();
@@ -580,9 +561,7 @@ test("the RIR line stays and says the number in plain words (N13)", async ({ pag
 /* B5-20 — hold-repeat steppers patch the readouts instead of rebuilding the
    whole lift view every 70 ms; the full render happens on release.          */
 test("press-and-hold steppers do not rebuild the set log (B5-20)", async ({ page }) => {
-  const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = watchConsole(page);
 
   await page.goto(url);
   await page.locator(".liftrow").first().click();
