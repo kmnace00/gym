@@ -135,8 +135,7 @@ test("a stale second tab cannot overwrite a fresher tab's set (v389)", async ({ 
   const errors = [];
   const mk = async () => {
     const p = await ctx.newPage();
-    p.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-    p.on("pageerror", (e) => errors.push(String(e)));
+    watchConsole(p, errors);
     await p.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
     return p;
   };
@@ -213,8 +212,7 @@ test("an auto-reload keeps keyboard focus on a visible control (v392)", async ({
   const errors = [];
   const mk = async () => {
     const p = await ctx.newPage();
-    p.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-    p.on("pageerror", (e) => errors.push(String(e)));
+    watchConsole(p, errors);
     await p.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
     return p;
   };
@@ -253,8 +251,7 @@ test("the Reload button keeps keyboard focus off <body> (v392)", async ({ browse
   const errors = [];
   const mk = async () => {
     const p = await ctx.newPage();
-    p.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-    p.on("pageerror", (e) => errors.push(String(e)));
+    watchConsole(p, errors);
     await p.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
     return p;
   };
@@ -298,8 +295,7 @@ test("a tab typing a direct edit does not auto-reload (v397)", async ({ browser 
   const errors = [];
   const mk = async () => {
     const p = await ctx.newPage();
-    p.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-    p.on("pageerror", (e) => errors.push(String(e)));
+    watchConsole(p, errors);
     await p.clock.install({ time: new Date("2026-11-06T10:00:00") }); // Friday
     return p;
   };

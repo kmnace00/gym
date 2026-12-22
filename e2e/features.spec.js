@@ -30,15 +30,14 @@ test("Set Done persists across reload", async ({ page }) => {
 
 test("pausing the rest freezes the clock and shows a consistent paused state", async ({ page }) => {
   await page.goto(url);
-  await page.clock.setFixedTime(new Date("2026-11-06T10:00:00")); // no second-boundary drift between read and pause
   await page.locator(".liftrow").first().click();
   await page.locator("#doneBtn").click();
-  const before = await page.locator("#restTime").textContent();
   await page.locator("#pauseRest").click();
+  const before = await page.locator("#restTime").textContent(); // paused display is fixed; no read-to-pause race
   await expect(page.locator("#pauseRest")).toHaveText("Resume");
   await expect(page.locator("#timerBar")).toHaveClass(/paused/);
   await expect(page.locator("#restMsg")).toContainText("Paused");
-  await page.waitForTimeout(1200);
+  await page.clock.runFor(1200); // if pause failed, the 200 ms ticks would advance Date.now and read 1 s less
   expect(await page.locator("#restTime").textContent()).toBe(before);
   await page.locator("#pauseRest").click();
   await expect(page.locator("#pauseRest")).toHaveText("Pause");
