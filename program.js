@@ -117,7 +117,7 @@
   var SET_SECS = 50, TRANSITION_SECS = 60;
   /* N6/N7 (Nov 13): the honest-clock additions. STRETCH_SECS is the pre-work
      mobility block and SETUP_SECS the per-set setup (phone down, position,
-     grip, brace). The app uses these fixed constants (app.js calOpts).      */
+     grip, brace). calOf defaults to these; app.js passes only deload.      */
   var STRETCH_SECS = 300, SETUP_SECS = 15;
   /* ramp-up time: full ramp first lift, feeler before heavy (rest >= 150),
      one warm-up (N21) before other loaded lifts (BACKLOG N6/N7/N21). */
@@ -187,7 +187,7 @@
 
   /** Scheduled minutes for a whole day (N6 honest clock): sets × (set +
       setup + rest) + transitions + the stretch block + ramp-up time. `cal`
-      optionally overrides the stretch/setup seeds with learned values.     */
+      may override the stretch/setup seeds; both default to the constants.  */
   function dayMins(d, cal, days) {
     var c = calOf(cal), t = c.stretch, list = (days || DAYS)[d].ex;
     for (var i = 0; i < list.length; i++) {

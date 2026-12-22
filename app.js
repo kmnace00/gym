@@ -1770,7 +1770,7 @@
   document.getElementById("nextLift").onclick = function () { navigateLift(1); };
   /* N12: ‹ › chevrons cycle days via switchDay (N24). */
   function switchDay(d) {
-    /* reset edit before switching (B5-05: backup restores into curSt()). */
+    /* reset edit before switching: resetEdit() restores the edited lift via curSt(). */
     cancelPendingAdvance();
     resetEdit(); clearUndo();
     cur = d;
