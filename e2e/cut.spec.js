@@ -110,6 +110,7 @@ for (const size of sizes) {
       await page.locator("#backBtn").click();
       await page.locator("#finishBtn").click();
       await expect(page.locator("#summary")).toBeVisible();
+      await expect(page.locator("#summary")).not.toContainText("Back up tonight");
       await expect(page.locator("#summary")).not.toContainText("Estimated");
       expect(errors.filter((e) => !/vibrate|AudioContext/i.test(e))).toEqual([]);
     });
