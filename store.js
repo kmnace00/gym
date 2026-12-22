@@ -111,9 +111,6 @@
     if (!isObj(r)) return -1;
     return (r.done || 0) * 1000 + (Array.isArray(r.sets) ? r.sets.length : 0) * 10 + (r.topHits || 0);
   }
-  function swapIntent(r) {
-    return isObj(r) && ((typeof r.swapAlt === "string" && !!r.swapAlt) || (isObj(r.swapLoads) && Object.keys(r.swapLoads).length > 0));
-  }
   /** Delete `__proto__` / `constructor` / `prototype` keys from an object. */
   function stripUnsafeKeys(obj) {
     if (!obj || typeof obj !== "object") return obj;
@@ -736,36 +733,6 @@
   /** Serialize a payload for export. */
   function exportPayload(p) { return JSON.stringify(p); }
 
-  /* B3-17: oversize never reaches JSON.parse. */
-  var MAX_IMPORT_CHARS = 5000000;
-  function checkImportSize(raw) {
-    if (typeof raw !== "string" || raw.length > MAX_IMPORT_CHARS) {
-      throw new Error("Backup too large — maximum 5 MB");
-    }
-  }
-
-  /* B5-06: parse+save a backup; bad bytes salvage like load(). */
-  function importRaw(raw) {
-    checkImportSize(raw);
-    var m = migrate(raw);
-    if (m && m.__future) throw new Error("Backup is from a newer version of the app");
-    if (!m) {
-      var s = salvage(raw);
-      if (s.recovered > 0) {
-        var saved = emptyPayload();
-        saved.liftHistory = s.liftHistory;
-        saved.sessionLog = s.sessionLog;
-        saved = normalize(saved);
-        save(saved);
-        Object.defineProperty(saved, "salvaged", { value: { recovered: s.recovered, dropped: s.dropped }, configurable: true }); // ephemeral (v377)
-        return saved;
-      }
-      throw new Error("Not a valid Gym backup");
-    }
-    save(m);
-    return m;
-  }
-
   /* ── per-lift history: append / replace today's entry ── */
   function pushHistory(p, d, i, entry) {
     if (!p.liftHistory) p.liftHistory = {};
@@ -973,7 +940,6 @@
     return days >= 0 && days < 7;
   }
 
-  /* ── backup bookkeeping ── */
   function parseDay(s) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
     if (!m) return null;
@@ -986,140 +952,6 @@
     for (k in lh) if (Object.prototype.hasOwnProperty.call(lh, k) && lh[k] && lh[k].length) return true;
     for (k in st) if (Object.prototype.hasOwnProperty.call(st, k) && isObj(st[k]) && (st[k].done || 0) > 0) return true;
     return false;
-  }
-  /** Record that a full export happened today. */
-  function markBackup(p) { p.lastBackup = dateKey(); return p.lastBackup; }
-  /** Whole days since last export, or null if never. */
-  function backupAgeDays(p, now) {
-    var last = parseDay(p && p.lastBackup);
-    if (!last) return null;
-    var today = typeof now === "string" ? parseDay(now) : parseDay(dateKey(now ? new Date(now) : new Date()));
-    if (!today) today = parseDay(dateKey(new Date()));
-    return Math.max(0, Math.round((today.getTime() - last.getTime()) / 86400000));
-  }
-  /** True when data is overdue for a backup (default 7 days). */
-  function backupDue(p, days) {
-    days = typeof days === "number" ? days : 7;
-    if (!hasData(p)) return false;
-    var age = backupAgeDays(p);
-    return age === null || age >= days;
-  }
-
-  /* ── merge-on-import: union history by date, keep the fuller state record ── */
-  /** Merge a backup in (counts to optional stats, B3-19). */
-  function mergePayload(base, incoming, stats) {
-    var inc = isObj(stats) ? stats : null;
-    var out = JSON.parse(JSON.stringify(base || emptyPayload()));
-    out.state = isObj(out.state) ? out.state : {};
-    out.liftHistory = isObj(out.liftHistory) ? out.liftHistory : {};
-    out.sessionLog = Array.isArray(out.sessionLog) ? out.sessionLog : [];
-    stripUnsafeKeys(out.state);
-    stripUnsafeKeys(out.liftHistory);
-
-    var incState = isObj(incoming && incoming.state) ? incoming.state : {}, k;
-    for (k in incState) if (own(incState, k) && !unsafeKey(k)) {
-      var mine = own(out.state, k) ? out.state[k] : null, theirs = incState[k];
-      if (!isObj(theirs)) continue;            // a null record carries nothing
-      var mineScore = progressScore(mine), theirsScore = progressScore(theirs);
-      if (!mine || theirsScore > mineScore || (theirsScore === mineScore && mineScore === 0 && !swapIntent(mine))) {
-        out.state[k] = JSON.parse(JSON.stringify(theirs));
-      }
-    }
-
-    var incHist = isObj(incoming && incoming.liftHistory) ? incoming.liftHistory : {}, k2;
-    /* count whole dates, not per-lift rows: a logged date collides even
-       under a previously-empty lift key. */
-    var localDates = Object.create(null), inDates = Object.create(null), kd;
-    for (kd in out.liftHistory) if (own(out.liftHistory, kd) && Array.isArray(out.liftHistory[kd])) {
-      out.liftHistory[kd].forEach(function (e) { if (e && e.date) localDates[e.date] = 1; });
-    }
-    out.sessionLog.forEach(function (s) { if (s && s.status === "complete" && s.date) localDates[s.date] = 1; });
-    for (kd in incHist) if (own(incHist, kd) && !unsafeKey(kd) && Array.isArray(incHist[kd])) {
-      incHist[kd].forEach(function (e) { if (e && e.date && !unsafeKey(e.date)) inDates[e.date] = 1; });
-    }
-    (Array.isArray(incoming && incoming.sessionLog) ? incoming.sessionLog : []).forEach(function (s) {
-      if (s && s.status === "complete" && s.date && !unsafeKey(s.date)) inDates[s.date] = 1;
-    });
-    for (k2 in incHist) if (own(incHist, k2) && !unsafeKey(k2)) {
-      var seen = Object.create(null);
-      var existing = own(out.liftHistory, k2) && Array.isArray(out.liftHistory[k2]) ? out.liftHistory[k2] : [];
-      var added = own(incHist, k2) && Array.isArray(incHist[k2]) ? incHist[k2] : [];
-      function keep(e, fromIncoming) {
-        if (!e || typeof e !== "object") return;
-        var dk = (e.date || (e.load + ":" + e.reps + ":" + e.rir + ":" + e.setsDone)) + "|" + (e.sid || "");
-        if (unsafeKey(dk)) return;
-        var prev = seen[dk];
-        /* same-date+session collision: keep the fuller entry, never blindly clobber */
-        if (!prev) {
-          seen[dk] = e;
-        } else {
-          if ((e.setsDone || (e.sets || []).length) > (prev.setsDone || (prev.sets || []).length)) seen[dk] = e;
-        }
-      }
-      existing.forEach(function (e) { keep(e, false); });
-      added.forEach(function (e) { keep(e, true); });
-      var arr = Object.keys(seen).map(function (dk) { return seen[dk]; });
-      arr.sort(function (x, y) { return String(x.date || "").localeCompare(String(y.date || "")); });
-      while (arr.length > HISTORY_MAX) arr.shift();
-      out.liftHistory[k2] = arr;
-    }
-
-    /* session log: union by id, keep the longer duration */
-    var byId = Object.create(null);
-    out.sessionLog.concat(Array.isArray(incoming && incoming.sessionLog) ? incoming.sessionLog : []).forEach(function (s) {
-      if (!isObj(s)) return;
-      var id = s.id || (s.date + ":" + s.day);
-      if (unsafeKey(id)) return;
-      if (!byId[id] || (s.durationSec || 0) > (byId[id].durationSec || 0)) byId[id] = s;
-    });
-    out.sessionLog = Object.keys(byId).map(function (id) { return byId[id]; })
-      .sort(function (x, y) { return String(x.date || "").localeCompare(String(y.date || "")); });
-    if (out.sessionLog.length > SESSION_MAX) out.sessionLog = out.sessionLog.slice(-SESSION_MAX);
-
-    /* B6-03: a set local bodyweight wins; adopt incoming only while unset. */
-    var ib = incoming && incoming.bodyweight;
-    if (out.bodyweightSet !== true && typeof ib === "number" && isFinite(ib) && ib > 0 && ib <= BODYWEIGHT_MAX) {
-      out.bodyweight = ib;
-      out.bodyweightSet = typeof incoming.bodyweightSet === "boolean" ? incoming.bodyweightSet : ib !== 165;
-    }
-    out.v = CURRENT;
-    if (!out.lastBackup && incoming && incoming.lastBackup) out.lastBackup = incoming.lastBackup;
-    if (inc) {
-      inc.added = 0; inc.collisions = 0;
-      for (kd in inDates) if (own(inDates, kd)) {
-        if (localDates[kd]) inc.collisions++; else inc.added++;
-      }
-    }
-    return normalize(out);
-  }
-
-  /* v401: merge parse phase; shell validates before abandoning edits. */
-  function prepareMerge(raw) {
-    checkImportSize(raw);
-    var m = migrate(raw);
-    if (m && m.__future) throw new Error("Backup is from a newer version of the app");
-    if (!m) {
-      var s = salvage(raw);
-      if (s.recovered > 0) {
-        m = emptyPayload();
-        m.liftHistory = s.liftHistory;
-        m.sessionLog = s.sessionLog;
-        m = normalize(m);
-        Object.defineProperty(m, "salvaged", { value: { recovered: s.recovered, dropped: s.dropped }, configurable: true });
-        return m;
-      }
-      throw new Error("Not a valid Gym backup");
-    }
-    return m;
-  }
-
-  /** Merge a backup; bad bytes salvage; carries `salvaged` marker. */
-  function importMerge(base, raw, stats) {
-    var m = prepareMerge(raw);
-    var merged = mergePayload(base, m, stats);
-    save(merged);
-    if (m.salvaged) Object.defineProperty(merged, "salvaged", { value: m.salvaged, configurable: true });
-    return merged;
   }
 
   /* ── re-home records/history by stamped exId (N20). ── */
@@ -1140,7 +972,7 @@
       target = rec && rec.exId ? (idKey[rec.exId] || "old:" + rec.exId) : k;
       if (newState[target]) {
         var a = newState[target], b = rec;
-        newState[target] = progressScore(b) > progressScore(a) ? b : a; // fuller record wins, as mergePayload scores it
+        newState[target] = progressScore(b) > progressScore(a) ? b : a; // fuller record wins
       } else newState[target] = rec;
     }
     p.state = newState;
@@ -1258,15 +1090,15 @@
     SETS_MAX: SETS_MAX, DONE_MAX: DONE_MAX, ACC_SEC_MAX: ACC_SEC_MAX,
     emptyPayload: emptyPayload, emptySession: emptySession, migrate: migrate, load: load, save: save,
     lastLoadError: lastLoadError, quarantineRaw: quarantineRaw, futureRaw: futureRaw, salvage: salvage, snapshot: snapshot, readSnapshot: readSnapshot, readSnapshotStack: readSnapshotStack, writeSnapshotStack: writeSnapshotStack, nextDirOf: nextDirOf,
-    exportPayload: exportPayload, importRaw: importRaw,
+    exportPayload: exportPayload,
     pushHistory: pushHistory, upsertHistory: upsertHistory, bankEntry: bankEntry, bankSessionLifts: bankSessionLifts, hasTodayEntry: hasTodayEntry,
     removeTodayEntry: removeTodayEntry, lastEntry: lastEntry, series: series, popHistory: popHistory,
     activeHasData: activeHasData, startSessionClock: startSessionClock, pauseSessionClock: pauseSessionClock,
     sessionElapsedSec: sessionElapsedSec,
     finalizeSession: finalizeSession, startSession: startSession, rollSession: rollSession, reopenSession: reopenSession,
     resetLift: resetLift, resetDay: resetDay, bankedSnapshot: bankedSnapshot,
-    markBackup: markBackup, backupAgeDays: backupAgeDays, backupDue: backupDue, hasData: hasData,
-    mergePayload: mergePayload, importMerge: importMerge, prepareMerge: prepareMerge, reconcile: reconcile,
+    hasData: hasData,
+    reconcile: reconcile,
     deloadActive: deloadActive,
     todayDay: todayDay, actualDay: actualDay, validDay: validDay, validDate: validDate,
     dateKey: dateKey, sessionDate: sessionDate, savedAtOf: savedAtOf, storedSavedAt: storedSavedAt
